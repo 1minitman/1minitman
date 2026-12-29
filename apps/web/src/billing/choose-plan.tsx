@@ -1,6 +1,6 @@
 import { Button, Notice, Spinner } from '@1minitman/ui-web';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { attemptKey } from '../lib/billing';
 import { isHttpsUrl, usd } from '../lib/billing-account';
@@ -47,6 +47,9 @@ const Offer = ({ plan, row }: { plan: PaidPlan; row: PlanRow | undefined }) => {
     queryFn: () =>
       call(api.GET('/v1/upgrade', { params: { query: { plan } } })) as Promise<UpgradeView>,
   });
+  // P-1240 (TRX-1014): a second press before the button shows it is busy (a double click, Enter
+  // twice) starts nothing. `isPending` is read on the next render, too late for the second press.
+  const starting = useRef(false);
   const start = useMutation({
     mutationFn: async () => {
       const started = await call(
@@ -64,7 +67,16 @@ const Offer = ({ plan, row }: { plan: PaidPlan; row: PlanRow | undefined }) => {
       return started.checkout_url;
     },
     onSuccess: (url) => window.location.assign(url),
+    // A refusal ends the attempt: Start may be pressed again.
+    onError: () => {
+      starting.current = false;
+    },
   });
+  const begin = () => {
+    if (starting.current) return;
+    starting.current = true;
+    start.mutate();
+  };
 
   if (!allowed) return null;
   const refusal = upgrade.error ? problemOf(upgrade.error) : null;
@@ -137,7 +149,7 @@ const Offer = ({ plan, row }: { plan: PaidPlan; row: PlanRow | undefined }) => {
           <Button
             loading={start.isPending || start.isSuccess}
             data-testid={`offer.${plan}.start`}
-            onClick={() => start.mutate()}
+            onClick={begin}
           >
             {t('web.billing.offer.start', { plan: name })}
           </Button>

@@ -28,11 +28,16 @@ export const registerModerationQueues = (registry: QueueRegistry): void => {
   registry.register({ key: PROMPT_QUEUE, caseKinds: [], permission: MODERATION_PERMISSION });
 };
 
-/** The admin hub's `case.claimed` and `queue.counts`, to `media.moderate`, scoped. */
+/**
+ * The admin hub's `case.claimed` and `queue.counts`, to `media.moderate`, each scoped by its case
+ * as the review queue's reads match it (P-1236, TRX-1010): queue, country and claimant.
+ */
 export const moderationEvents = (hub: Pick<AdminStreamHub, 'publishToAll'>): ModerationEvents => {
-  const scope = (queue: string, country: string | null) => ({
+  const scope = (queue: string, country: string | null, owner: string | null = null) => ({
+    rule: 'review' as const,
     queue,
     ...(country ? { country } : {}),
+    ...(owner ? { owner } : {}),
   });
   return {
     caseClaimed: async ({ queue, caseIds, mediaId, claimedBy, country }) => {
@@ -40,7 +45,7 @@ export const moderationEvents = (hub: Pick<AdminStreamHub, 'publishToAll'>): Mod
         type: ADMIN_CASE_CLAIMED,
         data: { queue, case_ids: caseIds, media_id: mediaId, claimed_by: claimedBy },
         permission: MODERATION_PERMISSION,
-        scope: scope(queue, country),
+        scope: scope(queue, country, claimedBy),
       });
     },
     queueCounts: async ({ queue, country }) => {

@@ -24,7 +24,12 @@ export const createSafetyCases = (deps: SafetyCasesDeps): SafetyCases => {
       );
     } else {
       tasks.push(
-        events.caseUpdated({ ...where, caseIds: [effects.caseId], status: effects.status }),
+        events.caseUpdated({
+          ...where,
+          caseIds: [effects.caseId],
+          status: effects.status,
+          claimedBy: effects.claimedBy,
+        }),
       );
     }
     // GAP-MOD09-43: counts go out on change; the console refetches its own.

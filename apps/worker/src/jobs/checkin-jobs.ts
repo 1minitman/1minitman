@@ -280,7 +280,7 @@ const announceCreated = async (
   for (const id of ids) {
     try {
       const found = await withWorkerTx(database, (tx) => readEscalationRow(tx, id));
-      if (found) await events.escalationCreated(found.row, found.country);
+      if (found) await events.escalationCreated(found.row, found.country, found.cityId);
     } catch (error) {
       options.logger.warn('escalation.created not sent', {
         escalation_id: id,

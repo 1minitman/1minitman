@@ -1,4 +1,5 @@
 import { ProblemError } from '../../../platform/errors';
+import { scopeAllows, type Scope } from '../../admin-access';
 
 // A15, the safety desk (MOD-13-API-09, P-0587; plan §3.2, rules 23, 30; TRX-026; coordinator,
 // 15 Dec 2026): the queue order, the admin's scope over an escalation and the rules of one
@@ -7,6 +8,50 @@ import { ProblemError } from '../../../platform/errors';
 export const ESCALATION_PERMISSION = 'safety.escalations';
 /** The value of a `queue` grant of `safety.escalations` that covers every escalation. */
 export const SAFETY_DESK_QUEUE = 'safety_desk';
+
+/** What an escalation offers the admin's scopes: the member's country and city, its assignee. */
+export interface EscalationScopeTarget {
+  country: string | null;
+  city: string | null;
+  assignedAdminId: string | null;
+}
+
+/**
+ * A15's scope rule for one escalation (MOD-01 rule 2): the member's country or city, a `queue`
+ * grant of the safety desk (every escalation), or `own` for its assignee. The SQL twin for lists
+ * is `escalationScopeCondition`; the admin stream's `escalations` events use it too (P-1236).
+ */
+export const escalationInScope = (
+  scopes: readonly Scope[],
+  target: EscalationScopeTarget,
+  adminId: string,
+): boolean =>
+  scopeAllows(
+    scopes,
+    {
+      country: target.country,
+      city: target.city,
+      queue: SAFETY_DESK_QUEUE,
+      ownerAdminId: target.assignedAdminId,
+    },
+    adminId,
+  );
+
+/** P-1236 (TRX-1010): the stream's `escalations` events; the scope is the escalation. */
+export const escalationStreamVisible = (
+  scopes: readonly Scope[],
+  target: { country?: string; city?: string; owner?: string },
+  adminId: string,
+): boolean =>
+  escalationInScope(
+    scopes,
+    {
+      country: target.country ?? null,
+      city: target.city ?? null,
+      assignedAdminId: target.owner ?? null,
+    },
+    adminId,
+  );
 /** Kinds the desk sees first (plan §3.2): someone asked for help now. */
 export const URGENT_KINDS = ['need_help', 'emergency_call'] as const;
 /** Statuses after which nothing more is written (rule 23; the contract's 409). */

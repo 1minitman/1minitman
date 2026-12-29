@@ -322,13 +322,13 @@ describe('queues and stream events', () => {
         type: 'case.claimed',
         data: { queue: 'media_review', case_ids: ['c'], media_id: 'm', claimed_by: null },
         permission: 'media.moderate',
-        scope: { queue: 'media_review', country: 'NG' },
+        scope: { rule: 'review', queue: 'media_review', country: 'NG' },
       },
       {
         type: 'queue.counts',
         data: { queue: 'prompts' },
         permission: 'media.moderate',
-        scope: { queue: 'prompts' },
+        scope: { rule: 'review', queue: 'prompts' },
       },
     ]);
   });

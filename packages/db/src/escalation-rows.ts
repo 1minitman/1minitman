@@ -136,14 +136,20 @@ export const toEscalationRow = (row: EscalationRowRaw): EscalationQueueRow => ({
   },
 });
 
-/** One escalation's row and the member's country (the event's scope), or null. */
+/** One escalation's row and the member's country and city id (the event's scope), or null. */
 export const readEscalationRow = async (
   tx: Tx,
   id: string,
-): Promise<{ row: EscalationQueueRow; country: string | null } | null> => {
+): Promise<{ row: EscalationQueueRow; country: string | null; cityId: string | null } | null> => {
   const rows = (await tx.execute(
     sql`${ESCALATION_ROW_SELECT} WHERE e.id = ${id}::uuid`,
   )) as unknown as EscalationRowRaw[];
   const raw = rows[0];
-  return raw ? { row: toEscalationRow(raw), country: raw.country } : null;
+  return raw
+    ? {
+        row: toEscalationRow(raw),
+        country: raw.country,
+        cityId: raw.city_id === null ? null : String(raw.city_id),
+      }
+    : null;
 };

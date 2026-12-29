@@ -37,7 +37,12 @@ export type {
   EscalationsStore,
   EscalationWritten,
 } from './application/escalation-ports';
-export { ESCALATION_PERMISSION, SAFETY_DESK_QUEUE } from './domain/escalations';
+export {
+  ESCALATION_PERMISSION,
+  escalationInScope,
+  escalationStreamVisible,
+  SAFETY_DESK_QUEUE,
+} from './domain/escalations';
 export { escalationCoveredBy, escalationScopeCondition } from './infrastructure/escalation-scope';
 export { mountEscalationRoutes, type EscalationRoutesDeps } from './http/escalation-routes';
 export {

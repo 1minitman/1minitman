@@ -17,7 +17,7 @@ import { readSessionToken } from './infrastructure/session-cookie';
 import { createAdminSessionStore, type AdminSessionStore } from './infrastructure/session-store';
 import { adminScopes, readAdminMe } from './infrastructure/admin-reader';
 import { createPipelinePorts } from './infrastructure/pipeline-ports';
-import { createAdminStreamFilter } from './application/stream-filter';
+import { createAdminStreamFilter, type AdminStreamScopeRules } from './application/stream-filter';
 import { announcer, type SessionsEnded } from './application/sessions';
 import type { AdminStreamFilter } from '../../platform/realtime';
 import type { AdminAuthPorts } from '../../platform/auth/admin';
@@ -143,6 +143,11 @@ export interface AdminAccessDeps {
    * committed request and decision also writes the bell rows (TRX-116). None in tools.
    */
   approvalEvents?: ApprovalAnnouncerDeps['publishToAdmin'];
+  /**
+   * P-1236 (TRX-1010): each module's read rule for its broadcasts (`scope.rule`), so a scoped
+   * holder receives what their REST reads show. Absent: global holders only.
+   */
+  streamScopeRules?: AdminStreamScopeRules;
   /** The `_enc` cipher when no `signIn` deps are given (tests); else `signIn.cipher`. */
   fieldCipher?: FieldCipher;
   /** Pending sign-ins and TOTP step claims (Redis), and the `_enc` column cipher. */
@@ -183,6 +188,7 @@ export const createAdminAccess = ({
   approvalEvents,
   signIn: signInDeps,
   fieldCipher,
+  streamScopeRules,
 }: AdminAccessDeps): AdminAccess => {
   const sessions = createAdminSessionStore(database);
   const approvalRegistry = createApprovalRegistry();
@@ -223,6 +229,8 @@ export const createAdminAccess = ({
   const streamFilter = createAdminStreamFilter({
     ports,
     sessionLive: (sessionId) => sessionRepository.sessionLive(sessionId, now()),
+    scopesOf: (adminId, permission) => adminScopes(database, adminId, permission),
+    ...(streamScopeRules ? { scopeRules: streamScopeRules } : {}),
   });
   // Each alert that names an admin e-mails them N38 (GAP-MOD01-07); no field key, no e-mail.
   const alertMail = createAlertMailer(cipher, logger);
@@ -437,6 +445,7 @@ export {
 } from './infrastructure/signin-state';
 export { FACTOR_ENROLMENT_ROUTES } from './infrastructure/pipeline-ports';
 export { SESSION_REVOKED_EVENT, createAdminStreamFilter } from './application/stream-filter';
+export type { AdminStreamScopeRule, AdminStreamScopeRules } from './application/stream-filter';
 export type { SessionsEnded } from './application/sessions';
 
 // MOD-01-API-06: the approval engine and the executor registry.

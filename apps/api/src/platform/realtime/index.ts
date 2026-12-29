@@ -33,6 +33,7 @@ export type {
 export { createMemoryRelay, createRedisRelay } from './relay';
 export type { Relay, RelayListener, RelaySubscriber, RedisRelayDeps } from './relay';
 export {
+  ADMIN_EVENT_SCOPE_RULES,
   ADMIN_STREAM_HEARTBEAT_MS,
   ADMIN_STREAM_MAX_QUEUED,
   ADMIN_STREAM_SETTINGS,
@@ -42,6 +43,8 @@ export {
 export type {
   AdminChannelMessage,
   AdminAllEventInput,
+  AdminEventScope,
+  AdminEventScopeRule,
   AdminEventInput,
   AdminStreamFilter,
   AdminStreamHub,

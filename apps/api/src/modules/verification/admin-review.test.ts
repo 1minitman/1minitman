@@ -129,13 +129,13 @@ describe('the badge_review queue and its events', () => {
         type: 'case.claimed',
         data: { queue: 'badge_review', case_ids: [caseId], media_id: null, claimed_by: null },
         permission: 'badges.review',
-        scope: { queue: 'badge_review', country: 'NG' },
+        scope: { rule: 'review', queue: 'badge_review', country: 'NG' },
       },
       {
         type: 'queue.counts',
         data: { queue: 'badge_review' },
         permission: 'badges.review',
-        scope: { queue: 'badge_review' },
+        scope: { rule: 'review', queue: 'badge_review' },
       },
     ]);
   });

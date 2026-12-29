@@ -114,7 +114,7 @@ describe('admin SSE hub', () => {
       type: 'case.updated',
       data: { n: 3 },
       permission: 'reports.read',
-      scope: { country: 'NG' },
+      scope: { rule: 'cases', country: 'NG' },
     });
     const blocks = await scoped.read(2, 100);
     expect(blocks.map((b) => parse(b).data)).toEqual([
@@ -265,6 +265,41 @@ describe('all-admin events need a permission', () => {
       ).rejects.toThrow();
     }
     expect(published).toEqual([]);
+  });
+
+  // P-1236 (TRX-1010): the scope names one of the read rules and only the dimensions they read.
+  test('publishToAll refuses a scope without a rule, with an unknown rule or with another key', async () => {
+    const { hub, relay } = setup();
+    const published: string[] = [];
+    await relay.join(ADMIN_ALL_CHANNEL, (text) => void published.push(text));
+    for (const scope of [{ country: 'NG' }, { rule: 'teams' }, { rule: 'cases', team: 'x' }]) {
+      await expect(
+        hub.publishToAll({
+          type: 'queue.counts',
+          data: {},
+          permission: 'reports.read',
+          scope: scope as never,
+        }),
+      ).rejects.toThrow();
+    }
+    expect(published).toEqual([]);
+  });
+
+  test('a message whose scope names no rule (an older publisher) is dropped, never sent unscoped', async () => {
+    const { relay, app } = setup();
+    const stream = reader(await app.request('/stream/adm-1'));
+    await relay.publish(
+      ADMIN_ALL_CHANNEL,
+      JSON.stringify({
+        type: 'queue.counts',
+        data: {},
+        permission: 'reports.read',
+        scope: { country: 'NG' },
+        at: '2026-11-26T10:00:00.000Z',
+      }),
+    );
+    expect(await stream.read(1, 50)).toEqual([]);
+    await stream.cancel();
   });
 
   test('a message on ch:admin:all without a permission is dropped by the stream', async () => {

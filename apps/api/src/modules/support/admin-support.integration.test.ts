@@ -1143,7 +1143,7 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
   });
   // P-1202 (TRX-976; GAP-MOD14-61): the staff inbox's events on the admin stream, through the real
   // event builder over a hub that records what it is given.
-  test('P-1202: the admin stream gets support.message.new, support.ticket.assigned and queue.counts after each write, under the ticket’s permission and country, ids only', async () => {
+  test('P-1202: the admin stream gets support.message.new, support.ticket.assigned and queue.counts after each write, under the ticket’s permission and scope (P-1236), ids only', async () => {
     const published: { type: string; data: unknown; permission: string; scope?: unknown }[] = [];
     let failing = false;
     const warned: string[] = [];
@@ -1164,7 +1164,7 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
       logger,
     );
     const take = () => published.splice(0).map((e) => ({ ...e }));
-    const NG = { country: 'NG' };
+    const NG = { rule: 'tickets', country: 'NG' };
     const agent = await newAdmin('Tobi');
     const other = await newAdmin('Ada');
     const m = await newMember('NG');
@@ -1241,8 +1241,8 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
     const contact = await contactTicket('p1202');
     await inbox.reply(actor(agent), contact, 'SECRET SIX');
     expect(take().map((e) => [e.permission, e.scope])).toEqual([
-      ['support.tickets', {}],
-      ['support.tickets', {}],
+      ['support.tickets', { rule: 'tickets' }],
+      ['support.tickets', { rule: 'tickets' }],
     ]);
     const safety = await safetyTicket('open');
     await inbox.note(actor(agent, GLOBAL, CASES_GLOBAL), safety, 'SECRET SEVEN');

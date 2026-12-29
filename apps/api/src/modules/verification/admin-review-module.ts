@@ -26,11 +26,16 @@ export const registerBadgeQueue = (registry: QueueRegistry): void => {
   });
 };
 
-/** The admin hub's `case.claimed` and `queue.counts`, to `badges.review`, scoped. */
+/**
+ * The admin hub's `case.claimed` and `queue.counts`, to `badges.review`, each scoped by its case
+ * as the review queue's reads match it (P-1236, TRX-1010): queue, country and claimant.
+ */
 export const badgeEvents = (hub: Pick<AdminStreamHub, 'publishToAll'>): BadgeEvents => {
-  const scope = (country: string | null) => ({
+  const scope = (country: string | null, owner: string | null = null) => ({
+    rule: 'review' as const,
     queue: BADGE_CASE_KIND,
     ...(country ? { country } : {}),
+    ...(owner ? { owner } : {}),
   });
   return {
     caseClaimed: async ({ caseIds, claimedBy, country }) => {
@@ -39,7 +44,7 @@ export const badgeEvents = (hub: Pick<AdminStreamHub, 'publishToAll'>): BadgeEve
         type: ADMIN_CASE_CLAIMED,
         data: { queue: BADGE_CASE_KIND, case_ids: caseIds, media_id: null, claimed_by: claimedBy },
         permission: BADGE_PERMISSION,
-        scope: scope(country),
+        scope: scope(country, claimedBy),
       });
     },
     queueCounts: async ({ country }) => {
