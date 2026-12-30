@@ -309,4 +309,14 @@ export const RETENTION_REGISTRY: readonly RetentionRule[] = [
     jobs: ['retention.purge'],
     source: '[DD §13]; 0001 table comment; P-1289 (TRX-1063; GAP-MOD02-38); not in 1MM-DB-06 §5',
   },
+  // Not a 1MM-DB-06 §5 row: MOD-17's security incident register, kept 7 years (MOD-17 plan §3.1);
+  // purged since P-1324 (TRX-1098; GAP-MOD17-14), a legal-held incident kept (scope 0356).
+  {
+    id: 'security_incidents',
+    data: 'security_incidents (the security incident register)',
+    keptFor: '7 years after resolution (resolved_at), unless a legal hold names the incident',
+    then: 'Deleted',
+    jobs: ['retention.purge'],
+    source: 'MOD-17 plan §3.1; P-1324 (TRX-1098; GAP-MOD17-14); not in 1MM-DB-06 §5',
+  },
 ];

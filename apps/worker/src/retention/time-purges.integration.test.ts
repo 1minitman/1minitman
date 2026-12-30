@@ -7,6 +7,7 @@ import {
   authRecordsRetentionPart,
   meetupSharesRetentionPart,
   notificationHistoryRetentionPart,
+  securityIncidentsRetentionPart,
   supportRetentionPart,
   vendorHealthChecksRetentionPart,
 } from './time-purges';
@@ -15,6 +16,7 @@ import {
 // P-0736; TRX-514; 1MM-DB-06 §5 rows 10, 15, 16, 19 and §7; coordinator ruling of 21 Dec 2026):
 // for each table, a row past its period goes, a recent one stays, and a held member's old row stays.
 // Vendor probe results (P-1289, TRX-1063; GAP-MOD02-38) name no member: the period alone decides.
+// Security incidents (P-1324, TRX-1098; GAP-MOD17-14): 7 years after resolution, unless held.
 // Fixtures are written by the owner with foreign-key triggers off (replica mode) and removed after.
 
 const DAY = 86_400_000;
@@ -293,5 +295,64 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge time-base
         kept: true,
       });
     }
+  });
+  test('security incidents (GAP-MOD17-14): resolved or post-mortem over 7 years ago go, a held one, a newer one and an unresolved one stay; a linked detection loses only the link', async () => {
+    const YEAR = 365.25;
+    const incident = (status: string, resolvedYearsAgo: number | null, awareYearsAgo = 9) =>
+      row('security_incidents', 'id', async (tx) => {
+        const resolved = resolvedYearsAgo === null ? null : ago(resolvedYearsAgo * YEAR);
+        const [r] = await tx<{ id: string }[]>`
+          INSERT INTO security_incidents (title, severity, category, status, aware_at, contained_at,
+                                          resolved_at)
+          VALUES ('Synthetic incident for the purge', 3, 'other', ${status},
+                  ${ago(awareYearsAgo * YEAR)}::timestamptz,
+                  ${status === 'open' ? null : ago(awareYearsAgo * YEAR - 1)}::timestamptz,
+                  ${resolved}::timestamptz)
+          RETURNING id::text AS id`;
+        return r!.id;
+      });
+    const resolvedOld = await incident('resolved', 7 + 2 / YEAR);
+    const postMortemOld = await incident('post_mortem', 8);
+    const heldOld = await incident('resolved', 8);
+    const resolvedRecent = await incident('resolved', 6);
+    const openOld = await incident('open', null);
+    const containedOld = await incident('contained', null);
+    // A hold naming the incident (scope kind `security_incident`, migration 0356) keeps it.
+    await row('legal_holds', 'id', async (tx) => {
+      const [r] = await tx<{ id: string }[]>`
+        INSERT INTO legal_holds (scope_kind, scope_id, reason, requested_by, review_at, status)
+        VALUES ('security_incident', ${heldOld}::uuid, 'Synthetic hold on an incident',
+                ${crypto.randomUUID()}::uuid, now() + interval '30 days', 'live')
+        RETURNING id::text AS id`;
+      return r!.id;
+    });
+    // A detection linked to a purged incident (ON DELETE SET NULL): it stays, unlinked.
+    const detection = await row('security_detections', 'id', async (tx) => {
+      const [r] = await tx<{ id: string }[]>`
+        INSERT INTO security_detections (rule_key, subject_kind, subject_value, window_start,
+                                         window_end, incident_id)
+        VALUES ('synthetic_rule', 'ip_prefix', '192.0.2.0/24', now() - interval '1 hour', now(),
+                ${resolvedOld}::uuid)
+        RETURNING id::text AS id`;
+      return r!.id;
+    });
+
+    const counts = await run(securityIncidentsRetentionPart());
+    expect((counts as { incidents: number }).incidents).toBeGreaterThanOrEqual(2);
+    for (const id of [resolvedOld, postMortemOld]) {
+      expect({ id, kept: await exists('security_incidents', 'id', id) }).toEqual({
+        id,
+        kept: false,
+      });
+    }
+    for (const id of [heldOld, resolvedRecent, openOld, containedOld]) {
+      expect({ id, kept: await exists('security_incidents', 'id', id) }).toEqual({
+        id,
+        kept: true,
+      });
+    }
+    const [linked] = await owner<{ incident_id: string | null }[]>`
+      SELECT incident_id::text FROM security_detections WHERE id = ${detection}::uuid`;
+    expect(linked).toEqual({ incident_id: null });
   });
 });
