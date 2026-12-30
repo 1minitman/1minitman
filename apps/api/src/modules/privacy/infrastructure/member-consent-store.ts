@@ -2,6 +2,7 @@ import type { SensitiveConsentKind } from '@1minitman/contracts';
 import { withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { consentRecords } from '@1minitman/db/schema';
 import { sql, type SQL } from 'drizzle-orm';
+import { inetOrNull } from '../../../platform/http/inet';
 import { defineKeysetList } from '../../../platform/pagination';
 import type {
   ConsentHistoryItem,
@@ -119,7 +120,7 @@ const consentTx = (tx: Tx, memberId: string): MemberConsentTx => ({
     await tx.execute(sql`
       INSERT INTO consent_records (user_id, kind, action, version, screen_code, ip, user_agent)
       VALUES (${memberId}::uuid, ${kind}::consent_kind_t, ${action}::consent_action_t, ${version},
-              ${SENSITIVE_SCREEN_CODE}, ${ip}::inet, ${userAgent})`);
+              ${SENSITIVE_SCREEN_CODE}, ${inetOrNull(ip)}::inet, ${userAgent})`);
   },
 
   async openErasures() {
