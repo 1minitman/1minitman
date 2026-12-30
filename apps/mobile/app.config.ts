@@ -106,6 +106,42 @@ export const PHOTOS_PURPOSE =
 export const MICROPHONE_PURPOSE =
   '1minitman uses your microphone only while you record a voice answer to a prompt. You can listen before you save it.';
 
+/**
+ * P-1265: the data types the app collects, as Apple's privacy manifest names them, from the P-1262
+ * draft of the App Store privacy labels (section 1.2): 17 types, 15 linked to the member, the two
+ * diagnostics types not linked, none used for tracking. Purposes: App Functionality, plus
+ * Analytics where the draft says so. It must match the store form (one owner confirmation).
+ */
+const APP = 'NSPrivacyCollectedDataTypePurposeAppFunctionality';
+const ANALYTICS = 'NSPrivacyCollectedDataTypePurposeAnalytics';
+const collected = (type: string, linked: boolean, purposes: string[]) => ({
+  NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
+  NSPrivacyCollectedDataTypeLinked: linked,
+  NSPrivacyCollectedDataTypeTracking: false,
+  NSPrivacyCollectedDataTypePurposes: purposes,
+});
+export const COLLECTED_DATA_TYPES = [
+  collected('Name', true, [APP]),
+  // App Functionality only: P-1262 adds Developer's Marketing only if marketing e-mail goes to
+  // members (an owner decision, P-1262 section 1.2).
+  collected('EmailAddress', true, [APP]),
+  collected('PhoneNumber', true, [APP]),
+  collected('CoarseLocation', true, [APP, ANALYTICS]),
+  collected('SensitiveInfo', true, [APP]),
+  collected('EmailsOrTextMessages', true, [APP]),
+  collected('PhotosorVideos', true, [APP]),
+  collected('AudioData', true, [APP]),
+  collected('CustomerSupport', true, [APP]),
+  collected('OtherUserContent', true, [APP]),
+  collected('UserID', true, [APP]),
+  collected('DeviceID', true, [APP]),
+  collected('PurchaseHistory', true, [APP]),
+  collected('ProductInteraction', true, [APP, ANALYTICS]),
+  collected('CrashData', false, [APP]),
+  collected('OtherDiagnosticData', false, [APP]),
+  collected('OtherDataTypes', true, [APP]),
+];
+
 const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: '1minitman',
@@ -145,9 +181,13 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
     // P-1265 (TRX-1039): the app-level privacy manifest (PrivacyInfo.xcprivacy). Every native
     // library that uses a required-reason API ships its own manifest except expo-updates, which
     // keeps its configuration override in UserDefaults (UpdatesConfigOverride.swift): declared
-    // here, CA92.1 (the app's own data). Tracking and collected data types are the owner's
-    // declarations (App Store privacy labels) and are not set here.
+    // here, CA92.1 (the app's own data). The collected data types must match the App Store privacy
+    // labels exactly: both follow the P-1262 draft (agent-ops/surveys/P-1262-store-privacy-forms.md
+    // section 1.2), which the owner confirms together with the store form. Change one, change both.
     privacyManifests: {
+      NSPrivacyTracking: false,
+      NSPrivacyTrackingDomains: [],
+      NSPrivacyCollectedDataTypes: COLLECTED_DATA_TYPES,
       NSPrivacyAccessedAPITypes: [
         {
           NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryUserDefaults',

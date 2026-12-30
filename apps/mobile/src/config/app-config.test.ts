@@ -92,10 +92,11 @@ describe('app.config: no Android backups (P-1044)', () => {
 
 // P-1265 (TRX-1039): the app-level privacy manifest. expo-updates keeps its configuration
 // override in UserDefaults and ships no manifest of its own; every other native library that uses
-// a required-reason API ships one. Tracking and collected data types are the owner's declarations.
+// a required-reason API ships one. The collected data types follow the P-1262 draft of the App
+// Store privacy labels (17 types, 15 linked, the 2 diagnostics types not, none for tracking).
 describe('app.config: the iOS privacy manifest (P-1265)', () => {
   test.each(['local', 'dev', 'staging', 'production'])(
-    '%s: UserDefaults declared with CA92.1, and nothing else claimed',
+    '%s: UserDefaults CA92.1, no tracking, and the 17 collected types of P-1262',
     (env) => {
       const manifest = load(env).config.ios?.privacyManifests;
       expect(manifest?.NSPrivacyAccessedAPITypes).toEqual([
@@ -104,8 +105,33 @@ describe('app.config: the iOS privacy manifest (P-1265)', () => {
           NSPrivacyAccessedAPITypeReasons: ['CA92.1'],
         },
       ]);
-      expect(manifest).not.toHaveProperty('NSPrivacyTracking');
-      expect(manifest).not.toHaveProperty('NSPrivacyCollectedDataTypes');
+      expect(manifest?.NSPrivacyTracking).toBe(false);
+      expect(manifest?.NSPrivacyTrackingDomains).toEqual([]);
+      const types = manifest?.NSPrivacyCollectedDataTypes ?? [];
+      expect(types).toHaveLength(17);
+      expect(types.filter((t) => t.NSPrivacyCollectedDataTypeLinked)).toHaveLength(15);
+      expect(
+        types
+          .filter((t) => !t.NSPrivacyCollectedDataTypeLinked)
+          .map((t) => t.NSPrivacyCollectedDataType)
+          .sort(),
+      ).toEqual([
+        'NSPrivacyCollectedDataTypeCrashData',
+        'NSPrivacyCollectedDataTypeOtherDiagnosticData',
+      ]);
+      expect(types.every((t) => t.NSPrivacyCollectedDataTypeTracking === false)).toBe(true);
+      // Every type has a purpose, and only App Functionality and Analytics are used.
+      for (const t of types) {
+        expect(t.NSPrivacyCollectedDataTypePurposes.length).toBeGreaterThan(0);
+        for (const purpose of t.NSPrivacyCollectedDataTypePurposes) {
+          expect([
+            'NSPrivacyCollectedDataTypePurposeAppFunctionality',
+            'NSPrivacyCollectedDataTypePurposeAnalytics',
+          ]).toContain(purpose);
+        }
+      }
+      // No type twice.
+      expect(new Set(types.map((t) => t.NSPrivacyCollectedDataType)).size).toBe(17);
     },
   );
 });
