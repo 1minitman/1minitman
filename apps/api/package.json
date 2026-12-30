@@ -11,6 +11,7 @@
     "openapi:emit": "bun src/cli/emit-openapi.ts",
     "smoke:staging": "bun src/cli/staging-smoke.ts",
     "smoke:production": "bun src/cli/production-smoke.ts",
+    "stuffing:run": "bun src/cli/stuffing-run.ts",
     "launch:audit": "bun src/cli/launch-audit.ts",
     "admin:dev-invite": "bun --env-file=../../.env.development src/cli/dev-admin-invite.ts",
     "member:dev-seed": "bun --env-file=../../.env.development src/cli/dev-member-seed.ts",

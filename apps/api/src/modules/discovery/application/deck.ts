@@ -64,6 +64,13 @@ export interface DeckDeps {
    * member react to the cards (P-0430), so a page it does not record is never shown.
    */
   onServedSetError?: (error: unknown, step: 'read' | 'write') => void;
+  /**
+   * P-1293 (TRX-1067): the deck cache (a Redis timeout under load) never fails the deck either.
+   * A failed read is no list (the deck is built, as for one that does not parse); a failed write,
+   * after the served set has recorded the page, still serves the page (the next request builds or
+   * reads the old list, and the served set de-dups either way).
+   */
+  onDeckCacheError?: (error: unknown, step: 'read' | 'write') => void;
   /** P-1183: the clock for a list's age (epoch ms) and a new list's stamp; tests fix them. */
   now?: () => number;
   stamp?: () => string;
@@ -112,13 +119,25 @@ export const createDeck = (deps: DeckDeps) => {
           };
         }
       }
-      const allowance =
-        counter.remaining === null
-          ? pageAllowance(null, 0)
-          : pageAllowance(counter.remaining, await deps.quota.outstanding(memberId, localDay));
       // P-1156: one read for the whole list (SMISMEMBER), not one per card. P-1150: a failed read
       // counts the list as unserved and stops the reads (a rebuild would wait out the timeout again).
       let readFailed = false;
+      // P-1293 (TRX-1067): the cards served today and not reacted to come from the served set too
+      // (SMEMBERS), so a failed read is P-1150's: none outstanding, the reads stopped, never a 500.
+      // The page may then be a little long; the cap itself holds at the reaction (402, rule 11).
+      const outstanding = async () => {
+        try {
+          return await deps.quota.outstanding(memberId, localDay);
+        } catch (error) {
+          readFailed = true;
+          deps.onServedSetError?.(error, 'read');
+          return 0;
+        }
+      };
+      const allowance =
+        counter.remaining === null
+          ? pageAllowance(null, 0)
+          : pageAllowance(counter.remaining, await outstanding());
       const servedOf = async (candidates: readonly DeckCandidate[]) => {
         if (readFailed || candidates.length === 0) return new Set<string>();
         try {
@@ -135,7 +154,13 @@ export const createDeck = (deps: DeckDeps) => {
       };
 
       // P-1183: a list built for another local day is that day's; today's first visit builds anew.
-      const stored = await deps.cache.get(memberId, tab);
+      // P-1293: a cache that cannot be read is no list: the deck is built.
+      let stored: Awaited<ReturnType<DeckCache['get']>> = null;
+      try {
+        stored = await deps.cache.get(memberId, tab);
+      } catch (error) {
+        deps.onDeckCacheError?.(error, 'read');
+      }
       const entry = stored && stored.day === localDay ? stored : null;
       let cached: readonly DeckCandidate[] | null = entry?.candidates ?? null;
       let seen = await servedOf(cached ?? []);
@@ -186,15 +211,20 @@ export const createDeck = (deps: DeckDeps) => {
         }
       }
       // All served: the list is kept as it is, so the next page still says `seen_all_today`.
-      if (built) {
-        await deps.cache.set(memberId, tab, {
-          ...built,
-          candidates: rest.length > 0 ? rest : cached,
-        });
-      } else if (entry && page.length > 0 && rest.length > 0) {
-        // P-1183: only over the list this page was served from; a refill written meanwhile wins
-        // (its served members are skipped by the day's served set).
-        await deps.cache.keep(memberId, tab, { ...entry, candidates: rest });
+      // P-1293: the page is recorded by now; a cache that cannot be written does not refuse it.
+      try {
+        if (built) {
+          await deps.cache.set(memberId, tab, {
+            ...built,
+            candidates: rest.length > 0 ? rest : cached,
+          });
+        } else if (entry && page.length > 0 && rest.length > 0) {
+          // P-1183: only over the list this page was served from; a refill written meanwhile wins
+          // (its served members are skipped by the day's served set).
+          await deps.cache.keep(memberId, tab, { ...entry, candidates: rest });
+        }
+      } catch (error) {
+        deps.onDeckCacheError?.(error, 'write');
       }
 
       const rows = new Map(
