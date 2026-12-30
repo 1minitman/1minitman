@@ -7,6 +7,7 @@ import {
   GROUP_REMINDER_TEMPLATE,
   remindGroupEvent,
   sendMeetupReminders,
+  unpinEndedCards,
   type Enqueue,
 } from './meetup-reminders';
 
@@ -213,6 +214,7 @@ describe.skipIf(!databaseTestsReady)('meetup.reminders', () => {
       membersNotified: 2, // host and goer; not the leaver, the blocker, the blocked, the invitee
       datesExpired: 1,
       completed: 1,
+      cardsUnpinned: 0,
     });
 
     const rows = await queued(ids.E1!);
@@ -273,6 +275,7 @@ describe.skipIf(!databaseTestsReady)('meetup.reminders', () => {
       membersNotified: 0,
       datesExpired: 0,
       completed: 0,
+      cardsUnpinned: 0,
     });
     expect(await queued(ids.E1!)).toHaveLength(4);
     // The claim itself refuses an event already reminded (another worker's run got there first).
@@ -283,5 +286,56 @@ describe.skipIf(!databaseTestsReady)('meetup.reminders', () => {
     expect(await remindGroupEvent(worker, ids.E6!)).toBeNull();
     expect(await queued(ids.E6!)).toEqual([]);
     expect(await queued(ids.E4!)).toEqual([]);
+  });
+
+  // P-1288 (TRX-1062; GAP-MOD12-42): a group event's card leaves the pinned strip once the
+  // meet-up is over or cancelled; a live event's card and other pinned messages stay pinned.
+  test('a card whose meet-up is over (completed this run, or past its end) or cancelled is unpinned; a live one’s is not; a rerun changes nothing', async () => {
+    const live = await groupEvent('K1', '12 hours');
+    const ended = await groupEvent('K2', '-3 hours', { endsIn: '-3 hours' });
+    const done = await groupEvent('K3', '-5 hours', { status: 'completed', endsIn: '-5 hours' });
+    const cancelled = await groupEvent('K4', '20 hours', { status: 'cancelled' });
+    const card = async (meetup: string | null, kind = 'system') =>
+      (
+        await worker.sql<{ id: string }[]>`
+          INSERT INTO group_messages (group_id, sender_id, kind, body, meetup_id, is_pinned)
+          VALUES (${groupId}, ${kind === 'system' ? null : who.host!}, ${kind}::message_kind_t,
+                  ${kind === 'system' ? null : 'Bring a book'}, ${meetup}, true)
+          RETURNING id::text AS id`
+      )[0]!.id;
+    const cards = {
+      live: await card(live),
+      ended: await card(ended),
+      done: await card(done),
+      cancelled: await card(cancelled),
+      text: await card(null, 'text'),
+    };
+    const pinned = async () =>
+      Object.fromEntries(
+        (
+          await worker.sql<{ id: string; is_pinned: boolean }[]>`
+            SELECT id::text AS id, is_pinned FROM group_messages
+             WHERE id = ANY(${Object.values(cards)}::uuid[])`
+        ).map((r) => [Object.entries(cards).find(([, id]) => id === r.id)![0], r.is_pinned]),
+      );
+    const scope = [live, ended, done, cancelled];
+
+    expect(await sendMeetupReminders(worker, { onlyMeetups: scope })).toMatchObject({
+      completed: 1,
+      cardsUnpinned: 3,
+    });
+    expect(await pinned()).toEqual({
+      live: true,
+      ended: false,
+      done: false,
+      cancelled: false,
+      text: true,
+    });
+    expect(await unpinEndedCards(worker, scope)).toBe(0);
+
+    // Pinned again after the cancel (a manager's pin): the next run unpins it again.
+    await worker.sql`UPDATE group_messages SET is_pinned = true WHERE id = ${cards.cancelled}`;
+    expect(await unpinEndedCards(worker, [cancelled])).toBe(1);
+    expect((await pinned()).live).toBe(true);
   });
 });

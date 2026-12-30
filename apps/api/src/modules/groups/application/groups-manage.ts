@@ -270,6 +270,12 @@ export const createGroupsManage = (deps: GroupsManageDeps) => {
       if (changed) await announce(input.actorId, groupId);
       return changed;
     },
+
+    /**
+     * P-1288 (GAP-MOD12-42): the group.updated fan-out after MOD-13's cancel has unpinned a card
+     * in its own transaction (`GroupCardWrites.unpin`). Best effort, as every frame.
+     */
+    announceUpdated: (actorId: string, groupId: string) => announce(actorId, groupId),
   };
 };
 

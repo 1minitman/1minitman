@@ -1,13 +1,15 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, type Database } from '@1minitman/db';
+import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
 import postgres from 'postgres';
+import { postgresGroupCardWrites, type GroupCardWrites } from '../groups';
 import { createMeetups, postgresMeetupsStore } from './index';
 
 // MOD-13-API-03 (P-0555; TRX-340) on PostgreSQL through the member login: the service and store
 // over migration 0154's definers and 0142's row security (0150's group rule). A date from create
 // to accept by a new time to cancel, read by each person; a group event whose detail never names
 // who else is going, and hides a member blocked with the caller (rule 19); rule 29's pair cancel;
-// a stranger's 404. Fixtures go in through the owner and are deleted in afterAll.
+// a stranger's 404. A group event's pinned card is posted with it and unpinned by its cancel, in
+// the same transaction (P-1288). Fixtures go in through the owner and are deleted in afterAll.
 
 const memberUrl = process.env.DATABASE_URL;
 const ownerUrl = process.env.DATABASE_MIGRATION_URL;
@@ -60,6 +62,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
   afterAll(async () => {
     if (users.length > 0) {
       await owner`DELETE FROM safety_escalations WHERE user_id = ANY(${users}::uuid[])`;
+      await owner`DELETE FROM group_messages WHERE group_id IN (SELECT id FROM groups WHERE owner_id = ANY(${users}::uuid[]))`;
       await owner`DELETE FROM meetups WHERE created_by = ANY(${users}::uuid[])`;
       await owner`DELETE FROM messages WHERE sender_id = ANY(${users}::uuid[])`;
       await owner`DELETE FROM conversations WHERE user_a = ANY(${users}::uuid[]) OR user_b = ANY(${users}::uuid[])`;
@@ -330,5 +333,183 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
     await expect(
       m.raiseEscalation({ userId: b, kind: 'need_help', meetupId: created.id, clientId: key }),
     ).resolves.toMatchObject({ created: true });
+  });
+
+  // P-1288 (TRX-1062; GAP-MOD13-16, GAP-MOD12-42): the group event card.
+  const groupWith = async (host: string, members: [string, 'admin' | 'member'][] = []) => {
+    const [group] = await owner<{ id: string }[]>`
+      INSERT INTO groups (owner_id, name, status, guidelines_accepted_at)
+      VALUES (${host}, ${`Cards ${word} ${n}`}, 'active', now()) RETURNING id::text AS id`;
+    for (const [member, role] of [[host, 'owner'] as const, ...members]) {
+      await owner`
+        INSERT INTO group_members (group_id, user_id, role, status, joined_at)
+        VALUES (${group!.id}, ${member}, ${role}::group_role_t, 'active', now())`;
+    }
+    return group!.id;
+  };
+  const cardsOf = (groupId: string) =>
+    owner<
+      {
+        id: string;
+        kind: string;
+        sender_id: string | null;
+        body: string | null;
+        meetup_id: string | null;
+        is_pinned: boolean;
+      }[]
+    >`
+      SELECT id::text AS id, kind::text AS kind, sender_id::text AS sender_id, body,
+             meetup_id::text AS meetup_id, is_pinned
+        FROM group_messages WHERE group_id = ${groupId}::uuid ORDER BY created_at, id`;
+  const groupBody = (groupId: string, title = 'Book club') => ({
+    kind: 'group' as const,
+    title,
+    venue_id: venue,
+    starts_at: inHours(72),
+    group_id: groupId,
+    share_with_trusted: false,
+  });
+  const spy = () => {
+    const calls: unknown[][] = [];
+    return {
+      calls,
+      groupCards: {
+        posted: (...args: unknown[]) => {
+          calls.push(['posted', ...args]);
+          return Promise.resolve();
+        },
+        unpinned: (...args: unknown[]) => {
+          calls.push(['unpinned', ...args]);
+          return Promise.resolve();
+        },
+      },
+    };
+  };
+  const withCards = (frames: ReturnType<typeof spy>, cards?: GroupCardWrites) =>
+    createMeetups({
+      store: postgresMeetupsStore(database, cards),
+      entitlements: { resolve: () => Promise.resolve({ entitlements: {} }) } as never,
+      groupCards: frames.groupCards,
+    });
+
+  test('a group event posts exactly one pinned card, as its creator, with the meet-up; its frame after the commit; a date posts none (P-1288, GAP-MOD13-16)', async () => {
+    const [host, a, b] = [await person(), await person(), await person()];
+    const groupId = await groupWith(host);
+    const frames = spy();
+    const m = withCards(frames);
+    const ev = await m.create(host, groupBody(groupId));
+    const cards = await cardsOf(groupId);
+    expect(cards.map(({ id: _id, ...card }) => card)).toEqual([
+      { kind: 'system', sender_id: null, body: null, meetup_id: ev.id, is_pinned: true },
+    ]);
+    expect(frames.calls).toEqual([['posted', host, groupId, cards[0]!.id]]);
+
+    const conversation = await chat(a, b);
+    const date = await m.create(a, {
+      kind: 'date',
+      title: 'Coffee',
+      venue_id: venue,
+      starts_at: inHours(24),
+      conversation_id: conversation,
+      share_with_trusted: true,
+    });
+    const [dateCards] = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM group_messages WHERE meetup_id = ${date.id}::uuid`;
+    expect(dateCards!.n).toBe(0);
+    expect(frames.calls).toHaveLength(1);
+    expect(await cardsOf(groupId)).toHaveLength(1);
+  });
+
+  test('cancelling a group event unpins its card in the cancel: by its creator, and by the owner for an admin’s event; a repeat changes nothing (P-1288, GAP-MOD12-42)', async () => {
+    const [host, admin, plain] = [await person(), await person(), await person()];
+    const groupId = await groupWith(host, [
+      [admin, 'admin'],
+      [plain, 'member'],
+    ]);
+    const frames = spy();
+    const m = withCards(frames);
+    const byHost = await m.create(host, groupBody(groupId, 'Walk'));
+    const byAdmin = await m.create(admin, groupBody(groupId, 'Swim'));
+    const pinned = async () =>
+      Object.fromEntries((await cardsOf(groupId)).map((c) => [c.meetup_id!, c.is_pinned]));
+    expect(await pinned()).toEqual({ [byHost.id]: true, [byAdmin.id]: true });
+    frames.calls.length = 0;
+
+    await expect(m.cancel(plain, byHost.id, {})).rejects.toMatchObject({ code: 'permission' });
+    expect(await pinned()).toEqual({ [byHost.id]: true, [byAdmin.id]: true });
+
+    expect((await m.cancel(host, byHost.id, {})).status).toBe('cancelled');
+    expect(await pinned()).toEqual({ [byHost.id]: false, [byAdmin.id]: true });
+    expect(frames.calls).toEqual([['unpinned', host, groupId]]);
+
+    // The owner cancels the admin's event: the owner unpins its card.
+    expect((await m.cancel(host, byAdmin.id, { reason: 'Rain' })).status).toBe('cancelled');
+    expect(await pinned()).toEqual({ [byHost.id]: false, [byAdmin.id]: false });
+    expect(frames.calls).toEqual([
+      ['unpinned', host, groupId],
+      ['unpinned', host, groupId],
+    ]);
+
+    // Safe to repeat: nothing left to unpin, no frame.
+    expect((await m.cancel(host, byHost.id, {})).status).toBe('cancelled');
+    expect(frames.calls).toHaveLength(2);
+    // A date's cancel touches no card and sends no frame.
+    const [a, b] = [await person(), await person()];
+    const date = await m.create(a, {
+      kind: 'date',
+      title: 'Tea',
+      venue_id: venue,
+      starts_at: inHours(24),
+      conversation_id: await chat(a, b),
+      share_with_trusted: true,
+    });
+    expect((await m.cancel(b, date.id, {})).status).toBe('cancelled');
+    expect(frames.calls).toHaveLength(2);
+  });
+
+  test('the meet-up and its card roll back together: a card write that fails, or a card refused (an admin in a blocked pair with the owner, 404), leaves neither (P-1288)', async () => {
+    const [host, admin] = [await person(), await person()];
+    const groupId = await groupWith(host, [[admin, 'admin']]);
+    const frames = spy();
+    const failing: GroupCardWrites = {
+      ...postgresGroupCardWrites,
+      post: () => Promise.reject(new Error('card store down')),
+    };
+    await expect(
+      withCards(frames, failing).create(host, groupBody(groupId, 'Lost')),
+    ).rejects.toThrow('card store down');
+
+    await owner`INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${host}, ${admin}, 'group')`;
+    await expect(
+      withCards(frames).create(admin, groupBody(groupId, 'Hidden')),
+    ).rejects.toMatchObject({ code: 'not_found' });
+
+    const [left] = await owner<{ meetups: number; rsvps: number }[]>`
+      SELECT (SELECT count(*)::int FROM meetups WHERE group_id = ${groupId}::uuid) AS meetups,
+             (SELECT count(*)::int FROM meetup_rsvps r JOIN meetups mt ON mt.id = r.meetup_id
+               WHERE mt.group_id = ${groupId}::uuid) AS rsvps`;
+    expect(left).toEqual({ meetups: 0, rsvps: 0 });
+    expect([...(await cardsOf(groupId))]).toEqual([]);
+    expect(frames.calls).toEqual([]);
+  });
+
+  test('a card the cancelling member cannot unpin leaves the cancel standing: a plain member is refused, a member who left finds none (P-1288)', async () => {
+    const [host, plain, leaver] = [await person(), await person(), await person()];
+    const groupId = await groupWith(host, [
+      [plain, 'member'],
+      [leaver, 'member'],
+    ]);
+    const ev = await withCards(spy()).create(host, groupBody(groupId, 'Hike'));
+    await owner`UPDATE group_members SET status = 'left', left_at = now()
+                 WHERE group_id = ${groupId}::uuid AND user_id = ${leaver}::uuid`;
+    const unpin = (actor: string) =>
+      withMemberTx(database, actor, (tx) =>
+        postgresGroupCardWrites.unpin(tx, actor, groupId, ev.id),
+      );
+    expect(await unpin(plain)).toBe(false);
+    expect(await unpin(leaver)).toBe(false);
+    expect((await cardsOf(groupId)).map((c) => c.is_pinned)).toEqual([true]);
+    expect(await unpin(host)).toBe(true);
+    expect(await unpin(host)).toBe(false);
   });
 });
