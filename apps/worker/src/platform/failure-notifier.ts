@@ -15,7 +15,8 @@ export type JobFailureReason =
   | 'run_failed'
   | 'permanent_refusal'
   | 'item_stuck'
-  | 'not_configured';
+  | 'not_configured'
+  | 'exclusive_lock_unavailable';
 
 export interface JobFailure {
   job: string;

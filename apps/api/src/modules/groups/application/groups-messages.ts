@@ -156,7 +156,10 @@ export interface GroupsMessagesDeps {
   logger: Logger;
 }
 
-/** Rule 10: posting in a `premium_plus` group needs this entitlement (upsell D15 Premium). */
+/**
+ * Rule 10: posting needs this entitlement (upsell D15 Premium), in an admins-only group too, for the
+ * owner and admins (DEC-031, P-1304).
+ */
 export const GROUP_POST_ENTITLEMENT = 'groups.post';
 
 const invalid = (path: string, code: FieldCode, message: string) =>
@@ -313,18 +316,20 @@ export const createGroupsMessages = (deps: GroupsMessagesDeps) => {
       const context = await deps.store.context(memberId, groupId);
       // Without an active membership the definer answers (not found or group role required).
       if (context) {
-        if (context.postRule === 'admins') {
-          if (context.role === 'member') throw new ProblemError('group_role_required');
-        } else {
-          // Rule 10: posting needs groups.post (the Premium upsell).
-          const resolved = await deps.entitlements.resolve(memberId);
-          const has: Partial<Record<string, unknown>> = resolved?.entitlements ?? {};
-          if (has[GROUP_POST_ENTITLEMENT] !== true) {
-            throw new ProblemError('entitlement', {
-              entitlement: GROUP_POST_ENTITLEMENT,
-              upsell: 'D15',
-            });
-          }
+        // Rule 10: in an admins-only group a plain member is refused by role first.
+        if (context.postRule === 'admins' && context.role === 'member') {
+          throw new ProblemError('group_role_required');
+        }
+        // Rule 10 and DEC-031 (GAP-MOD12-12, P-1304): posting needs groups.post (the Premium
+        // upsell) in every group, so an owner or admin whose plan lapsed cannot post in an
+        // admins-only group either; the room continues for its members.
+        const resolved = await deps.entitlements.resolve(memberId);
+        const has: Partial<Record<string, unknown>> = resolved?.entitlements ?? {};
+        if (has[GROUP_POST_ENTITLEMENT] !== true) {
+          throw new ProblemError('entitlement', {
+            entitlement: GROUP_POST_ENTITLEMENT,
+            upsell: 'D15',
+          });
         }
         // The post rate limit, 30 a minute (group_messages.user, 0134; GAP-MOD12-04). Rule 11 is the
         // group_posts restriction, which the definer refuses as `restricted`.

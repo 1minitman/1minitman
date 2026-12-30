@@ -247,8 +247,8 @@ export type PostBlock =
 
 /**
  * Why the viewer cannot post here, or null when they can (rule 10, as the API checks it): an active
- * member of an active group; in an `admins` group the owner or an admin; otherwise `groups.post`
- * (from `/me/entitlements`, GAP-MOD12-49). The API still decides; a refusal is shown as it comes.
+ * member of an active group; in an `admins` group the owner or an admin; and in every group
+ * `groups.post` (from `/me/entitlements`, GAP-MOD12-49), owners and admins too (P-1307). The API still decides; a refusal is shown as it comes.
  * P-1013 (TRX-789) M8: entitlements not read yet (loading, or the read failed) are
  * `entitlements_unknown`, never `needs_premium`: the screen shows loading or an error with Retry,
  * not the upsell.
@@ -259,7 +259,9 @@ export const postBlock = (
 ): PostBlock => {
   if (!detail || !isActiveMember(detail)) return 'not_member';
   if (detail.status === 'paused') return 'paused';
-  if (detail.post_rule === 'admins') return detail.my?.role === 'member' ? 'admins_only' : null;
+  // P-1307 (TRX-1081), as the API since P-1304: in an admins-only group a member is refused for the
+  // role; an owner or admin then needs groups.post like anyone else (a lapsed one gets the upsell).
+  if (detail.post_rule === 'admins' && detail.my?.role === 'member') return 'admins_only';
   if (entitlements === undefined) return 'entitlements_unknown';
   return entitlements[GROUP_POST_ENTITLEMENT] === true ? null : 'needs_premium';
 };

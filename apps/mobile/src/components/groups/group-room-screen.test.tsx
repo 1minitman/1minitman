@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as Clipboard from 'expo-clipboard';
 import { Alert } from 'react-native';
 import GroupRoomScreen from '@/app/group/[id]';
@@ -334,12 +334,43 @@ describe('D13 a member in the room', () => {
     await open();
     expect(screen.getByTestId('group.cannotPost')).toHaveTextContent(/is paused/);
     await screen.unmount();
+    // P-1307 (TRX-1081), as the API since P-1304: an admin of an admins-only group posts with
+    // groups.post; a lapsed one (no groups.post) gets the upsell, not a composer the API refuses.
     calls.detail.mockResolvedValue(
       detail({ post_rule: 'admins', my: membership({ role: 'admin' }) }),
     );
-    jest.mocked(profileCalls.entitlements).mockResolvedValue(plan({}));
+    jest.mocked(profileCalls.entitlements).mockResolvedValue(plan({ 'groups.post': true }));
     await open();
     expect(screen.getByTestId('d13-msg')).toBeOnTheScreen();
+    await screen.unmount();
+    for (const role of ['owner', 'admin'] as const) {
+      calls.detail.mockResolvedValue(detail({ post_rule: 'admins', my: membership({ role }) }));
+      jest.mocked(profileCalls.entitlements).mockResolvedValue(plan({}));
+      await open();
+      expect(screen.queryByTestId('d13-msg')).toBeNull();
+      expect(screen.getByTestId('group.cannotPost')).toHaveTextContent(
+        'Posting in groups needs Premium.',
+      );
+      await screen.unmount();
+    }
+  });
+
+  it('P-1307: an admin refused for the plan on send (403 entitlement) gets the upsell in place of the composer', async () => {
+    // The plan lapsed after the screen read it: the send is refused, the plan is read again.
+    calls.detail.mockResolvedValue(
+      detail({ post_rule: 'admins', my: membership({ role: 'admin' }) }),
+    );
+    jest
+      .mocked(profileCalls.entitlements)
+      .mockResolvedValueOnce(plan({ 'groups.post': true }))
+      .mockResolvedValue(plan({}));
+    calls.send.mockRejectedValue(problem('entitlement', 403));
+    await open();
+    await sendText('Hi all');
+    await waitFor(() => expect(screen.queryByTestId('d13-msg')).toBeNull());
+    expect(screen.getByTestId('group.cannotPost')).toHaveTextContent(
+      'Posting in groups needs Premium.',
+    );
   });
 });
 

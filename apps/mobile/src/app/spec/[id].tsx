@@ -10,6 +10,7 @@ import {
   View,
   type Text as NativeText,
 } from 'react-native';
+import { LARGE_TEXT_SCALE } from '@/lib/text-scale';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { SpecClip } from '@/components/discovery/spec-clip';
@@ -62,7 +63,8 @@ export default function SpecProfileScreen() {
   const t = useTranslate();
   const router = useRouter();
   const tap = useHaptic('selection');
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
+  const stackBar = fontScale >= LARGE_TEXT_SCALE;
   const params = useLocalSearchParams<{ id: string; tab?: string }>();
   // The surface the member came from: a deck tab, or D7 Likes (P-0698).
   const tab: ReactionSurface = REACTION_SURFACES.includes(params.tab as ReactionSurface)
@@ -293,9 +295,19 @@ export default function SpecProfileScreen() {
           {failure ? <ErrorText testID="spec.failure">{failure}</ErrorText> : null}
         </View>
       </ScrollView>
-      <View className="flex-row gap-2 border-t border-border px-4 py-3" testID="spec.reactions">
+      {/* P-1296 (TRX-1070): a button never breaks a word ("Somewh / at" on a 390 pt phone at the
+          ordinary size). Each takes at least its label's width and the row wraps when they do not
+          fit; from LARGE_TEXT_SCALE they stack one per row, as on D1 (P-1249). */}
+      <View
+        className={
+          stackBar
+            ? 'gap-2 border-t border-border px-4 py-3'
+            : 'flex-row flex-wrap gap-2 border-t border-border px-4 py-3'
+        }
+        testID="spec.reactions"
+      >
         {(['pass', 'somewhat', 'like'] as const).map((kind) => (
-          <View key={kind} className="flex-1">
+          <View key={kind} className={stackBar ? undefined : 'grow'}>
             <Button
               label={t(`deck.button.${kind}`)}
               accessibilityLabel={fillMessage(t(`deck.react.${kind}`), { name: profile.nickname })}
