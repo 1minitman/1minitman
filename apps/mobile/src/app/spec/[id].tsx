@@ -169,6 +169,7 @@ export default function SpecProfileScreen() {
         <Button
           ref={sheetOpenerRef}
           label={t('spec.more')}
+          accessibilityLabel={fillMessage(t('chat.optionsFor'), { name: profile.nickname })}
           variant="ghost"
           testID="spec.more"
           onPress={() => setActions(true)}

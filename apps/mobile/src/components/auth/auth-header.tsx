@@ -16,7 +16,8 @@ export interface AuthHeaderProps {
 
 /**
  * The sign-in boards' header (L1 to L3, X1): back on the left, the pair mark in the middle; on
- * the security boards a title in the middle (PM5, PM7) or a close cross (PM6).
+ * the security boards a title in the middle (PM5, PM7) or a close cross (PM6). An empty title
+ * (D4, the profile) leaves the middle blank: neither the pair mark nor an empty heading.
  */
 export const AuthHeader = ({ onBack, title, close = false }: AuthHeaderProps) => {
   const t = useTranslate();
@@ -47,7 +48,10 @@ export const AuthHeader = ({ onBack, title, close = false }: AuthHeaderProps) =>
       ) : (
         <View className="w-11" />
       )}
-      {title !== undefined ? (
+      {title === '' ? (
+        // P-1274 (survey P-1264 G3): no title, no heading; the space stays so the row keeps its shape.
+        <View className="flex-1" />
+      ) : title !== undefined ? (
         <Text
           ref={titleRef}
           variant="title"

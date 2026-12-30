@@ -300,6 +300,10 @@ export default function Report() {
                     </Text>
                     <Button
                       label={t('h3.shots.remove')}
+                      accessibilityLabel={fillMessage(t('h3.shots.removeLabel'), {
+                        n: index + 1,
+                        count: shots.length,
+                      })}
                       variant="ghost"
                       onPress={() => setShots((list) => list.filter((other) => other !== id))}
                       disabled={busy}

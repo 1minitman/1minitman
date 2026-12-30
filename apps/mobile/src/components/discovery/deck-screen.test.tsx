@@ -7,7 +7,8 @@ import {
   type PanGestureHandler,
 } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
-import SpecsScreen, { STACK_BAR_FONT_SCALE } from '@/app/(tabs)/specs';
+import SpecsScreen from '@/app/(tabs)/specs';
+import { LARGE_TEXT_SCALE } from '@/lib/text-scale';
 import { MIN_CARD_PHOTO, cardPhotoHeight } from '@/components/discovery/spec-card';
 import { discoveryCalls, react, type Deck, type SpecCard } from '@/lib/discovery';
 import { AppError } from '@/lib/errors';
@@ -544,7 +545,7 @@ describe('D1 My Specs', () => {
   // The largest text sizes (reviewer, #1200): an iPhone SE at accessibility XXXL wrapped the
   // header and grew the name rows past the least photo, and the bar went under the tab bar again,
   // its labels cut to "Pas" and "So". The bar now sits outside the card's clipping box, and the
-  // buttons stack one per row from STACK_BAR_FONT_SCALE.
+  // buttons stack one per row from LARGE_TEXT_SCALE.
   it('P-1249: the bar is never inside the card box, which clips; at large text the buttons stack', async () => {
     const window = Dimensions.get('window');
     const screenSize = Dimensions.get('screen');
@@ -565,11 +566,73 @@ describe('D1 My Specs', () => {
     expect(within(box).queryByTestId('deck.reactions')).toBeNull();
     expect(screen.getByTestId('deck.reactions').props.className).toContain('flex-row');
     try {
-      await scale(STACK_BAR_FONT_SCALE);
+      await scale(LARGE_TEXT_SCALE);
       expect(screen.getByTestId('deck.reactions').props.className).not.toContain('flex-row');
       expect(screen.getByTestId('deck.react.pass')).toBeOnTheScreen();
     } finally {
       await act(() => Dimensions.set({ window, screen: screenSize }));
     }
+  });
+
+  // P-1250 (TRX-1024): after the last card, D1 said "No one matches your filters right now."
+  // with no filters (the page held had cards, so no `empty`), where the truth is "seen everyone
+  // today". The deck is now read once more and ES1 is the server's.
+  const SEEN_ALL = deckOf([], {
+    empty: {
+      reason: 'seen_all_today',
+      filters: { max_distance_km: 25, age_min: 24, age_max: 35 },
+    },
+  });
+  const passed = () =>
+    reactTo.mockResolvedValue({
+      sent: true,
+      result: { reaction_id: 'r', replayed: false, undo_until: soon() },
+    });
+
+  it('P-1250: the last card passed with no page after it: the deck is read again, ES1 is the server’s', async () => {
+    passed();
+    calls.deck.mockResolvedValueOnce(deckOf([card(1)])).mockResolvedValue(SEEN_ALL);
+    await open();
+    await screen.findByText('Amaka, 26');
+    const reads = calls.deck.mock.calls.length;
+    await fireEvent.press(screen.getByTestId('deck.react.pass'));
+    expect(
+      await screen.findByText("You've seen everyone for today. Come back tomorrow."),
+    ).toBeOnTheScreen();
+    expect(screen.getByTestId('deck.empty.filters')).toBeOnTheScreen();
+    expect(screen.queryByText('No one matches your filters right now.')).toBeNull();
+    // Once: no loop of reads on an empty deck.
+    expect(calls.deck.mock.calls.length).toBe(reads + 1);
+  });
+
+  it('P-1250: Undo after that read brings the card back from the server', async () => {
+    passed();
+    calls.undo.mockResolvedValue();
+    calls.deck.mockResolvedValueOnce(deckOf([card(1)])).mockResolvedValueOnce(SEEN_ALL);
+    await open();
+    await screen.findByText('Amaka, 26');
+    await fireEvent.press(screen.getByTestId('deck.react.pass'));
+    await screen.findByText("You've seen everyone for today. Come back tomorrow.");
+    calls.deck.mockResolvedValue(deckOf([card(1)]));
+    await fireEvent.press(screen.getByTestId('deck.notice.undo.undo'));
+    await waitFor(() => expect(calls.undo).toHaveBeenCalledWith(card(1).user_id));
+    expect(await screen.findByText('Amaka, 26')).toBeOnTheScreen();
+  });
+
+  it('P-1250: a page read back with only cards the screen hides is read once, not in a loop', async () => {
+    // A member dealt with from D4 stays hidden; the server may still hand the card back. Each
+    // read is a new page (its quota moves), as on a live server.
+    let used = 3;
+    calls.deck.mockImplementation(async () =>
+      deckOf([card(1)], { quota: { used: (used += 1), limit: 30 } }),
+    );
+    await open();
+    await screen.findByText('Amaka, 26');
+    const reads = calls.deck.mock.calls.length;
+    await act(async () => useDeckStore.getState().done(card(1).user_id));
+    await waitFor(() => expect(calls.deck.mock.calls.length).toBe(reads + 1));
+    // Let any further reads happen if the guard were per page: none may.
+    for (let i = 0; i < 5; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(calls.deck.mock.calls.length).toBe(reads + 1);
   });
 });
