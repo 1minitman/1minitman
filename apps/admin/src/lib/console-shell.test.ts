@@ -5,6 +5,8 @@ import {
   internalLink,
   isUrgent,
   moveActive,
+  noticeLink,
+  noticeText,
   relativeTime,
   searchStateAfter,
   searchTerm,
@@ -119,5 +121,42 @@ describe('looksLikeIdentifier (P-0893)', () => {
     expect(looksLikeIdentifier('ada@')).toBe(false);
     expect(looksLikeIdentifier('+234')).toBe(false);
     expect(looksLikeIdentifier('12-34')).toBe(false);
+  });
+});
+
+describe('noticeText and noticeLink (GAP-MOD00-31, P-1316)', () => {
+  const failed = {
+    type: 'job.failed',
+    title: 'retention.purge',
+    body: null,
+    link: '/platform/jobs',
+  };
+
+  it('words a job.failed notice from the catalogue, naming the job', () => {
+    expect(noticeText(failed)).toEqual({
+      title: 'Background job retention.purge failed',
+      body: 'Open Jobs to see its last error.',
+    });
+  });
+
+  it('shows any other notice as written', () => {
+    const other = {
+      type: 'approval.requested',
+      title: 'Refund approval',
+      body: 'Ada asks',
+      link: null,
+    };
+    expect(noticeText(other)).toEqual({ title: 'Refund approval', body: 'Ada asks' });
+    expect(noticeLink(other)).toBeUndefined();
+    // A type named like an object property is not a worded type.
+    expect(noticeText({ ...other, type: 'constructor' }).title).toBe('Refund approval');
+  });
+
+  it("follows the notice's own link, and a job.failed notice raised without one opens Jobs", () => {
+    expect(noticeLink(failed)).toBe('/platform/jobs');
+    expect(noticeLink({ ...failed, link: null })).toBe('/platform/jobs');
+    expect(noticeLink({ ...failed, link: '/platform/jobs?x=1' })).toBe('/platform/jobs?x=1');
+    // A link that would leave the console is dropped; the type's page stands in.
+    expect(noticeLink({ ...failed, link: 'https://other.example' })).toBe('/platform/jobs');
   });
 });
