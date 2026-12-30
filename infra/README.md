@@ -621,6 +621,65 @@ when a check fails. The owner runs it after a production deploy; agents never ru
 from the production deploy workflow is a separate owner item (an owner-OK pull request), not part
 of this check.
 
+### Staging attack baseline (owner)
+
+P-1268 (TRX-1042). Two tools for setting the eight `security.detect.*` thresholds before launch
+(GAP-MOD17-07) and for the first leg of MOD-19's J17 (a simulated credential-stuffing run is
+detected). The owner runs both, against staging only; agents never do. Both read the database in
+read-only transactions and print counts only, never an address, a network or an account. They
+take their settings from Railway the same way as production step 8 above.
+
+1. **Baseline.** What each rule would have counted over a past period of normal staging traffic:
+
+   `railway run --service worker --environment staging -- pnpm --filter @1minitman/worker detect:baseline --days 7`
+
+   For each rule it runs the rule's own query (the one `security.detect` runs) at the lowest
+   threshold, over windows aligned as the job aligns them. It uses the rule's configured
+   `window_minutes`, `--window <minutes>`, or 15. It prints, per rule:
+   - the windows with activity;
+   - the (window, network) pairs and their p50, p95, p99 and maximum;
+   - how many pairs and windows each candidate threshold would have fired in (`--candidates 5,10,20`);
+   - a suggestion: the next 1, 2 or 5 step at or above twice the maximum, and never below 5.
+
+   `--json` gives the same report as JSON, and `--rule <rule>` limits it to one rule. A period of
+   more than 5,000 windows for one rule is refused.
+
+2. **Thresholds on staging.** In the console (A30), set
+   `security.detect.credential_stuffing` (`{"window_minutes": …, "threshold": …}`) from the
+   baseline. The run below needs it set: it refuses while the rule is off (null).
+3. **Credential-stuffing run**, from your own machine, so the attempts come from your address:
+
+   `railway run --service api --environment staging -- pnpm --filter @1minitman/api stuffing:run --target https://api-staging.1minitman.com --yes-owner`
+
+   It sends failed password sign-ins for synthetic addresses (`stuffing-<run>-<n>@example.invalid`),
+   so no account is touched. It stays under the `login.ip` limit, read from `rate_limit_policies`,
+   in batches one limit span apart, all inside one detection window. If the threshold cannot be
+   reached that way, it says so before sending. Then it waits for the window's detections and
+   prints what each rule wrote during the run.
+
+   Options:
+   - `--past-limiter` sends everything at once. The limiter's refusals (429) are reported apart:
+     the limiter never records them, so they are never counted as detections.
+   - `--count`, `--rate` and `--no-wait` change how much is sent, how fast, and whether it waits.
+
+   The exit code is 0 when the run is detected, or when no detection was expected (the warnings
+   say why). It is 1 when a detection was expected and none came, and 2 when the run was refused.
+
+   The run refuses before sending anything:
+   - without `--yes-owner`;
+   - for any host other than `api-staging.1minitman.com`, or one named with `--allow-host`;
+   - for a host that looks like production (no label such as `staging` or `dev`), even when it is
+     named with `--allow-host`;
+   - for anything but https;
+   - for an IP;
+   - for a URL with a path or a user name;
+   - when the settings it was given are production's (`APP_ENV`).
+
+Afterwards, the production values come from the baseline: set them in the production console
+under its approval rules. The rest of J17 (the approved deny rule synced to Cloudflare, the
+incident and its clock, the second admin for an early unlock) is checked separately, once the
+Cloudflare token exists.
+
 ## Messaging vendors (`MOD-11-OPS-01`)
 
 E-mail leaves through Resend and SMS through Termii [OD-06]; push goes through Expo to APNs and
