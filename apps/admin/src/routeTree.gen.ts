@@ -42,6 +42,7 @@ import { Route as RevenueDriftRouteImport } from './routes/revenue.drift'
 import { Route as RevenueEntitlementsRouteImport } from './routes/revenue.entitlements'
 import { Route as RevenueInvoicesRouteImport } from './routes/revenue.invoices'
 import { Route as RevenueOffersRouteImport } from './routes/revenue.offers'
+import { Route as RevenuePendingRouteImport } from './routes/revenue.pending'
 import { Route as RevenuePlansRouteImport } from './routes/revenue.plans'
 import { Route as RevenueTrialsRouteImport } from './routes/revenue.trials'
 import { Route as SafetyMacrosRouteImport } from './routes/safety.macros'
@@ -274,6 +275,11 @@ const RevenueInvoicesRoute = RevenueInvoicesRouteImport.update({
 const RevenueOffersRoute = RevenueOffersRouteImport.update({
   id: '/revenue/offers',
   path: '/revenue/offers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RevenuePendingRoute = RevenuePendingRouteImport.update({
+  id: '/revenue/pending',
+  path: '/revenue/pending',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RevenuePlansRoute = RevenuePlansRouteImport.update({
@@ -664,6 +670,7 @@ export interface FileRoutesByFullPath {
   '/revenue/entitlements': typeof RevenueEntitlementsRoute
   '/revenue/invoices': typeof RevenueInvoicesRoute
   '/revenue/offers': typeof RevenueOffersRoute
+  '/revenue/pending': typeof RevenuePendingRoute
   '/revenue/plans': typeof RevenuePlansRoute
   '/revenue/trials': typeof RevenueTrialsRoute
   '/safety/macros': typeof SafetyMacrosRoute
@@ -767,6 +774,7 @@ export interface FileRoutesByTo {
   '/revenue/entitlements': typeof RevenueEntitlementsRoute
   '/revenue/invoices': typeof RevenueInvoicesRoute
   '/revenue/offers': typeof RevenueOffersRoute
+  '/revenue/pending': typeof RevenuePendingRoute
   '/revenue/plans': typeof RevenuePlansRoute
   '/revenue/trials': typeof RevenueTrialsRoute
   '/safety/macros': typeof SafetyMacrosRoute
@@ -871,6 +879,7 @@ export interface FileRoutesById {
   '/revenue/entitlements': typeof RevenueEntitlementsRoute
   '/revenue/invoices': typeof RevenueInvoicesRoute
   '/revenue/offers': typeof RevenueOffersRoute
+  '/revenue/pending': typeof RevenuePendingRoute
   '/revenue/plans': typeof RevenuePlansRoute
   '/revenue/trials': typeof RevenueTrialsRoute
   '/safety/macros': typeof SafetyMacrosRoute
@@ -976,6 +985,7 @@ export interface FileRouteTypes {
     | '/revenue/entitlements'
     | '/revenue/invoices'
     | '/revenue/offers'
+    | '/revenue/pending'
     | '/revenue/plans'
     | '/revenue/trials'
     | '/safety/macros'
@@ -1079,6 +1089,7 @@ export interface FileRouteTypes {
     | '/revenue/entitlements'
     | '/revenue/invoices'
     | '/revenue/offers'
+    | '/revenue/pending'
     | '/revenue/plans'
     | '/revenue/trials'
     | '/safety/macros'
@@ -1182,6 +1193,7 @@ export interface FileRouteTypes {
     | '/revenue/entitlements'
     | '/revenue/invoices'
     | '/revenue/offers'
+    | '/revenue/pending'
     | '/revenue/plans'
     | '/revenue/trials'
     | '/safety/macros'
@@ -1286,6 +1298,7 @@ export interface RootRouteChildren {
   RevenueEntitlementsRoute: typeof RevenueEntitlementsRoute
   RevenueInvoicesRoute: typeof RevenueInvoicesRoute
   RevenueOffersRoute: typeof RevenueOffersRoute
+  RevenuePendingRoute: typeof RevenuePendingRoute
   RevenuePlansRoute: typeof RevenuePlansRoute
   RevenueTrialsRoute: typeof RevenueTrialsRoute
   SafetyMacrosRoute: typeof SafetyMacrosRoute
@@ -1588,6 +1601,13 @@ declare module '@tanstack/react-router' {
       path: '/revenue/offers'
       fullPath: '/revenue/offers'
       preLoaderRoute: typeof RevenueOffersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/revenue/pending': {
+      id: '/revenue/pending'
+      path: '/revenue/pending'
+      fullPath: '/revenue/pending'
+      preLoaderRoute: typeof RevenuePendingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/revenue/plans': {
@@ -2102,6 +2122,7 @@ const rootRouteChildren: RootRouteChildren = {
   RevenueEntitlementsRoute: RevenueEntitlementsRoute,
   RevenueInvoicesRoute: RevenueInvoicesRoute,
   RevenueOffersRoute: RevenueOffersRoute,
+  RevenuePendingRoute: RevenuePendingRoute,
   RevenuePlansRoute: RevenuePlansRoute,
   RevenueTrialsRoute: RevenueTrialsRoute,
   SafetyMacrosRoute: SafetyMacrosRoute,
