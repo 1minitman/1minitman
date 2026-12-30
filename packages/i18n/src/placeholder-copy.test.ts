@@ -23,12 +23,12 @@ describe('the placeholder copy register (P-0951)', () => {
   const keys = Object.keys(PLACEHOLDER_COPY);
   const catalogue = en as Record<string, string>;
 
-  test('343 keys, each in the en catalogue with words', () => {
-    expect(keys).toHaveLength(343);
+  test('349 keys, each in the en catalogue with words', () => {
+    expect(keys).toHaveLength(349);
     expect(keys.filter((key) => !catalogue[key]?.trim())).toEqual([]);
   });
 
-  test('per gap: 26 compare.* (P-1034 adds Incognito), 9 sanction.*, 4 age-check, 30 seeded keys with no source copy, 26 console refusals, 5 A35 fail-closed words, 21 A27 audience and staff help words (the republish note, ruling (1)), 3 A27 "No, then chat" words, 5 A19 flagged-trial words, 4 A09 orders, 6 A21 price warnings and approval notices, 3 A21 matrix step-up and refusal lines, 19 A19 waiting-payment and renewal-check lines, 18 invoice labels, 7 website labels (P-1175 adds the maintenance time pattern), 4 billing web labels, 104 billing web screen lines, 2 truthful web downgrade lines (GAP-MOD10-59), 2 plan taglines, 5 web sign-in lines, 1 web reset line, 2 web Google and Apple link lines, 17 singular count forms, 2 no-web-purchase lines, 2 legal viewer version lines, 1 sign-out unsent notice, 2 data saver switch lines, 1 story photos line, 6 D17 discovery lines, 4 microphone primer lines and 1 screenshot Remove label', () => {
+  test('per gap: 26 compare.* (P-1034 adds Incognito), 9 sanction.*, 4 age-check, 30 seeded keys with no source copy, 26 console refusals, 5 A35 fail-closed words, 21 A27 audience and staff help words (the republish note, ruling (1)), 3 A27 "No, then chat" words, 5 A19 flagged-trial words, 4 A09 orders, 6 A21 price warnings and approval notices, 3 A21 matrix step-up and refusal lines, 19 A19 waiting-payment and renewal-check lines, 18 invoice labels, 7 website labels (P-1175 adds the maintenance time pattern), 4 billing web labels, 104 billing web screen lines, 2 truthful web downgrade lines (GAP-MOD10-59), 2 plan taglines, 5 web sign-in lines, 1 web reset line, 2 web Google and Apple link lines, 17 singular count forms, 2 no-web-purchase lines, 2 legal viewer version lines, 1 sign-out unsent notice, 2 data saver switch lines, 1 story photos line, 6 D17 discovery lines, 4 microphone primer lines and 1 screenshot Remove label, and 6 D17 intro length lines (P-1308)', () => {
     const count: Record<string, number> = {};
     for (const gap of Object.values(PLACEHOLDER_COPY)) count[gap] = (count[gap] ?? 0) + 1;
     expect(count).toEqual({
@@ -55,6 +55,7 @@ describe('the placeholder copy register (P-0951)', () => {
       'GAP-MOD07-52': 6,
       'GAP-MOD08-70': 4,
       'GAP-STD03-08': 1,
+      'GAP-MOD03-121': 6,
     });
   });
 });
