@@ -1228,6 +1228,9 @@ describe('P-1249: the composer while the keyboard is up', () => {
       expect(style.minWidth).toBeGreaterThanOrEqual(44);
       expect(style.minHeight).toBeGreaterThanOrEqual(44);
     }
+    // Send is disabled with nothing typed: a second cue besides the colour (reviewer, #1200).
+    expect(StyleSheet.flatten(screen.getByTestId('chat.send').props.style)?.opacity).toBe(0.4);
+    expect(StyleSheet.flatten(screen.getByTestId('chat.voice.open').props.style)?.opacity).toBe(1);
     // No full-width rows any more: their words are labels only.
     expect(screen.queryByText('Voice note')).toBeNull();
     expect(screen.queryByText('Add a photo')).toBeNull();

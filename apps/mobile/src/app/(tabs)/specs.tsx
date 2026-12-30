@@ -26,6 +26,7 @@ import { useHaptic } from '@/lib/haptics';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { useDeckStore } from '@/stores/deck';
+import { LARGE_TEXT_SCALE } from '@/lib/text-scale';
 import { useMenuStore } from '@/stores/menu';
 import { StatusChip } from '@/components/status/status-chip';
 import { UndoToast } from '@/components/undo-toast';
@@ -39,8 +40,6 @@ const PREFETCH_AT = 3;
 
 /** P-1249: the bar's top margin (`mt-3`). */
 const BAR_GAP = 12;
-/** P-1249: from this system text scale the reaction buttons go one per row. */
-export const STACK_BAR_FONT_SCALE = 1.5;
 
 type Notice = { kind: 'undo'; card: SpecCard; until: string } | { kind: 'queued' };
 
@@ -98,7 +97,7 @@ export default function SpecsScreen() {
   const [deckRoom, setDeckRoom] = useState<number | null>(null);
   const [barHeight, setBarHeight] = useState<number | null>(null);
   // The reaction buttons stack from this text scale up (the largest settings cut "Pass" short).
-  const stackBar = useWindowDimensions().fontScale >= STACK_BAR_FONT_SCALE;
+  const stackBar = useWindowDimensions().fontScale >= LARGE_TEXT_SCALE;
   const fetching = useRef<string | null>(null);
   // The cursor whose page failed: retried by the next reaction, or by Try again when no card is left.
   const [pageFailed, setPageFailed] = useState<string | null>(null);
@@ -137,6 +136,27 @@ export default function SpecsScreen() {
         setPageFailed(cursor);
       });
   }, [base, queue.length, cursor, tab, pageFailed]);
+
+  // P-1250 (TRX-1024): the last card gone and no page after it. The page read said nothing of
+  // being empty (it had cards), so the deck is read once more: ES1 then shows the server's own
+  // reason and filters ("seen everyone today"), never a guess ("no one matches").
+  const { refetch } = deck;
+  const exhausted =
+    base !== null && base.cards.length > 0 && queue.length === 0 && cursor === null && !pageFailed;
+  // Once per run-out, not per page: a page read back holding only cards this screen hides (a
+  // reaction still in the outbox, someone dealt with from D4) is a new page, and must not read
+  // again in a loop (reviewer, #1210). It is armed again only once the queue has cards.
+  const reread = useRef(false);
+  useEffect(() => {
+    if (queue.length > 0) {
+      reread.current = false;
+      return;
+    }
+    if (!exhausted || reread.current) return;
+    reread.current = true;
+    void refetch();
+  }, [queue.length, exhausted, refetch]);
+  const rereading = exhausted && deck.isFetching;
 
   // The Undo toast goes when its window closes (the shared UndoToast, P-0754).
   const clearNotice = useCallback(() => setNotice(null), []);
@@ -196,6 +216,13 @@ export default function SpecsScreen() {
         next.delete(passed.user_id);
         return next;
       });
+      // P-1250: the deck was read again after its last card (ES1), so the card is not in the
+      // page held: the server's deck, after the undo, has it back.
+      if (
+        ![...(base?.cards ?? []), ...(extra?.cards ?? [])].some((c) => c.user_id === passed.user_id)
+      ) {
+        void refetch();
+      }
     } catch (thrown) {
       setFailure(errorText(t, toAppError(thrown)));
     }
@@ -207,7 +234,7 @@ export default function SpecsScreen() {
   const quota = deck.data?.quota;
 
   const body = () => {
-    if (deckLoad.waiting) {
+    if (deckLoad.waiting || rereading) {
       return (
         <View className="gap-3" testID="deck.loading">
           <Skeleton className="aspect-[3/4] w-full rounded" />
