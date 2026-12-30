@@ -424,6 +424,90 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     expect((await state(user)).money[0]?.status).toBe('refunded');
   });
 
+  /** P-1305: a member who never verified (no Black Badge). */
+  const unverified = async () => {
+    const id = crypto.randomUUID();
+    await worker.sql`
+      INSERT INTO users (id, email, first_name, status, onboarding_step)
+      VALUES (${id}, ${`rcs-${id}@example.invalid`}, 'Test', 'active', 10)`;
+    members.push(id);
+    return id;
+  };
+  /** P-1305: each event of the member's subscriptions with its review flag, oldest first. */
+  const reviewFlags = async (user: string) =>
+    (
+      await worker.sql<{ event: string; flag: string | null }[]>`
+        SELECT e.event::text AS event, e.details ->> 'review_flag' AS flag
+          FROM subscription_events e JOIN subscriptions s ON s.id = e.subscription_id
+         WHERE s.user_id = ${user}::uuid ORDER BY e.id`
+    ).map((r) => ({ ...r }));
+
+  test('P-1305 (GAP-MOD10-101): a store Premium purchase by an unverified member is granted and its purchase flagged; its renewal is not flagged again', async () => {
+    const user = await unverified();
+    const base = { app_user_id: user, product_id: PREMIUM, original_transaction_id: `otx-${user}` };
+    provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    expect(
+      await run([
+        await stored({ type: 'INITIAL_PURCHASE', ...base, transaction_id: `p1-${user}` }),
+      ]),
+    ).toMatchObject({ processed: 1, failed: 0 });
+    const after = await state(user);
+    // Honoured: the store has taken the money, so the grant is written as for anyone.
+    expect(after.sub).toMatchObject({ status: 'active', plan: 'premium' });
+    expect(after.grants).toEqual([{ plan: 'premium', source: 'subscription', live: true }]);
+    expect(after.money.map((m) => m.kind)).toEqual(['purchase']);
+    expect(await reviewFlags(user)).toEqual([{ event: 'created', flag: 'verification_required' }]);
+    await run([await stored({ type: 'RENEWAL', ...base, transaction_id: `p2-${user}` })]);
+    expect(await reviewFlags(user)).toEqual([
+      { event: 'created', flag: 'verification_required' },
+      { event: 'renewed', flag: null },
+    ]);
+  });
+
+  test('P-1305: a verified member’s store purchase is not flagged; nor is an unverified member’s Black Badge', async () => {
+    const verified = await member();
+    provider.set(verified, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    await run([
+      await stored({
+        type: 'INITIAL_PURCHASE',
+        app_user_id: verified,
+        product_id: PREMIUM,
+        transaction_id: `v1-${verified}`,
+        original_transaction_id: `otx-${verified}`,
+      }),
+    ]);
+    expect(await reviewFlags(verified)).toEqual([{ event: 'created', flag: null }]);
+    const badgeBuyer = await unverified();
+    provider.set(badgeBuyer, {
+      subscriptions: {},
+      purchases: {
+        [BADGE]: [
+          {
+            storeTransactionId: `bb-${badgeBuyer}`,
+            purchasedAt: '2026-12-14T10:00:00Z',
+            store: 'app_store',
+            sandbox: true,
+          },
+        ],
+      },
+    });
+    expect(
+      await run([
+        await stored({
+          type: 'NON_RENEWING_PURCHASE',
+          app_user_id: badgeBuyer,
+          product_id: BADGE,
+          transaction_id: `bb-${badgeBuyer}`,
+        }),
+      ]),
+    ).toMatchObject({ processed: 1 });
+    const [flagged] = await worker.sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM subscription_events e
+        JOIN subscriptions s ON s.id = e.subscription_id
+       WHERE s.user_id = ${badgeBuyer}::uuid AND e.details ? 'review_flag'`;
+    expect(flagged!.n).toBe(0);
+  });
+
   test('GAP-MOD10-29: a store Black Badge is recorded and marked to fulfil; nothing is granted', async () => {
     const user = await member();
     provider.set(user, {

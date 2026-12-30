@@ -247,6 +247,9 @@ const SUBSCRIPTION_COLUMNS = (extra: SQL = sql``) => sql`
          (SELECT e.details ->> 'trial_flag' FROM subscription_events e
            WHERE e.subscription_id = subscriptions.id AND e.details ->> 'trial_flag' IS NOT NULL
            ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1) AS trial_flag,
+         (SELECT e.details ->> 'review_flag' FROM subscription_events e
+           WHERE e.subscription_id = subscriptions.id AND e.details ->> 'review_flag' IS NOT NULL
+           ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1) AS review_flag,
          subscriptions.created_at${extra}
     FROM subscriptions`;
 
@@ -260,6 +263,15 @@ const trialFlagged = (flag: string | undefined) =>
 /** A stored flag, or null: an unknown value is not passed on (the contract's two only). */
 const trialFlagOf = (value: unknown) =>
   value === 'trial_already_used' || value === 'identity_unavailable' ? value : null;
+/** P-1305 (TRX-1079; GAP-MOD10-101): subscriptions with a purchase flagged for review. */
+const reviewFlagged = (flag: string | undefined) =>
+  flag === undefined
+    ? undefined
+    : sql`EXISTS (SELECT 1 FROM subscription_events e
+                  WHERE e.subscription_id = subscriptions.id
+                    AND ${flag === 'any' ? sql`e.details ->> 'review_flag' IS NOT NULL` : sql`e.details ->> 'review_flag' = ${flag}`})`;
+/** A stored review flag, or null: an unknown value is not passed on. */
+const reviewFlagOf = (value: unknown) => (value === 'verification_required' ? value : null);
 const subscriptionOf = (r: Row) => ({
   id: r.id as string,
   user_id: r.user_id as string,
@@ -276,6 +288,7 @@ const subscriptionOf = (r: Row) => ({
   scheduled_change_at: isoOrNull(r.scheduled_change_at),
   paused_reason: (r.paused_reason ?? null) as 'suspension' | 'store_pause' | 'admin' | null,
   trial_flag: trialFlagOf(r.trial_flag),
+  review_flag: reviewFlagOf(r.review_flag),
   created_at: iso(r.created_at),
 });
 
@@ -431,6 +444,7 @@ export const createAdminBillingStore = (database: Database) => {
         provider?: string;
         environment?: string;
         trial_flag?: string;
+        review_flag?: string;
       },
     ) =>
       memberRead(context, q.user_id, (tx) =>
@@ -447,6 +461,7 @@ export const createAdminBillingStore = (database: Database) => {
               : sql`subscriptions.provider::text = ${q.provider}`,
             eq(sql`subscriptions.environment`, q.environment),
             trialFlagged(q.trial_flag),
+            reviewFlagged(q.review_flag),
           ],
           subscriptionOf,
         ),
@@ -466,7 +481,8 @@ export const createAdminBillingStore = (database: Database) => {
             tx,
             sql`
             SELECT event::text AS event, from_plan::text AS from_plan, to_plan::text AS to_plan,
-                   details ->> 'trial_flag' AS trial_flag, occurred_at
+                   details ->> 'trial_flag' AS trial_flag,
+                   details ->> 'review_flag' AS review_flag, occurred_at
               FROM subscription_events WHERE subscription_id = ${id}::uuid ORDER BY id`,
           );
           const grants = await rows(
@@ -501,6 +517,7 @@ export const createAdminBillingStore = (database: Database) => {
               from_plan: (e.from_plan ?? null) as 'free' | 'premium' | 'gold' | null,
               to_plan: (e.to_plan ?? null) as 'free' | 'premium' | 'gold' | null,
               trial_flag: trialFlagOf(e.trial_flag),
+              review_flag: reviewFlagOf(e.review_flag),
               occurred_at: iso(e.occurred_at),
             })),
             grants: grants.map((g) => ({

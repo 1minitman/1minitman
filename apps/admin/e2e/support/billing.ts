@@ -31,6 +31,7 @@ const sub = (over: { id: string } & Record<string, unknown>) => ({
   scheduled_change_at: null,
   paused_reason: null,
   trial_flag: null,
+  review_flag: null,
   created_at: '2026-12-20T09:00:00.000Z',
   ...over,
 });
@@ -152,13 +153,21 @@ export const answerBilling = (console: FakeConsole) => {
   console.answer('GET /admin/v1/billing/subscriptions', (_body, _state, _path, query) =>
     page(
       sorted(
-        filtered(subscriptions, query, ['status', 'provider', 'environment', 'user_id']).filter(
-          (item) =>
-            !query.get('trial_flag') ||
-            (query.get('trial_flag') === 'any'
-              ? item.trial_flag !== null
-              : item.trial_flag === query.get('trial_flag')),
-        ),
+        filtered(subscriptions, query, ['status', 'provider', 'environment', 'user_id'])
+          .filter(
+            (item) =>
+              !query.get('trial_flag') ||
+              (query.get('trial_flag') === 'any'
+                ? item.trial_flag !== null
+                : item.trial_flag === query.get('trial_flag')),
+          )
+          .filter(
+            (item) =>
+              !query.get('review_flag') ||
+              (query.get('review_flag') === 'any'
+                ? item.review_flag !== null
+                : item.review_flag === query.get('review_flag')),
+          ),
         'created_at',
         query.get('sort') === 'created_at:asc',
       ),
@@ -188,6 +197,7 @@ export const answerBilling = (console: FakeConsole) => {
             from_plan: null,
             to_plan: 'premium',
             trial_flag: null,
+            review_flag: null,
             occurred_at: '2026-12-10T09:00:00.000Z',
           },
           ...(item.trial_flag
@@ -197,6 +207,7 @@ export const answerBilling = (console: FakeConsole) => {
                   from_plan: null,
                   to_plan: 'premium',
                   trial_flag: item.trial_flag,
+                  review_flag: null,
                   occurred_at: '2026-12-10T09:00:01.000Z',
                 },
               ]
@@ -206,6 +217,7 @@ export const answerBilling = (console: FakeConsole) => {
             from_plan: 'premium',
             to_plan: 'gold',
             trial_flag: null,
+            review_flag: null,
             occurred_at: '2026-12-20T09:05:00.000Z',
           },
         ],

@@ -300,13 +300,25 @@ const recordSubscription = async (
     { status, rank: price.rank },
     previous?.rank ?? null,
   );
+  // P-1305 (TRX-1079; GAP-MOD10-101, coordinator ruling of 21 Dec 2026): a store cannot refuse a
+  // Premium or Gold purchase by an unverified member, so it is honoured (granted as usual) and its
+  // purchase event flagged for A19's review. Gated features still check verification themselves.
+  // Only the first purchase is flagged (never a renewal), on the member's state when it is
+  // processed, and the flag stays if the member verifies later (coordinator, 30 Dec 2026). A
+  // Black Badge never comes here (`recordPurchase`).
+  let reviewFlag: 'verification_required' | null = null;
+  if (event.type === 'INITIAL_PURCHASE' && (planNow === 'premium' || planNow === 'gold')) {
+    const [who] = await tx<{ verified: boolean }[]>`
+      SELECT is_verified AS verified FROM users WHERE id = ${member}::uuid`;
+    if (who && !who.verified) reviewFlag = 'verification_required';
+  }
   // P-1039 (TRX-815): a refund retried for its charge runs this again; its event is written once.
   await tx`
     INSERT INTO subscription_events (subscription_id, event, from_plan, to_plan, occurred_at,
                                      webhook_event_id, details)
     SELECT ${subscriptionId}::uuid, ${eventName}, ${previous?.plan_code ?? null},
            ${price.plan_code}, now(), ${webhookId}::uuid,
-           ${JSON.stringify({ store: provider, environment: environmentOf(state.sandbox), type: event.type, ...(trialFlag ? { trial_flag: trialFlag } : {}) })}::jsonb
+           ${JSON.stringify({ store: provider, environment: environmentOf(state.sandbox), type: event.type, ...(trialFlag ? { trial_flag: trialFlag } : {}), ...(reviewFlag ? { review_flag: reviewFlag } : {}) })}::jsonb
      WHERE NOT EXISTS (SELECT 1 FROM subscription_events
                         WHERE subscription_id = ${subscriptionId}::uuid
                           AND webhook_event_id = ${webhookId}::uuid)`;

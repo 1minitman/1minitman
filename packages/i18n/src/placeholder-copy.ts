@@ -5,12 +5,12 @@
  * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
  */
 export const PLACEHOLDER_COPY = {
-  // GAP-MOD02-10: 74 (P-1016, the console's own wording for API refusals; P-1056, A35's
+  // GAP-MOD02-10: 77 (P-1016, the console's own wording for API refusals; P-1056, A35's
   // fail-closed switch; P-1201, A27's audience and staff help; P-1208, A27's "No, then chat" count;
   // P-1203, A19's flagged store trials; P-1043, the export link's life, now at most an hour and set
   // by a key, so without a number; P-1209, A21's price warnings and approval notice; P-1207, A09's
   // orders; P-1225, A21's matrix step-up and refusals; P-1301, A19's unmatched-renewal refund
-  // refusal; English only)
+  // refusal; P-1305, A19's purchases flagged for review; English only)
   'admin.audit_export.link_life': 'GAP-MOD02-10',
   'admin.common.problem_already_decided': 'GAP-MOD02-10',
   'admin.common.problem_already_paid': 'GAP-MOD02-10',
@@ -74,6 +74,10 @@ export const PLACEHOLDER_COPY = {
   'admin.billing.trial_flag_trial_already_used': 'GAP-MOD02-10',
   'admin.billing.trial_flag_identity_unavailable': 'GAP-MOD02-10',
   'admin.billing.store_trial_flagged': 'GAP-MOD02-10',
+  // P-1305 (TRX-1079): A19's purchases flagged for review (GAP-MOD10-101)
+  'admin.billing.column_review_flag': 'GAP-MOD02-10',
+  'admin.billing.review_flag_any': 'GAP-MOD02-10',
+  'admin.billing.review_flag_verification_required': 'GAP-MOD02-10',
   // P-1209 (MOD-10-ADM-03): A21's "Not set" store id, lower-amount warning and approval notice
   'admin.plans.not_set': 'GAP-MOD02-10',
   'admin.plans.tbd_warning': 'GAP-MOD02-10',
