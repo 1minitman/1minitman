@@ -2089,6 +2089,11 @@ const app = createApp({
       tracking: { ensureDraft, markStepDone, readApplicationView },
       limit: (policy, subject) => checkRateLimit(rateLimits, policy, subject, logger),
       allowedCountries: smsAllowedCountries,
+      // P-1298 (TRX-1072): the phone is verified; the pending key lapses with the code.
+      onPendingDropError: (error) =>
+        logger.warn('pending phone not removed after verification', {
+          error: error instanceof Error ? error.message : String(error),
+        }),
     }),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
