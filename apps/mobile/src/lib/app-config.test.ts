@@ -77,6 +77,9 @@ describe('the native plugins (P-0364)', () => {
       'android.permission.READ_EXTERNAL_STORAGE',
       'android.permission.WRITE_EXTERNAL_STORAGE',
       'android.permission.READ_MEDIA_IMAGES',
+      // P-1275 (TRX-1049): no scheduled local notification, no screenshot listener.
+      'android.permission.RECEIVE_BOOT_COMPLETED',
+      'android.permission.DETECT_SCREEN_CAPTURE',
     ]);
     // The purposes the app does use keep their text (the owner's copy, unchanged here).
     expect(plugin('expo-location')?.[1]).toMatchObject({
