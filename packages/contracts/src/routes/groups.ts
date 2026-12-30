@@ -251,7 +251,7 @@ export const groupMessageSendRoute = createRoute({
   path: '/groups/{id}/messages',
   summary: 'Post in a group (D13)',
   description:
-    'Needs `groups.post` (403 `entitlement`, upsell D15 Premium), or the owner / admin role in an admins-only group (403 `group_role_required`); 403 `restricted` under a `group_posts` restriction; 422 `safety_filter`; 409 `group_paused` (rules 10–12). A repeated `client_msg_id` returns the original (rule 13); one used for another group is 422.',
+    'Needs `groups.post` (403 `entitlement`, upsell D15 Premium) in every group, and in an admins-only group also the owner / admin role (403 `group_role_required`, checked first); an owner or admin whose plan lapsed cannot post (DEC-031); 403 `restricted` under a `group_posts` restriction; 422 `safety_filter`; 409 `group_paused` (rules 10–12). A repeated `client_msg_id` returns the original (rule 13); one used for another group is 422.',
   request: { params: GroupIdParamsSchema, body: json(SendGroupMessageRequestSchema) },
   responses: {
     ...problemResponses(

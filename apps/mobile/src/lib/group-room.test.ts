@@ -181,12 +181,19 @@ describe('who may post (rule 10)', () => {
     expect(postBlock(detail({ status: 'paused' }), post)).toBe('paused');
   });
 
-  it('an admins group: the owner and admins, whatever their plan; members not', () => {
+  it('an admins group: the owner and admins with groups.post; members never (P-1307, as P-1304)', () => {
     const admins = (role: 'owner' | 'admin' | 'member') =>
       detail({ post_rule: 'admins', my: membership({ role }) });
-    expect(postBlock(admins('owner'), {})).toBeNull();
-    expect(postBlock(admins('admin'), {})).toBeNull();
+    expect(postBlock(admins('owner'), post)).toBeNull();
+    expect(postBlock(admins('admin'), post)).toBeNull();
+    // A lapsed owner or admin (no groups.post): the upsell, not a composer the API refuses.
+    expect(postBlock(admins('owner'), {})).toBe('needs_premium');
+    expect(postBlock(admins('admin'), {})).toBe('needs_premium');
+    // Entitlements not read yet: loading or Retry, never the upsell (P-1013 M8).
+    expect(postBlock(admins('owner'), undefined)).toBe('entitlements_unknown');
+    // A member is refused for the role whatever their plan.
     expect(postBlock(admins('member'), post)).toBe('admins_only');
+    expect(postBlock(admins('member'), {})).toBe('admins_only');
   });
 });
 

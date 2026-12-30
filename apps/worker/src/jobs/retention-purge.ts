@@ -13,10 +13,14 @@ export const createRetentionPurge = (parts: readonly RetentionPart[]) => {
   if (names.size !== parts.length) throw new Error('retention.purge parts need unique names');
   return defineJob({
     name: 'retention.purge',
+    // P-1286 (GAP-MOD16-48): never at the same time as erasure.run, or as itself.
+    exclusive: 'data-destruction',
     async handle(_payload, context) {
       const failed: string[] = [];
       for (const part of parts) {
         if (context.signal?.aborted) break;
+        // P-1286: a lost lock stops the run here; the queue retries it.
+        await context.lockAlive?.();
         try {
           const counts = await part.run(context);
           context.logger.info('retention.purge part done', { part: part.name, ...counts });
