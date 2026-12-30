@@ -5,12 +5,31 @@
  * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
  */
 export const PLACEHOLDER_COPY = {
-  // GAP-MOD02-10: 77 (P-1016, the console's own wording for API refusals; P-1056, A35's
+  // GAP-MOD02-10: 93 (P-1016, the console's own wording for API refusals; P-1056, A35's
   // fail-closed switch; P-1201, A27's audience and staff help; P-1208, A27's "No, then chat" count;
   // P-1203, A19's flagged store trials; P-1043, the export link's life, now at most an hour and set
   // by a key, so without a number; P-1209, A21's price warnings and approval notice; P-1207, A09's
   // orders; P-1225, A21's matrix step-up and refusals; P-1301, A19's unmatched-renewal refund
-  // refusal; P-1305, A19's purchases flagged for review; English only)
+  // refusal; P-1311, A19's waiting payments and the refund's renewal check; English only)
+  'admin.billing.pending': 'GAP-MOD02-10',
+  'admin.billing.pending_description': 'GAP-MOD02-10',
+  'admin.billing.pending_column_waiting': 'GAP-MOD02-10',
+  'admin.billing.pending_column_cause': 'GAP-MOD02-10',
+  'admin.billing.pending_column_next': 'GAP-MOD02-10',
+  'admin.billing.pending_cause_subscription_exists': 'GAP-MOD02-10',
+  'admin.billing.pending_cause_subscription_changed': 'GAP-MOD02-10',
+  'admin.billing.pending_cause_badge_unfulfilled': 'GAP-MOD02-10',
+  'admin.billing.pending_cause_renewal_unmatched': 'GAP-MOD02-10',
+  'admin.billing.pending_cause_other': 'GAP-MOD02-10',
+  'admin.billing.pending_next_investigate': 'GAP-MOD02-10',
+  'admin.billing.pending_next_refund': 'GAP-MOD02-10',
+  'admin.billing.pending_investigate': 'GAP-MOD02-10',
+  'admin.billing.pending_refund': 'GAP-MOD02-10',
+  'admin.billing.pending_empty': 'GAP-MOD02-10',
+  'admin.billing.refund_renewal_check_title': 'GAP-MOD02-10',
+  'admin.billing.refund_renewal_check_body': 'GAP-MOD02-10',
+  'admin.billing.refund_renewal_check_label': 'GAP-MOD02-10',
+  'admin.billing.refund_renewal_check_required': 'GAP-MOD02-10',
   'admin.audit_export.link_life': 'GAP-MOD02-10',
   'admin.common.problem_already_decided': 'GAP-MOD02-10',
   'admin.common.problem_already_paid': 'GAP-MOD02-10',
@@ -74,10 +93,6 @@ export const PLACEHOLDER_COPY = {
   'admin.billing.trial_flag_trial_already_used': 'GAP-MOD02-10',
   'admin.billing.trial_flag_identity_unavailable': 'GAP-MOD02-10',
   'admin.billing.store_trial_flagged': 'GAP-MOD02-10',
-  // P-1305 (TRX-1079): A19's purchases flagged for review (GAP-MOD10-101)
-  'admin.billing.column_review_flag': 'GAP-MOD02-10',
-  'admin.billing.review_flag_any': 'GAP-MOD02-10',
-  'admin.billing.review_flag_verification_required': 'GAP-MOD02-10',
   // P-1209 (MOD-10-ADM-03): A21's "Not set" store id, lower-amount warning and approval notice
   'admin.plans.not_set': 'GAP-MOD02-10',
   'admin.plans.tbd_warning': 'GAP-MOD02-10',
@@ -377,6 +392,13 @@ export const PLACEHOLDER_COPY = {
   // GAP-STD03-08: 1 (P-1274, screen-reader labels across modules under STD-03: H3's numbered
   // screenshot Remove)
   'h3.shots.removeLabel': 'GAP-STD03-08',
+  // GAP-MOD03-121: 6 (P-1308, D17's ACCESSIBILITY section: the 1-Minute Intro length, P-1276)
+  'settings.accessibility': 'GAP-MOD03-121',
+  'settings.introTime': 'GAP-MOD03-121',
+  'settings.introTimeHint': 'GAP-MOD03-121',
+  'settings.introTime.standard': 'GAP-MOD03-121',
+  'settings.introTime.extended': 'GAP-MOD03-121',
+  'settings.introTime.untimed': 'GAP-MOD03-121',
 } as const satisfies Record<string, PlaceholderGap>;
 
 /** The copy gaps a placeholder may wait on. */
@@ -417,4 +439,6 @@ export type PlaceholderGap =
   | 'GAP-MOD10-111'
   | 'GAP-MOD03-83'
   | 'GAP-MOD03-85'
-  | 'GAP-MOD03-86';
+  | 'GAP-MOD03-86'
+  // P-1308: D17's ACCESSIBILITY section, raised by api-coordinator on 30 Dec 2026.
+  | 'GAP-MOD03-121';
