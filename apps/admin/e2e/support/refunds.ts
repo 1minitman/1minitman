@@ -1,4 +1,4 @@
-import { answerBilling, MEMBER, UPGRADE_TX } from './billing';
+import { answerBilling, LATE_TX, MEMBER, UNMATCHED_TX, UPGRADE_TX } from './billing';
 import { permitted, problem, type FakeConsole } from './console-api';
 
 // A20 (P-0890) on the fake API, beside A19's ledger (`answerBilling`: the web Gold upgrade of
@@ -120,9 +120,16 @@ export const answerRefunds = (console: FakeConsole, { dueInHours = 30 } = {}) =>
   for (const item of refunds) {
     console.answer(`GET /admin/v1/billing/refunds/${item.id}`, () => ({ status: 200, json: item }));
   }
-  console.answer('POST /admin/v1/billing/refunds', (_body, state) => {
+  console.answer('POST /admin/v1/billing/refunds', (body, state) => {
     const refused = permitted(state, 'billing.refund');
     if (refused) return refused;
+    // P-1301: an unmatched renewal is refunded only with the admin's confirmation.
+    const sent = body as { transaction_id?: string; confirm_unmatched_renewal?: boolean };
+    if (
+      (sent.transaction_id === UNMATCHED_TX || sent.transaction_id === LATE_TX) &&
+      sent.confirm_unmatched_renewal !== true
+    )
+      return problem(409, 'renewal_unmatched_review');
     return {
       status: 202,
       json: {
