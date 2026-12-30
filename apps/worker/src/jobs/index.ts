@@ -78,6 +78,7 @@ import {
   meetupSharesRetentionPart,
   notificationHistoryRetentionPart,
   supportRetentionPart,
+  vendorHealthChecksRetentionPart,
 } from '../retention/time-purges';
 import type { RetentionPart } from '../retention/parts';
 import { appealEvidenceRetentionPart } from '../retention/appeal-evidence';
@@ -161,6 +162,8 @@ export const retentionParts: RetentionPart[] = [
   notificationHistoryRetentionPart(),
   supportRetentionPart(),
   meetupSharesRetentionPart(),
+  // P-1289 (TRX-1063; GAP-MOD02-38): vendor probe results after 30 days.
+  vendorHealthChecksRetentionPart(),
   // P-0759 (TRX-536): privacy request evidence, closed or unattached.
   privacyEvidenceRetentionPart({
     storage: mediaStorageFromProcess,
