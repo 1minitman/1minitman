@@ -43,7 +43,7 @@ test('no job is both handled and pending, and none is listed twice', () => {
   expect(names).toHaveLength(93);
 });
 
-test('retention.purge runs media, unsubscribe tokens, report and appeal evidence, then the time-based parts (P-0652, P-0655, P-0736, P-0765)', () => {
+test('retention.purge runs media, unsubscribe tokens, report and appeal evidence, then the time-based parts (P-0652, P-0655, P-0736, P-0765, P-1289)', () => {
   expect(retentionParts.map((part) => [part.name, part.owner])).toEqual([
     ['media', 'MOD-04'],
     ['notifications.unsubscribe_tokens', 'MOD-11'],
@@ -56,6 +56,8 @@ test('retention.purge runs media, unsubscribe tokens, report and appeal evidence
     ['notifications.history', 'MOD-11'],
     ['support.closed', 'MOD-14'],
     ['meetups.shares', 'MOD-13'],
+    // P-1289 (TRX-1063; GAP-MOD02-38): vendor probe results, 30 days after the probe.
+    ['vendor_health.checks', 'MOD-02'],
     ['privacy-evidence', 'MOD-16'],
     ['groups.deleted', 'MOD-12'],
     ['group_invites.old', 'MOD-12'],
