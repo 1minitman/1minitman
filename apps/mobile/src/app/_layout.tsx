@@ -11,6 +11,7 @@ import { useEffect } from 'react';
 import { LogBox } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { DroppedNotice } from '@/components/dropped-notice';
+import { ScreenStack } from '@/components/keyboard-safe';
 import { NetworkBanner } from '@/components/network-banner';
 import { ReadOnlyGate, VersionGate } from '@/components/ob1/version-gate';
 import { StandingGuard } from '@/components/standing/standing-guard';
@@ -96,10 +97,13 @@ function RootLayout() {
         The screens measure the safe area from here, below the banner: when the banner is up it
         already covers the status bar, and a screen must not leave that gap a second time.
       */}
-      <SafeAreaProvider>
-        <Screens />
-        <VersionGate />
-      </SafeAreaProvider>
+      {/* P-1312: the screens' box records how far down it starts, for KeyboardSafe. */}
+      <ScreenStack>
+        <SafeAreaProvider>
+          <Screens />
+          <VersionGate />
+        </SafeAreaProvider>
+      </ScreenStack>
     </AppProviders>
   );
 }
