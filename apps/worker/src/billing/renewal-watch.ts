@@ -2,6 +2,7 @@ import type { FlutterwaveClient } from '@1minitman/billing';
 import type { Database } from '@1minitman/db';
 import type { Logger } from '../platform/logger';
 import { parseBufferHours } from './flutterwave-renewal';
+import { unconfirmedGrace } from './renewal-unconfirmed';
 
 // `billing.renewal_watch` (P-1292, TRX-1066; GAP-MOD10-124; migration 0351), hourly at :40. Flutterwave
 // recommends polling as a backup to its webhooks, whose retries are optional. Each run looks at web
@@ -17,7 +18,15 @@ import { parseBufferHours } from './flutterwave-renewal';
 //   access buffer runs (ruling 7: the due date is undocumented, S6). Once the period end and the
 //   buffer have passed with no charge, the plan goes into grace as for a declined renewal
 //   (`renewal_silent`, ruling 9), so every due row settles and the list stays bounded; when that
-//   grace ends, `billing.grace` stops the subscription at Flutterwave and alerts once.
+//   grace ends, `billing.grace` stops the subscription at Flutterwave and alerts once;
+// - when Flutterwave cannot be asked at all (no address, or every look-up fails) past the period
+//   end and the buffer, the row still goes into grace, so it never stays due for ever (reviewer,
+//   #1239), but as `renewal_unconfirmed`: nobody has seen that the renewal did not come (P-1313,
+//   TRX-1087). Each run asks again for those rows, in grace or past its end. A charge found is handed
+//   to `billing.sync` as above and recovers the row; Flutterwave answering with none is handed over
+//   as a `renewal-missed:<row>:<period end>:confirmed` hand-off, which `billing.sync` records as a
+//   `billing_issue` event (`renewal_confirmed`). Until then `billing.grace` holds the row at the end
+//   of grace (no lapse, no stop at Flutterwave) and alerts once (`renewal_unconfirmed:<row>`).
 // Flutterwave lists charges by e-mail only (no subscription or customer id filter), and a
 // subscription is tied to the address its checkout was made out to (D1), which can differ from the
 // member's current one (GAP-MOD10-48). So the address is read back from Flutterwave through the
@@ -45,6 +54,10 @@ export interface RenewalWatchOutcome {
   missed: number;
   /** The same, for no charge by the period end and the buffer while Flutterwave shows it active. */
   silent: number;
+  /** The same, past the buffer when Flutterwave could not be asked (P-1313). */
+  unconfirmed: number;
+  /** `renewal_unconfirmed` grace rows Flutterwave has now answered for with no charge. */
+  confirmed: number;
   /** Rows whose Flutterwave lookup failed; tried again next hour. */
   failed: number;
 }
@@ -58,6 +71,9 @@ interface DueRow {
 }
 
 const day = (at: Date) => at.toISOString().slice(0, 10);
+
+type MissedReason =
+  'renewal_missed' | 'renewal_silent' | 'renewal_unconfirmed' | 'renewal_confirmed';
 
 /**
  * The addresses to look a row's charges up under: the one its Flutterwave subscription is tied to
@@ -112,39 +128,86 @@ export const runRenewalWatch = async (
                           AND t.occurred_at >= s.current_period_end - interval '1 day')
        ${scoped}
      ORDER BY s.current_period_end, s.id LIMIT ${batch}`;
-  const outcome: RenewalWatchOutcome = { checked: 0, found: 0, missed: 0, silent: 0, failed: 0 };
+  const outcome: RenewalWatchOutcome = {
+    checked: 0,
+    found: 0,
+    missed: 0,
+    silent: 0,
+    unconfirmed: 0,
+    confirmed: 0,
+    failed: 0,
+  };
   const [buffer] = await sql<{ value: unknown }[]>`
     SELECT value FROM remote_config WHERE key = 'billing.web_renewal_buffer_hours'`;
   const bufferMs = parseBufferHours(buffer?.value) * 3_600_000;
+  /**
+   * The hand-off that starts grace (ruling 9), once per row and period end; for a
+   * `renewal_unconfirmed` row, the one that confirms it, once more under `:confirmed`.
+   */
+  const missedHandOff = async (row: DueRow, reason: MissedReason) => {
+    const suffix = reason === 'renewal_confirmed' ? ':confirmed' : '';
+    const [written] = await sql<{ id: string }[]>`
+      INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
+      VALUES ('flutterwave', ${`renewal-missed:${row.id}:${row.period_end}${suffix}`},
+              'subscription.renewal_missed', true,
+              ${JSON.stringify({ source: 'renewal_missed', data: { member_id: row.member, subscription_id: row.id, period_end: row.period_end, reason } })}::jsonb)
+      ON CONFLICT (provider, event_id) DO NOTHING
+      RETURNING id::text AS id`;
+    if (!written) return;
+    if (reason === 'renewal_missed') outcome.missed += 1;
+    else if (reason === 'renewal_silent') outcome.silent += 1;
+    else if (reason === 'renewal_unconfirmed') outcome.unconfirmed += 1;
+    else outcome.confirmed += 1;
+  };
+  /**
+   * The charges Flutterwave lists for the row since the day before its period end that our ledger
+   * does not hold, each handed to `billing.sync` once; null when there is no address to ask under.
+   * Throws when Flutterwave cannot be read.
+   */
+  const freshCharges = async (
+    row: DueRow,
+  ): Promise<{ emails: string[]; fresh: string[] } | null> => {
+    const emails = await addressesOf(deps, row);
+    if (emails.length === 0) return null;
+    const from = day(new Date(new Date(row.period_end).getTime() - 24 * 3600 * 1000));
+    const ids = [
+      ...new Set(
+        (
+          await Promise.all(emails.map((email) => flutterwave.chargeIdsOf(email, from, day(now))))
+        ).flat(),
+      ),
+    ];
+    const known =
+      ids.length === 0
+        ? []
+        : await sql<{ id: string }[]>`
+            SELECT provider_transaction_id AS id FROM transactions
+             WHERE provider = 'flutterwave' AND provider_transaction_id IN ${sql(ids)}`;
+    const fresh = ids.filter((id) => !known.some((k) => k.id === id));
+    for (const id of fresh) {
+      const [written] = await sql<{ id: string }[]>`
+        INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
+        VALUES ('flutterwave', ${`renewal-poll:${id}`}, 'charge.completed', true,
+                ${JSON.stringify({ source: 'renewal_poll', data: { id } })}::jsonb)
+        ON CONFLICT (provider, event_id) DO NOTHING
+        RETURNING id::text AS id`;
+      if (written) outcome.found += 1;
+    }
+    return { emails, fresh };
+  };
   for (const row of due) {
     outcome.checked += 1;
+    // Ruling 9: past the period end and the access buffer with no charge recorded, the row goes into
+    // grace even when Flutterwave cannot be asked; as `renewal_unconfirmed`, which `billing.grace`
+    // will not end until Flutterwave has answered (P-1313). Inside the buffer it stays due.
+    const pastBuffer = new Date(row.period_end).getTime() + bufferMs <= now.getTime();
     try {
-      const emails = await addressesOf(deps, row);
-      if (emails.length === 0) continue;
-      const from = day(new Date(new Date(row.period_end).getTime() - 24 * 3600 * 1000));
-      const ids = [
-        ...new Set(
-          (
-            await Promise.all(emails.map((email) => flutterwave.chargeIdsOf(email, from, day(now))))
-          ).flat(),
-        ),
-      ];
-      const known =
-        ids.length === 0
-          ? []
-          : await sql<{ id: string }[]>`
-              SELECT provider_transaction_id AS id FROM transactions
-               WHERE provider = 'flutterwave' AND provider_transaction_id IN ${sql(ids)}`;
-      const fresh = ids.filter((id) => !known.some((k) => k.id === id));
-      for (const id of fresh) {
-        const [written] = await sql<{ id: string }[]>`
-          INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
-          VALUES ('flutterwave', ${`renewal-poll:${id}`}, 'charge.completed', true,
-                  ${JSON.stringify({ source: 'renewal_poll', data: { id } })}::jsonb)
-          ON CONFLICT (provider, event_id) DO NOTHING
-          RETURNING id::text AS id`;
-        if (written) outcome.found += 1;
+      const looked = await freshCharges(row);
+      if (!looked) {
+        if (pastBuffer) await missedHandOff(row, 'renewal_unconfirmed');
+        continue;
       }
+      const { emails, fresh } = looked;
       const subscription = row.provider_subscription_id;
       if (fresh.length === 0) {
         const cancelled =
@@ -160,19 +223,33 @@ export const runRenewalWatch = async (
         // Ruling 9: no charge by the period end and the access buffer is treated as a declined
         // renewal, whatever Flutterwave shows: grace from the period end. When grace ends,
         // `billing.grace` stops the subscription at Flutterwave and alerts once.
-        const silent = !cancelled && new Date(row.period_end).getTime() + bufferMs <= now.getTime();
-        if (cancelled || silent) {
-          const reason = cancelled ? 'renewal_missed' : 'renewal_silent';
-          const [written] = await sql<{ id: string }[]>`
-            INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
-            VALUES ('flutterwave', ${`renewal-missed:${row.id}:${row.period_end}`},
-                    'subscription.renewal_missed', true,
-                    ${JSON.stringify({ source: 'renewal_missed', data: { member_id: row.member, subscription_id: row.id, period_end: row.period_end, reason } })}::jsonb)
-            ON CONFLICT (provider, event_id) DO NOTHING
-            RETURNING id::text AS id`;
-          if (written) outcome[cancelled ? 'missed' : 'silent'] += 1;
-        }
+        if (cancelled) await missedHandOff(row, 'renewal_missed');
+        else if (pastBuffer) await missedHandOff(row, 'renewal_silent');
       }
+    } catch (error) {
+      outcome.failed += 1;
+      deps.logger.warn('billing.renewal_watch could not read Flutterwave for a subscription', {
+        subscription: row.id,
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+      if (pastBuffer) await missedHandOff(row, 'renewal_unconfirmed');
+    }
+  }
+
+  // P-1313: the `renewal_unconfirmed` grace rows not yet confirmed, in grace or held past its end.
+  const unsure = await sql<DueRow[]>`
+    SELECT s.id::text AS id, s.user_id::text AS member, u.email::text AS email,
+           s.current_period_end::text AS period_end, s.provider_subscription_id
+      FROM subscriptions s JOIN users u ON u.id = s.user_id
+     WHERE s.provider = 'flutterwave' AND s.status = 'grace' AND ${unconfirmedGrace(sql)}
+       ${scoped}
+     ORDER BY s.grace_ends_at, s.id LIMIT ${batch}`;
+  for (const row of unsure) {
+    outcome.checked += 1;
+    try {
+      const looked = await freshCharges(row);
+      // No address: still unconfirmed; asked again next hour.
+      if (looked && looked.fresh.length === 0) await missedHandOff(row, 'renewal_confirmed');
     } catch (error) {
       outcome.failed += 1;
       deps.logger.warn('billing.renewal_watch could not read Flutterwave for a subscription', {
