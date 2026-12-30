@@ -1493,6 +1493,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'intro',
   },
+  'intro.extended_seconds': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'seconds',
+    min: 30,
+    max: 300,
+    group: 'intro',
+  },
   'intro.seconds': {
     valueType: 'int',
     isPublic: true,

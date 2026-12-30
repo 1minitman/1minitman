@@ -27,6 +27,7 @@ const A24_KEYS: Record<string, string[]> = {
   ],
   intro: [
     'intro.seconds',
+    'intro.extended_seconds',
     'intro.window_hours',
     'intro.voice_max_seconds',
     'intro.audio_retention_days',

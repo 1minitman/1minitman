@@ -399,8 +399,10 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
          WHERE table_schema = 'public' AND table_name = 'user_settings'`);
       const byName = Object.fromEntries(defaults.map((row) => [row.name, row.value]));
       for (const [field, value] of Object.entries(SETTINGS_DEFAULTS)) {
+        // A text default is the enum's (theme_t; intro_time_t since P-1276).
+        const type = field === 'intro_time' ? 'intro_time_t' : 'theme_t';
         const expected =
-          value === null ? null : typeof value === 'string' ? `'${value}'::theme_t` : String(value);
+          value === null ? null : typeof value === 'string' ? `'${value}'::${type}` : String(value);
         expect(byName[field] ?? null).toBe(expected);
       }
       expect(await json(await call(pair, 'GET', '/me/settings'))).toEqual({
@@ -437,6 +439,13 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       );
       expect((await call(pair, 'PUT', '/me/settings', {})).status).toBe(422);
       expect((await call(pair, 'PUT', '/me/settings', { theme: 'oled' })).status).toBe(422);
+      // P-1276 (TRX-1050): the 1-Minute Intro length, one of three.
+      for (const time of ['extended', 'untimed', 'standard'] as const) {
+        expect(
+          (await json(await call(pair, 'PUT', '/me/settings', { intro_time: time }))).intro_time,
+        ).toBe(time);
+      }
+      expect((await call(pair, 'PUT', '/me/settings', { intro_time: 'slow' })).status).toBe(422);
       expect((await call(pair, 'PUT', '/me/settings', { quiet_hours_start: '22:00' })).status).toBe(
         422,
       );
