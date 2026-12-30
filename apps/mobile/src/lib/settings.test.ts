@@ -55,6 +55,7 @@ const SETTINGS = {
   discreet_mode: false,
   show_plan_ring: true,
   send_read_receipts: true,
+  intro_time: 'standard',
   locale: 'en',
   // P-1034 (TRX-810): D17's profile switches.
   show_distance: true,

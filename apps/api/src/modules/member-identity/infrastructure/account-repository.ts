@@ -47,6 +47,8 @@ export const SETTINGS_DEFAULTS = {
   discreet_mode: false,
   show_plan_ring: true,
   send_read_receipts: true,
+  // P-1276 (0352): the 1-Minute Intro length (D17 Accessibility).
+  intro_time: 'standard',
 } as const;
 type SettingsField = keyof typeof SETTINGS_DEFAULTS;
 const SETTINGS_FIELDS = Object.keys(SETTINGS_DEFAULTS) as SettingsField[];
@@ -62,12 +64,14 @@ const COLUMN: Record<SettingsField, SQL> = {
   discreet_mode: sql`discreet_mode`,
   show_plan_ring: sql`show_plan_ring`,
   send_read_receipts: sql`send_read_receipts`,
+  intro_time: sql`intro_time`,
 };
 const VALUE: Record<SettingsField, (value: unknown) => SQL> = {
   ...(Object.fromEntries(
     SETTINGS_FIELDS.map((field) => [field, (value: unknown) => sql`${value}`]),
   ) as Record<SettingsField, (value: unknown) => SQL>),
   theme: (value) => sql`${value}::theme_t`,
+  intro_time: (value) => sql`${value}::intro_time_t`,
 };
 
 export type MemberSettings = Record<SettingsField, unknown> & {
@@ -132,7 +136,8 @@ export const createAccountRepository = (database: Database): AccountRepository =
       SELECT u.locale::text AS locale, s.user_id IS NOT NULL AS has_row,
              s.theme::text AS theme, s.data_saver, s.haptics_enabled, s.sounds_enabled,
              s.reduce_motion, s.show_active_status, s.discreet_mode, s.show_plan_ring,
-             s.send_read_receipts, s.coach_tips_done_at::text AS coach_tips_done_at,
+             s.send_read_receipts, s.intro_time::text AS intro_time,
+             s.coach_tips_done_at::text AS coach_tips_done_at,
              p.show_distance, p.incognito
         FROM users u LEFT JOIN user_settings s ON s.user_id = u.id
         LEFT JOIN profiles p ON p.user_id = u.id

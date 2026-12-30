@@ -81,6 +81,7 @@ const SETTINGS = {
   discreet_mode: false,
   show_plan_ring: true,
   send_read_receipts: false,
+  intro_time: 'standard',
   locale: 'en',
   coach_tips_done_at: null,
   show_distance: true,
