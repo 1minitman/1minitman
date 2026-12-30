@@ -60,7 +60,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 306 keys, 66 public, 21 not set', async () => {
+  test('remote_config: 307 keys, 66 public, 21 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
     // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
     // login.lockout_minutes) and adds 2, neither public; 0025 (MOD-02-WRK-01) adds 3, none public;
@@ -161,7 +161,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // 0343 (TRX-953, P-1179) adds web_uploads.mime_types.story_photo, not public, set (JPEG).
     // 0346 (TRX-819, P-1043) adds admin.export_link_ttl_minutes (60), not public, set.
     // 0348 (TRX-1040, P-1266) adds groups.icon_keys, public, not set (GAP-MOD12-26).
-    expect(row).toEqual({ all: 306, public: 66, notSet: 21 });
+    // 0351 (TRX-1066, P-1292) adds billing.web_renewal_buffer_hours (24), not public, set.
+    expect(row).toEqual({ all: 307, public: 66, notSet: 21 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -359,13 +360,13 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // (TRX-536), `webhooks.scrub` by 0305 (TRX-813; destructive, so not runnable now),
     // `evidence.freeze` by 0316 (TRX-839), `safety.escalations_unacked` by 0320 (TRX-862), and
     // `slo.evaluate` and `ops.checks` by 0328 (TRX-865), and `billing.period_end` by 0350
-    // (TRX-1059).
+    // (TRX-1059), and `billing.renewal_watch` by 0351 (TRX-1066).
     // Seeded jobs only: the API and worker tests add `test_wrk_` rows while this suite runs.
     const jobs = await admin.db
       .select()
       .from(workerJobs)
       .where(sql`NOT starts_with(${workerJobs.name}, ${TEST_JOB_PREFIX})`);
-    expect(jobs).toHaveLength(94);
+    expect(jobs).toHaveLength(95);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 

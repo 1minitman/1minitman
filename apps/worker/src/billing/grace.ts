@@ -1,6 +1,7 @@
 import { enqueueNotification, withWorkerTx, type Database, type Tx } from '@1minitman/db';
 import { formatMediumDate } from '@1minitman/i18n';
 import { sql } from 'drizzle-orm';
+import type { FailureNotifier } from '../platform/failure-notifier';
 import type { Logger } from '../platform/logger';
 import { planName } from './member-copy';
 
@@ -33,6 +34,11 @@ const DAY_MS = 86_400_000;
 const STORES = new Set(['app_store', 'google_play']);
 
 export interface GraceDeps {
+  /**
+   * P-1292 (ruling 9): told once when a web plan whose renewal never came (Flutterwave still showed
+   * it active) ends its grace. Absent, nothing is raised.
+   */
+  notifier?: FailureNotifier;
   database: Database;
   logger: Logger;
   /** After the lapse's commit: clears `ent:{member}` and publishes `entitlements.changed`. */
@@ -112,7 +118,7 @@ const lapseOne = async (
   database: Database,
   id: string,
   now: Date,
-): Promise<{ memberId: string; state: 'lapsed' | 'on_hold' } | null> =>
+): Promise<{ memberId: string; state: 'lapsed' | 'on_hold'; silent: boolean } | null> =>
   withWorkerTx(database, async (tx) => {
     const [row] = await tx.execute<GraceRow>(sql`
       SELECT s.id::text AS id, s.user_id::text AS user_id, s.plan_code::text AS plan,
@@ -141,6 +147,30 @@ const lapseOne = async (
     for (const grant of live) {
       await tx.execute(sql`SELECT revoke_entitlement(${grant.id}::uuid, 'grace_ended'::text)`);
     }
+    // P-1292 (TRX-1066; ruling 9): a web plan we end is stopped at Flutterwave too, through
+    // billing.sync's stop hand-off (`stop:<id>`, once per id), so Flutterwave cannot charge later for
+    // a plan we ended. One it already cancelled (three failed charges) counts as stopped.
+    let silent = false;
+    if (row.provider === 'flutterwave') {
+      const [web] = await tx.execute<{
+        provider_subscription_id: string | null;
+        silent: boolean;
+      }>(sql`
+        SELECT s.provider_subscription_id,
+               coalesce((SELECT e.details ->> 'reason' = 'renewal_silent' FROM subscription_events e
+                          WHERE e.subscription_id = s.id AND e.event = 'grace_started'
+                          ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1), false) AS silent
+          FROM subscriptions s WHERE s.id = ${id}::uuid`);
+      silent = web?.silent ?? false;
+      const providerId = web?.provider_subscription_id ?? null;
+      if (providerId && /^[0-9]+$/.test(providerId)) {
+        await tx.execute(sql`
+          INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
+          VALUES ('flutterwave', ${`stop:${providerId}`}, 'subscription.stop', true,
+                  ${JSON.stringify({ source: 'stop', data: { provider_subscription_id: providerId, member_id: row.user_id, customer_email: null } })}::jsonb)
+          ON CONFLICT (provider, event_id) DO NOTHING`);
+      }
+    }
     if (row.alive) {
       await enqueueNotification(tx, {
         templateCode: 'N17',
@@ -149,7 +179,7 @@ const lapseOne = async (
         dedupeKey: `n17:${id}:${new Date(row.grace_ends_at).toISOString()}`,
       });
     }
-    return { memberId: row.user_id, state };
+    return { memberId: row.user_id, state, silent };
   });
 
 /** One run: reminders first, then the ends of grace. */
@@ -215,6 +245,20 @@ export const runBillingGrace = async (
       progressed += 1;
       if (done.state === 'lapsed') outcome.lapsed += 1;
       else outcome.onHold += 1;
+      // Ruling 9: Flutterwave said the plan was active, and we ended it: one alert, keyed on the row.
+      if (done.silent && deps.notifier) {
+        await deps.notifier
+          .jobFailed({
+            job: 'billing.renewal_watch',
+            jobId: `renewal_silent:${id}`,
+            reason: 'item_stuck',
+          })
+          .catch((error: unknown) =>
+            deps.logger.warn('billing.grace could not raise the silent-renewal alert', {
+              error: error instanceof Error ? error.name : 'error',
+            }),
+          );
+      }
       await deps.notify(done.memberId).catch(() => undefined);
       await deps.afterLapse(done.memberId, now).catch((error: unknown) =>
         deps.logger.warn('billing.grace lapse port failed', {

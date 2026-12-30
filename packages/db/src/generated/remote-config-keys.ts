@@ -787,6 +787,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'billing',
   },
+  'billing.web_renewal_buffer_hours': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'hours',
+    min: 0,
+    max: 72,
+    group: 'billing',
+  },
   'block.rematch_hours': {
     valueType: 'int',
     isPublic: false,
