@@ -642,6 +642,7 @@ const processOne = async (
       }
       if (claimed.provider === 'flutterwave') {
         if (!deps.flutterwave) throw new FlutterwaveUnavailableError('not configured');
+        const parked: { code: string | null } = { code: null };
         member = await applyFlutterwave(
           tx,
           deps.flutterwave,
@@ -649,7 +650,20 @@ const processOne = async (
           claimed.payload as StoredFlutterwaveEvent,
           now(),
           deps.subscriptionControl ?? null,
+          (code) => {
+            parked.code = code;
+          },
         );
+        if (parked.code) {
+          // P-1297 (TRX-1071): the payment is recorded (committed with this transaction) and the
+          // event is failed for good, so `webhooks.retry` alerts it once and never retries it.
+          await markFailedIn(tx, claimed.id, parked.code, true);
+          deps.logger.warn('billing.sync parked a Flutterwave payment for an admin', {
+            event: claimed.id,
+            error: parked.code,
+          });
+          return 'deferred' as const;
+        }
         await tx`
           UPDATE webhook_events SET status = 'processed', processed_at = now(),
                  attempts = attempts + 1
@@ -782,7 +796,8 @@ export const syncRevenueCatEvents = async (
       continue;
     }
     if (result === 'done') outcome.processed += 1;
-    // A refund kept for its charge (P-1039) is `failed` for `webhooks.retry`, so counted so here.
+    // A refund kept for its charge (P-1039), or a Flutterwave payment parked for an admin (P-1297),
+    // is `failed` for `webhooks.retry`, so counted so here.
     else outcome.failed += 1;
   }
   return outcome;
