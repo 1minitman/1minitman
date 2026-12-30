@@ -16,6 +16,7 @@ import {
   type TrialIdentitySettings,
 } from '@1minitman/billing';
 import { syncRevenueCatEvents } from '../billing/revenuecat-sync';
+import { postgresFailureNotifier } from '../platform/failure-notifier';
 import { defineJob } from '../platform/job';
 
 /** The Redis the signal needs, closed when the run ends. */
@@ -93,6 +94,8 @@ export const createBillingSync = (options: {
             ...(options.trialIdentity ? { trialIdentity: options.trialIdentity() } : {}),
             logger,
             notify: (memberId) => entitlements?.changed(memberId) ?? Promise.resolve(),
+            // P-1340 (TRX-1115): a failed or held refund's `job.failed`.
+            notifier: postgresFailureNotifier(database),
           },
           signal ? { signal } : {},
         );

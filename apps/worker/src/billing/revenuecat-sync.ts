@@ -1,9 +1,16 @@
 import { isInternalEventId, type Database } from '@1minitman/db';
 import type postgres from 'postgres';
+import type { FailureNotifier } from '../platform/failure-notifier';
 import { errorLabel, type Logger } from '../platform/logger';
 import { applyFlutterwave, type StoredFlutterwaveEvent } from './flutterwave-sync';
 import { applyDisputeDecision, isDisputeEvent } from './dispute-decision';
-import { applyRefund, isRefundEvent, type RefundDeps } from './refund-sync';
+import {
+  applyRefund,
+  isRefundEvent,
+  refundAlertId,
+  refundToAlert,
+  type RefundDeps,
+} from './refund-sync';
 import { applyTrialStart, isTrialStart } from './trial-sync';
 import { BillingSyncRefusal, memberOf, termsAcceptedAt } from './sync-common';
 import {
@@ -57,6 +64,11 @@ export interface BillingSyncDeps {
    * trial is recorded with the flag `identity_unavailable` (never an unkeyed key by accident).
    */
   trialIdentity?: TrialIdentitySettings | null;
+  /**
+   * P-1340 (TRX-1115): raises `job.failed` once for a refund that failed or waits for an admin.
+   * Absent: no notice (the refund still shows on A20).
+   */
+  notifier?: FailureNotifier;
 }
 
 export interface BillingSyncOutcome {
@@ -585,6 +597,30 @@ const signalChanged = async (
   return false;
 };
 
+/**
+ * P-1340 (TRX-1115): after a refund event commits, one `job.failed` for its refund when that
+ * refund failed or waits for an admin. A notice that cannot be written is logged and never undoes
+ * the refund's own change.
+ */
+const alertRefund = async (deps: BillingSyncDeps, refundId: unknown, eventId: string | null) => {
+  if (!deps.notifier) return;
+  try {
+    const stuck = await refundToAlert(deps.database.sql, refundId);
+    if (stuck) {
+      await deps.notifier.jobFailed({
+        job: 'billing.sync',
+        jobId: refundAlertId(stuck),
+        reason: 'item_stuck',
+      });
+    }
+  } catch (error) {
+    deps.logger.error('billing.sync could not raise a refund notice', {
+      event: eventId,
+      error: errorLabel(error),
+    });
+  }
+};
+
 /** One event in its own transaction; true when processed, false when failed. */
 type Provider = 'revenuecat' | 'flutterwave';
 
@@ -598,6 +634,7 @@ const processOne = async (
 ): Promise<'done' | 'empty' | 'failed' | 'deferred' | { waiting: Provider }> => {
   let member: string | null = null;
   let claimedId: string | null = null;
+  let refundId: unknown = null;
   try {
     const result = await deps.database.sql.begin(async (tx) => {
       const [claimed] = await tx<(Claimed & { provider: Provider })[]>`
@@ -619,6 +656,7 @@ const processOne = async (
         throw new BillingSyncRefusal('forged_source');
       }
       if (isRefundEvent(claimed.payload)) {
+        refundId = claimed.payload.data?.refund_id;
         member = await applyRefund(
           tx,
           {
@@ -760,6 +798,7 @@ const processOne = async (
     if ((result === 'done' || result === 'deferred') && member) {
       if (!(await signalChanged(deps, member, claimedId))) onNotifyFailed();
     }
+    if (result === 'done' && refundId !== null) await alertRefund(deps, refundId, claimedId);
     return result;
   } catch (error) {
     if (error instanceof RevenueCatUnavailableError) return { waiting: 'revenuecat' };
