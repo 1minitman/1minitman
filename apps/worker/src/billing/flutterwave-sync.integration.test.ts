@@ -10,6 +10,7 @@ import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import { expiryOf } from './flutterwave-sync';
+import { runBillingPeriodEnd } from './period-end';
 import { retryFailedWebhooks } from './webhooks-retry';
 import { syncRevenueCatEvents } from './revenuecat-sync';
 
@@ -670,6 +671,118 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
     expect((await state(user)).grants).toEqual(['gold']);
     const same = await handedOff('downgrade', gold.id, user, { plan: 'gold' }, ':same');
     expect(await run([same])).toMatchObject({ failed: 1 });
+  });
+
+  /**
+   * P-1285: a client whose `subscriptionOf` names `providerId` for the given payment ids: a charge
+   * Flutterwave made on a subscription we already hold.
+   */
+  const strayClient = (providerId: string, paymentIds: string[]): FlutterwaveClient => ({
+    ...flutterwave,
+    subscriptionOf: (id) => Promise.resolve(paymentIds.includes(id) ? providerId : `9${id}`),
+  });
+  const stray = async (user: string, client: FlutterwaveClient, paymentId: string) => {
+    const ref = paid(user, 'premium_monthly', 250, { id: paymentId });
+    return { event: await stored(ref, 'webhook'), client };
+  };
+  const endPeriod = async (subscriptionId: string) => {
+    await owner`
+      UPDATE subscriptions SET current_period_start = now() - interval '31 days',
+                               current_period_end = now() - interval '1 hour'
+       WHERE id = ${subscriptionId}::uuid`;
+  };
+  const periodEnd = (user: string) =>
+    runBillingPeriodEnd(
+      { database: worker, logger, notify: () => Promise.resolve() },
+      { onlyUsers: [user] },
+    );
+
+  test('P-1285: a charge on a web plan we stopped is kept for a refund (subscription_ended), stopped again, grants nothing; before and after its period end', async () => {
+    const user = await member();
+    const premium = await subscribed(user);
+    expect(await run([await handedOff('cancel', premium.id, user, { reasons: [] })])).toMatchObject(
+      { processed: 1 },
+    );
+    const ids = [String(Math.floor(Math.random() * 1e9)), String(Math.floor(Math.random() * 1e9))];
+    const client = strayClient(premium.provider, ids);
+    // Before the period end: the row is cancelled (still live).
+    const before = await stray(user, client, ids[0]!);
+    expect(await run([before.event], { client })).toEqual({
+      processed: 1,
+      failed: 0,
+      waiting: false,
+    });
+    expect((await state(user)).subs).toEqual([{ status: 'cancelled', plan: 'premium' }]);
+    expect((await flagged(user)).at(-1)).toEqual({ code: 'subscription_ended', pending: true });
+    const stop = await stopEvent(premium.provider);
+    expect(stop).not.toBeNull();
+    expect(await run([stop!])).toMatchObject({ processed: 1 });
+    expect(cancelled.filter((c) => c === premium.provider).length).toBeGreaterThanOrEqual(2);
+    // After the period end the job ends the plan; another charge is refused the same way, with no
+    // second subscription and no unique-index failure.
+    await endPeriod(premium.id);
+    expect(await periodEnd(user)).toMatchObject({ cancels: 1 });
+    const after = await stray(user, client, ids[1]!);
+    expect(await run([after.event], { client })).toEqual({
+      processed: 1,
+      failed: 0,
+      waiting: false,
+    });
+    const now = await state(user);
+    expect(now.subs).toEqual([{ status: 'lapsed', plan: 'premium' }]);
+    expect(now.grants).toEqual([]);
+    expect(now.plan).toBe('free');
+    expect((await flagged(user)).map((f) => f.code)).toEqual([
+      null,
+      'subscription_ended',
+      'subscription_ended',
+    ]);
+  });
+
+  test('P-1285: a charge on a scheduled downgrade’s stopped plan is refused the same way; the plan keeps its schedule', async () => {
+    const user = await member();
+    const gold = await subscribed(user, 'gold_monthly', 975);
+    expect(
+      await run([await handedOff('downgrade', gold.id, user, { plan: 'premium' })]),
+    ).toMatchObject({ processed: 1 });
+    const id = String(Math.floor(Math.random() * 1e9));
+    const charge = await stray(user, strayClient(gold.provider, [id]), id);
+    expect(await run([charge.event], { client: charge.client })).toMatchObject({
+      processed: 1,
+      failed: 0,
+    });
+    expect(await subRow(user)).toMatchObject([
+      { status: 'active', plan: 'gold', ending: true, scheduled: 'premium' },
+    ]);
+    expect((await state(user)).grants).toEqual(['gold']);
+    expect((await flagged(user)).at(-1)).toEqual({ code: 'subscription_ended', pending: true });
+  });
+
+  test('P-1285 race: a stray charge and the period-end job at once: the plan ends once, the payment waits for a refund, nothing granted', async () => {
+    const user = await member();
+    const premium = await subscribed(user);
+    expect(await run([await handedOff('cancel', premium.id, user, { reasons: [] })])).toMatchObject(
+      { processed: 1 },
+    );
+    await endPeriod(premium.id);
+    const id = String(Math.floor(Math.random() * 1e9));
+    const charge = await stray(user, strayClient(premium.provider, [id]), id);
+    const [synced, ended] = await Promise.all([
+      run([charge.event], { client: charge.client }),
+      periodEnd(user),
+    ]);
+    expect(synced).toMatchObject({ processed: 1, failed: 0 });
+    // Either the job ended it now, or found the member busy and ends it on its next run.
+    if (ended.busy > 0) expect(await periodEnd(user)).toMatchObject({ cancels: 1 });
+    else expect(ended).toMatchObject({ cancels: 1 });
+    const now = await state(user);
+    expect(now.subs).toEqual([{ status: 'lapsed', plan: 'premium' }]);
+    expect(now.grants).toEqual([]);
+    expect((await flagged(user)).at(-1)).toEqual({ code: 'subscription_ended', pending: true });
+    const [events] = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM subscription_events
+       WHERE subscription_id = ${premium.id}::uuid AND event = 'lapsed'`;
+    expect(events!.n).toBe(1);
   });
 
   test('a renewal retried in grace: the plan renews from the payment, grace cleared; outside grace it is kept for a refund', async () => {

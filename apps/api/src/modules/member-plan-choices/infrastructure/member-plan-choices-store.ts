@@ -102,7 +102,9 @@ const billingTx = (
             FROM subscriptions
            WHERE user_id = ${memberId}::uuid AND plan_code IN ('premium', 'gold')
              AND environment = ANY(${texts(environments)})
-             AND ((status = 'active' AND cancel_at_period_end) OR status = 'grace')
+             -- P-1285: a web cancel is stored as status cancelled (billing.sync), a store's
+             -- or a web downgrade's as active; both end at the period end.
+             AND ((status IN ('active', 'cancelled') AND cancel_at_period_end) OR status = 'grace')
            ORDER BY 3, id
            LIMIT 1`,
     );

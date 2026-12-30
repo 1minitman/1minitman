@@ -3,7 +3,9 @@ import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { adminRolePermissions, adminRoles, adminUserRoles, adminUsers } from '@1minitman/db/schema';
 import { inArray, sql } from 'drizzle-orm';
+import postgres from 'postgres';
 import { ProblemError } from '../../platform/errors';
+import { billingPort } from '../billing-adapters';
 import { createSessionTokens } from '../member-identity';
 import { createMemberActions, type MemberActions } from './application/member-actions';
 import type { Actor } from './application/member-actions-ports';
@@ -20,13 +22,18 @@ import {
 // drift), scope per permission (rule 2), and member-identity's real session revocation.
 
 const url = process.env.ADMIN_DATABASE_URL;
+/** P-1284: the owner, for the web plan the billing test needs (fixtures and clean-up only). */
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 const run = crypto.randomUUID().slice(0, 8);
 const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
 const PERMISSIONS = ['users.update', 'users.restrict', 'sessions.revoke', 'entitlements.grant'];
 
-describe.skipIf(!url)('member actions on PostgreSQL (MOD-05-API-04)', () => {
+describe.skipIf(!url || !ownerUrl)('member actions on PostgreSQL (MOD-05-API-04)', () => {
   let database: Database;
+  let owner: postgres.Sql;
   let actions: MemberActions;
+  /** P-1284: the same actions with MOD-10's BillingPort, as main.ts wires them. */
+  let realActions: MemberActions;
   const admins: string[] = [];
   const roles: string[] = [];
   const members: string[] = [];
@@ -77,7 +84,19 @@ describe.skipIf(!url)('member actions on PostgreSQL (MOD-05-API-04)', () => {
     database = createDatabase({ url: url!, surface: 'admin', appEnv: 'local' });
     globalAdmin = await makeAdmin('global', { kind: 'global' });
     ghanaAdmin = await makeAdmin('ghana', { kind: 'country', value: 'GH' });
+    owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
     const sessions = createSessionTokens({ database, redis: {} as never, access: {} as never });
+    realActions = createMemberActions({
+      store: postgresMemberActionStore({ database, sessions }),
+      scope: postgresMemberScope(database),
+      sessions: { deny: (ids) => (denied.push(ids), Promise.resolve()) },
+      signal: {
+        changed: () => Promise.resolve(),
+        entitlementsChanged: (id) => (signals.push(id), Promise.resolve()),
+      },
+      billing: billingPort(database, { requestedBy: 'MOD-05' }),
+      logger: { warn: () => undefined },
+    });
     actions = createMemberActions({
       store: postgresMemberActionStore({ database, sessions }),
       scope: postgresMemberScope(database),
@@ -91,6 +110,11 @@ describe.skipIf(!url)('member actions on PostgreSQL (MOD-05-API-04)', () => {
     });
   });
   afterAll(async () => {
+    // P-1284's web plan, its grants and credits (the owner's rows), before the members.
+    await owner`DELETE FROM billing_credits WHERE user_id = ANY(${members}::uuid[])`;
+    await owner`DELETE FROM entitlement_grants WHERE user_id = ANY(${members}::uuid[])`;
+    await owner`DELETE FROM subscriptions WHERE user_id = ANY(${members}::uuid[])`;
+    await owner.end();
     await withSharedTablesLock(
       () =>
         withAdminTx(database, async (tx) => {
@@ -339,6 +363,41 @@ describe.skipIf(!url)('member actions on PostgreSQL (MOD-05-API-04)', () => {
       SELECT days, reason, applied_at FROM billing_credits WHERE id = ${credit.credit_id}::uuid`);
     expect(row).toEqual({ days: 7, reason: 'goodwill', applied_at: null });
     expect(await auditOf('member.credit.create', credit.credit_id)).toHaveLength(1);
+  });
+
+  test('P-1284 (GAP-MOD05-10): with MOD-10’s port a credit to a member with a paid plan is applied as a restriction_credit grant', async () => {
+    const id = await newMember();
+    const [price] = await owner<{ id: string }[]>`
+      SELECT pr.id::text AS id FROM prices pr JOIN products p ON p.id = pr.product_id
+       WHERE p.code = 'premium_monthly' AND pr.provider = 'flutterwave'
+       ORDER BY pr.version DESC LIMIT 1`;
+    await owner`
+      INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                 status, current_period_start, current_period_end)
+      VALUES (${id}, 'premium', ${price!.id}, 'flutterwave', ${`p1284.${crypto.randomUUID()}`},
+              'active', now() - interval '5 days', now() + interval '25 days')`;
+    const credit = await realActions.credit(
+      as(globalAdmin, 'entitlements.grant'),
+      id,
+      7,
+      'goodwill',
+    );
+    expect(credit.applied).toBe(true);
+    const [row] = await owner<{ applied: boolean }[]>`
+      SELECT applied_at IS NOT NULL AS applied FROM billing_credits WHERE id = ${credit.credit_id}::uuid`;
+    expect(row!.applied).toBe(true);
+    const [grant] = await owner<{ plan: string; days: number }[]>`
+      SELECT plan_code::text AS plan,
+             round(extract(epoch FROM ends_at - starts_at) / 86400)::int AS days
+        FROM entitlement_grants
+       WHERE user_id = ${id}::uuid AND source = 'restriction_credit' AND source_id = ${credit.credit_id}::uuid`;
+    expect(grant).toEqual({ plan: 'premium', days: 7 });
+    // Without a paid plan the credit still waits, as with the no-op.
+    const free = await newMember();
+    expect(
+      (await realActions.credit(as(globalAdmin, 'entitlements.grant'), free, 2, 'goodwill'))
+        .applied,
+    ).toBe(false);
   });
 
   test('rule 2: an admin scoped to another country gets not_found and changes nothing', async () => {
