@@ -13,8 +13,8 @@ import { createMeetups, postgresMeetupsStore } from './index';
 // to accept by a new time to cancel, read by each person; a group event whose detail never names
 // who else is going, and hides a member blocked with the caller (rule 19); rule 29's pair cancel;
 // a stranger's 404. A group event's pinned card is posted with it and unpinned by its cancel, in
-// the same transaction (P-1288); in an admins-only group a lapsed owner or admin writes neither
-// (DEC-031, P-1306). Fixtures go in through the owner and are deleted in afterAll.
+// the same transaction (P-1288); a lapsed owner or admin writes neither, in any group (DEC-031,
+// P-1306). Fixtures go in through the owner and are deleted in afterAll.
 
 const memberUrl = process.env.DATABASE_URL;
 const ownerUrl = process.env.DATABASE_MIGRATION_URL;
@@ -29,11 +29,13 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
   const users: string[] = [];
   let venue = '';
   let n = 0;
+  // A group event's creator posts its card, so they hold groups.post (MOD-12 rule 10, P-1306); the
+  // DEC-031 test below reads the real plans instead.
+  const posting = {
+    resolve: () => Promise.resolve({ entitlements: { 'groups.post': true } }),
+  } as never;
   const meetups = () =>
-    createMeetups({
-      store: postgresMeetupsStore(database),
-      entitlements: { resolve: () => Promise.resolve({ entitlements: {} }) } as never,
-    });
+    createMeetups({ store: postgresMeetupsStore(database), entitlements: posting });
 
   const person = async (verified = true) => {
     n += 1;
@@ -399,7 +401,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
   const withCards = (frames: ReturnType<typeof spy>, cards?: GroupCardWrites) =>
     createMeetups({
       store: postgresMeetupsStore(database, cards),
-      entitlements: { resolve: () => Promise.resolve({ entitlements: {} }) } as never,
+      entitlements: posting,
       groupCards: frames.groupCards,
     });
 
@@ -431,9 +433,9 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
     expect(await cardsOf(groupId)).toHaveLength(1);
   });
 
-  // DEC-031 (P-1306, TRX-1080): the card is a post into the room, so the owner or an admin of an
-  // admins-only group needs groups.post to create a group meet-up, as to send there (P-1304).
-  test('DEC-031 (P-1306): with the real entitlement read and plan roles, a lapsed owner or admin of an admins-only group gets 403 entitlement (D15) and no meet-up or card is written; entitled, both create the meet-up and its card; a date and an everyone-posts group are unchanged', async () => {
+  // DEC-031 (P-1306, TRX-1080): the card is a post into the room, so its owner or admin creator
+  // passes the send's own check (assertMayPost, P-1304) in every group.
+  test('DEC-031 (P-1306): with the real entitlement read and plan roles, a lapsed owner or admin gets 403 entitlement (D15) in an admins-only and an everyone-posts group, and no meet-up or card is written; entitled, both create the meet-up and its card in both; a date is unchanged', async () => {
     const [host, admin, a, b] = [await person(), await person(), await person(), await person()];
     const adminsOnly = await groupWith(host, [[admin, 'admin']], 'admins');
     const everyone = await groupWith(host, [[admin, 'admin']]);
@@ -479,8 +481,13 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
     };
     const afterRefusals = await written(adminsOnly);
     const postedAfterRefusals = frames.calls.length;
-    // Outside the ruling, unchanged: a lapsed owner of an everyone-posts group, and a date.
-    const lapsedEveryone = await attempt(host, everyone, 'Everyone');
+    // The send's own rule (P-1304): in an everyone-posts group groups.post decides too.
+    const lapsedEveryone = {
+      owner: await attempt(host, everyone, 'Lapsed owner'),
+      admin: await attempt(admin, everyone, 'Lapsed admin'),
+    };
+    const everyoneAfterRefusals = await written(everyone);
+    // Unchanged: a date.
     const date = await service().create(a, {
       kind: 'date',
       title: 'Coffee',
@@ -495,15 +502,22 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
       owner: await attempt(host, adminsOnly, 'Premium owner'),
       admin: await attempt(admin, adminsOnly, 'Premium admin'),
     };
+    const entitledEveryone = {
+      owner: await attempt(host, everyone, 'Premium owner'),
+      admin: await attempt(admin, everyone, 'Premium admin'),
+    };
     const cards = await cardsOf(adminsOnly);
     expect({
       lapsed,
       afterRefusals,
       postedAfterRefusals,
       lapsedEveryone,
+      everyoneAfterRefusals,
       date: [date.kind, date.status],
       entitled,
       afterEntitled: await written(adminsOnly),
+      entitledEveryone,
+      afterEntitledEveryone: await written(everyone),
       cards: cards.map((c) => [c.kind, c.sender_id, c.is_pinned]),
     }).toEqual({
       lapsed: {
@@ -512,10 +526,16 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
       },
       afterRefusals: { meetups: 0, cards: 0 },
       postedAfterRefusals: 0,
-      lapsedEveryone: 'ok',
+      lapsedEveryone: {
+        owner: '403 entitlement groups.post D15',
+        admin: '403 entitlement groups.post D15',
+      },
+      everyoneAfterRefusals: { meetups: 0, cards: 0 },
       date: ['date', 'proposed'],
       entitled: { owner: 'ok', admin: 'ok' },
       afterEntitled: { meetups: 2, cards: 2 },
+      entitledEveryone: { owner: 'ok', admin: 'ok' },
+      afterEntitledEveryone: { meetups: 2, cards: 2 },
       cards: [
         ['system', null, true],
         ['system', null, true],

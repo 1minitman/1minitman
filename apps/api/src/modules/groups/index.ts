@@ -35,6 +35,7 @@ export {
 } from './http/groups-invites-routes';
 export { groupsInvitesCodecs, postgresGroupsInvitesStore } from './infrastructure/groups-store';
 export {
+  assertMayPost,
   createGroupsMessages,
   GROUP_POST_ENTITLEMENT,
   type GroupsMessages,

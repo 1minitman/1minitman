@@ -17,7 +17,7 @@ export interface paths {
         put?: never;
         /**
          * Plan a date or a group event (EV3, GC5)
-         * @description A date by a participant of an open conversation, a group event by the group’s owner or an admin (rule 3; in an admins-only group they also need `groups.post`, as to post there: 403 `entitlement`, upsell D15 Premium, for an owner or admin whose plan lapsed, DEC-031), always at an active venue (rule 1; 422 `validation` otherwise). A date starts `proposed` with `invite_expires_at` from `meetup.invite_expiry_hours` and posts a `date_invite` message (rule 5); a group event starts `scheduled`. 409 `illegal_state` while the conversation already has an open invite, and for a conversation that is not live: unmatched, closed, read-only, hidden, or a blocked pair (MOD-09 rule 12: a block is never told; rule 29 still holds, no date is planned).
+         * @description A date by a participant of an open conversation, a group event by the group’s owner or an admin (rule 3; its pinned card is a post, so they also need `groups.post`, as to post there: 403 `entitlement`, upsell D15 Premium, for an owner or admin whose plan lapsed, DEC-031), always at an active venue (rule 1; 422 `validation` otherwise). A date starts `proposed` with `invite_expires_at` from `meetup.invite_expiry_hours` and posts a `date_invite` message (rule 5); a group event starts `scheduled`. 409 `illegal_state` while the conversation already has an open invite, and for a conversation that is not live: unmatched, closed, read-only, hidden, or a blocked pair (MOD-09 rule 12: a block is never told; rule 29 still holds, no date is planned).
          */
         post: {
             parameters: {

@@ -480,9 +480,9 @@ describe('the meet-up routes', () => {
     expect((await bare.cancel(ME, ID, {})).id).toBe(ID);
   });
 
-  // DEC-031 (P-1306, TRX-1080): a group meet-up posts its card into the room, so the owner or an
-  // admin of an admins-only group needs groups.post to create one, as to send there (P-1304).
-  test('DEC-031 (P-1306): a lapsed owner or admin of an admins-only group gets 403 entitlement (D15) before anything is written; with groups.post the meet-up is written; a plain member, an outsider and an everyone-posts group are unchanged; a date reads no post context', async () => {
+  // DEC-031 (P-1306, TRX-1080): a group meet-up posts its card into the room, so its owner or admin
+  // creator passes the send's own check (assertMayPost, P-1304) in every group.
+  test('DEC-031 (P-1306): a lapsed owner or admin gets 403 entitlement (D15) before anything is written, in an admins-only and an everyone-posts group; with groups.post the meet-up is written; a plain member and an outsider are unchanged; a date reads no post context', async () => {
     const GROUP = '0190a5a0-0000-7000-8000-000000000005';
     let context: { postRule: string; role: string } | null = null;
     const contextReads: string[][] = [];
@@ -530,20 +530,37 @@ describe('the meet-up routes', () => {
       entitledOwner: 201,
       entitledAdmin: 201,
     });
+    // The send's own rule (P-1304): in an everyone-posts group groups.post decides too.
+    const everyone = (role: string) => ({ postRule: 'premium_plus', role });
+    expect({
+      lapsedOwner: await attempt(everyone('owner'), false),
+      lapsedAdmin: await attempt(everyone('admin'), false),
+      writtenAfterRefusals: created.length,
+      entitledOwner: await attempt(everyone('owner'), true),
+      entitledAdmin: await attempt(everyone('admin'), true),
+    }).toEqual({
+      lapsedOwner: refused,
+      lapsedAdmin: refused,
+      writtenAfterRefusals: 2,
+      entitledOwner: 201,
+      entitledAdmin: 201,
+    });
     resolves.length = 0;
-    // Outside the ruling, unchanged: a plain member (create_meetup() answers), no active
-    // membership, an everyone-posts group; and a date reads no post context.
+    // Unchanged: a plain member of either group and a caller without an active membership get
+    // create_meetup()'s answer (no entitlement read); a date reads no post context.
     expect({
       member: await attempt(admins('member'), false),
+      memberEveryone: await attempt(everyone('member'), false),
       outsider: await attempt(null, false),
-      everyone: await attempt({ postRule: 'premium_plus', role: 'owner' }, false),
       date: await attempt(admins('owner'), false, dateBody),
       resolves: resolves.length,
-    }).toEqual({ member: 201, outsider: 201, everyone: 201, date: 201, resolves: 1 });
-    // Seven group attempts read the post context; the date none.
-    expect(contextReads).toHaveLength(7);
+    }).toEqual({ member: 201, memberEveryone: 201, outsider: 201, date: 201, resolves: 1 });
+    // Eleven group attempts read the post context; the date none.
+    expect(contextReads).toHaveLength(11);
     expect(contextReads.every(([m, g]) => m === ME && g === GROUP)).toBe(true);
     expect(created.map((c) => c.kind)).toEqual([
+      'group',
+      'group',
       'group',
       'group',
       'group',
