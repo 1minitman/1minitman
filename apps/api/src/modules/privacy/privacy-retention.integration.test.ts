@@ -281,6 +281,16 @@ describe.skipIf(!ready)('A36 Retention and Biometrics on PostgreSQL (MOD-16-API-
   });
 
   test("P-1333 (GAP-MOD16-56): rows affected come from retention.purge's last completed run, per rule", async () => {
+    // The queue schema is pg-boss's own, made by the worker; a database without it (CI's
+    // verify-db) answers no runs, and so no rows, for every job.
+    const [schema] = await owner<{ queue: string | null }[]>`
+      SELECT to_regclass('pgboss.queue')::text AS queue`;
+    if (!schema!.queue) {
+      const read = await createAdminRetentionReads(database).retention();
+      expect(read.runs_available).toBe(false);
+      expect(read.rules.flatMap((r) => r.jobs).every((j) => j.rows_affected === null)).toBe(true);
+      return;
+    }
     // As the worker stores it: the job's output, counts per registry rule (`storableOutput`).
     const queued = await owner<{ n: number }[]>`
       SELECT count(*)::int AS n FROM pgboss.queue WHERE name = 'retention.purge'`;
