@@ -3,4 +3,4 @@
 // the command again.
 
 /** The newest migration file this code knows, as `schema_migrations.name` records it. */
-export const LATEST_MIGRATION = '0353_legal_delete_safe_authorship.sql';
+export const LATEST_MIGRATION = '0354_cms_delete_safe_authorship.sql';
