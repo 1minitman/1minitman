@@ -52,6 +52,7 @@ export type PaymentChangeKind = 'upgrade' | 'renewal';
 /** What `verify_by_reference` says about a payment; card fields only as Flutterwave masks them. */
 export interface VerifiedPayment {
   id: string;
+  /** Our reference, or Flutterwave's own on a recurring charge; '' when it has none (P-1292). */
   txRef: string;
   status: string;
   amountUsdCents: number;
@@ -79,6 +80,18 @@ export interface FlutterwaveClient {
   verifyByReference(txRef: string): Promise<VerifiedPayment | null>;
   /** The subscription a payment-plan payment started, or null. */
   subscriptionOf(transactionId: string): Promise<string | null>;
+  /**
+   * P-1292 (TRX-1066): one charge by Flutterwave's transaction id (`GET /transactions/{id}/verify`),
+   * or null when Flutterwave has none. A recurring charge may carry no reference of ours.
+   */
+  verifyById(transactionId: string): Promise<VerifiedPayment | null>;
+  /** P-1292: the ids of the customer's subscriptions in one status (`GET /subscriptions?email=`). */
+  subscriptionIdsOf(customerEmail: string, status: 'active' | 'cancelled'): Promise<string[]>;
+  /**
+   * P-1292: the ids of the customer's charges between two days (YYYY-MM-DD; `GET /transactions`),
+   * for `billing.renewal_watch`'s backstop.
+   */
+  chargeIdsOf(customerEmail: string, from: string, to: string): Promise<string[]>;
   /**
    * Stops a subscription renewing (`PUT /subscriptions/{id}/cancel`; P-0516). When Flutterwave
    * refuses, the customer's cancelled subscriptions are listed (`GET /subscriptions?email=&status=
@@ -122,13 +135,13 @@ export const parseVerified = (body: unknown): VerifiedPayment | null => {
   const data = (body as { data?: Raw } | null)?.data;
   if (!data || typeof data !== 'object') return null;
   const id = data.id;
-  const txRef = str(data.tx_ref);
+  // P-1292: a recurring charge may have no reference; '' never matches one of ours.
+  const txRef = str(data.tx_ref) ?? '';
   const status = str(data.status);
   const cents = toCents(data.amount);
   const currency = str(data.currency);
   if (
     (typeof id !== 'number' && typeof id !== 'string') ||
-    !txRef ||
     !status ||
     cents === null ||
     !currency
@@ -196,24 +209,30 @@ const caller =
 export const createFlutterwaveClient = (options: ClientOptions): FlutterwaveClient => {
   const { secretKey } = options;
   const call = caller(options);
-  /** Whether the customer's cancelled subscriptions include this one (at most 10 pages). */
-  const alreadyCancelled = async (subscriptionId: string, email: string) => {
+  /** The ids of a listing's items, over at most 10 pages; null when Flutterwave refuses. */
+  const idsOf = async (path: string): Promise<string[] | null> => {
+    const ids: string[] = [];
     for (let page = 1; page <= 10; page += 1) {
-      const res = await call(
-        `/subscriptions?email=${encodeURIComponent(email)}&status=cancelled&page=${page}`,
-      );
-      if (!res.ok) return false;
+      const res = await call(`${path}&page=${page}`);
+      if (!res.ok) return null;
       const body = (await res.json().catch(() => null)) as {
         data?: unknown;
         meta?: { page_info?: { total_pages?: unknown } };
       } | null;
       const items = Array.isArray(body?.data) ? (body.data as Raw[]) : [];
-      if (items.some((item) => String(item.id) === subscriptionId)) return true;
+      for (const item of items) {
+        if (typeof item.id === 'number' || typeof item.id === 'string') ids.push(String(item.id));
+      }
       const pages = Number(body?.meta?.page_info?.total_pages ?? 1);
-      if (!(page < pages)) return false;
+      if (!(page < pages)) break;
     }
-    return false;
+    return ids;
   };
+  const subscriptionsPath = (email: string, status: string) =>
+    `/subscriptions?email=${encodeURIComponent(email)}&status=${status}`;
+  /** Whether the customer's cancelled subscriptions include this one (at most 10 pages). */
+  const alreadyCancelled = async (subscriptionId: string, email: string) =>
+    ((await idsOf(subscriptionsPath(email, 'cancelled'))) ?? []).includes(subscriptionId);
   return {
     environment: environmentOfKey(secretKey),
     async createPaymentLink(input) {
@@ -273,6 +292,28 @@ export const createFlutterwaveClient = (options: ClientOptions): FlutterwaveClie
       const first = Array.isArray(body?.data) ? (body.data[0] as Raw | undefined) : undefined;
       const id = first?.id;
       return typeof id === 'number' || typeof id === 'string' ? String(id) : null;
+    },
+    async verifyById(transactionId) {
+      // Flutterwave's transaction ids are integers; anything else was never theirs.
+      if (!/^[0-9]+$/.test(transactionId)) return null;
+      const res = await call(`/transactions/${transactionId}/verify`);
+      if (res.status === 404) return null;
+      if (!res.ok) throw new FlutterwaveQueryError(res.status);
+      const parsed = parseVerified(await res.json().catch(() => null));
+      if (!parsed) throw new FlutterwaveQueryError(res.status);
+      return parsed;
+    },
+    async subscriptionIdsOf(customerEmail, status) {
+      const ids = await idsOf(subscriptionsPath(customerEmail, status));
+      if (ids === null) throw new FlutterwaveQueryError(502);
+      return ids;
+    },
+    async chargeIdsOf(customerEmail, from, to) {
+      const ids = await idsOf(
+        `/transactions?customer_email=${encodeURIComponent(customerEmail)}&from=${from}&to=${to}`,
+      );
+      if (ids === null) throw new FlutterwaveQueryError(502);
+      return ids;
     },
   };
 };

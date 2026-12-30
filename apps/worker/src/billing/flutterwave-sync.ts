@@ -6,6 +6,12 @@ import {
 } from '@1minitman/billing';
 import type { FlutterwaveSubscriptionControl } from '@1minitman/billing';
 import type postgres from 'postgres';
+import {
+  applyMissedRenewal,
+  applyRecurringCharge,
+  isRecurringCharge,
+  webAccessEnd,
+} from './flutterwave-renewal';
 import { BillingSyncRefusal, memberOf, termsAcceptedAt } from './sync-common';
 import {
   applyPause,
@@ -24,7 +30,7 @@ import {
 type Tx = postgres.TransactionSql;
 
 /** The statuses `uq_subs_one_live` counts as live (rule 5; `on_hold` included, OD-37). */
-const LIVE = ['trialing', 'active', 'grace', 'on_hold', 'cancelled', 'paused'];
+export const LIVE = ['trialing', 'active', 'grace', 'on_hold', 'cancelled', 'paused'];
 
 interface PriceRow {
   price_id: string;
@@ -35,7 +41,7 @@ interface PriceRow {
 }
 
 /** Flutterwave's payment type, in our `pay_method_t`. */
-const methodOf = (paymentType: string | null) => {
+export const methodOf = (paymentType: string | null) => {
   if (paymentType === 'bank_transfer' || paymentType === 'banktransfer') return 'bank_transfer';
   if (paymentType === 'ussd') return 'ussd';
   return 'card';
@@ -104,7 +110,7 @@ export const applyFlutterwave = async (
    * (the caller marks the event failed for good, which `webhooks.retry` alerts once).
    */
   onParked: (code: string) => void = () => {},
-): Promise<string> => {
+): Promise<string | null> => {
   if (payload.source === 'cancel' || payload.source === 'downgrade') {
     return applyPlanChange(tx, client, payload.source, payload.data ?? {});
   }
@@ -123,6 +129,23 @@ export const applyFlutterwave = async (
     return member;
   }
   if (payload.source === 'stop') return applyStop(tx, client, payload.data ?? {});
+  // P-1292 (TRX-1066; GAP-MOD10-124): Flutterwave's own recurring charges, from the webhook or from
+  // billing.renewal_watch's backstop, and the backstop's renewal that never came.
+  if (payload.source === 'renewal_missed') return applyMissedRenewal(tx, payload.data ?? {});
+  const chargeId = chargeIdOf(payload.data?.id);
+  if (payload.source === 'renewal_poll') {
+    if (!chargeId) throw new BillingSyncRefusal('unreadable_event');
+    return applyRecurringCharge(tx, client, deployment, chargeId, now, onParked);
+  }
+  // The verify route's hand-off is always our checkout's first payment; a webhook is recurring
+  // unless it is (`isRecurringCharge`: our ledger decides, never the body's meta).
+  if (
+    payload.source !== 'verify' &&
+    chargeId &&
+    (await isRecurringCharge(tx, payload.data?.tx_ref, chargeId))
+  ) {
+    return applyRecurringCharge(tx, client, deployment, chargeId, now, onParked);
+  }
   const txRef = payload.data?.tx_ref;
   if (typeof txRef !== 'string') throw new BillingSyncRefusal('unreadable_event');
   // Rule 3: Flutterwave is asked again; nothing in the stored body is believed.
@@ -304,11 +327,13 @@ export const applyFlutterwave = async (
     await tx`UPDATE transactions SET kind = 'trial_conversion' WHERE id = ${paid.id}::uuid`;
   }
   if (card) await saveCard(tx, member, card);
-  // Rule 4: through the entitlement service.
+  // Rule 4: through the entitlement service. Access runs `billing.web_renewal_buffer_hours` past
+  // the period end, so a renewal's webhook can arrive before it lapses (P-1292, ruling 5).
   await tx`
     SELECT grant_entitlement(${member}::uuid, 'subscription'::grant_source_t, ${sub.id}::uuid,
                              ${price.plan_code}::plan_t, ${start}::timestamptz,
-                             ${sub.ends}::timestamptz, 'flutterwave:charge.completed'::text)`;
+                             ${await webAccessEnd(tx, sub.ends)}::timestamptz,
+                             'flutterwave:charge.completed'::text)`;
   return member;
 };
 
@@ -322,7 +347,10 @@ export const applyFlutterwave = async (
 export interface StoredFlutterwaveEvent {
   source?: string;
   data?: {
+    /** Flutterwave's transaction id (a webhook, or billing.renewal_watch's `renewal_poll`). */
+    id?: unknown;
     tx_ref?: unknown;
+    period_end?: unknown;
     subscription_id?: unknown;
     member_id?: unknown;
     reasons?: unknown;
@@ -356,6 +384,13 @@ const heldSubscription = async (tx: Tx, member: string, id: unknown) => {
      FOR UPDATE`;
   return row ?? null;
 };
+
+/** A Flutterwave transaction id from a stored event: an integer, as a number or a string. */
+const chargeIdOf = (id: unknown) =>
+  (typeof id === 'number' && Number.isSafeInteger(id)) ||
+  (typeof id === 'string' && /^[0-9]+$/.test(id))
+    ? String(id)
+    : null;
 
 /** A Flutterwave subscription id we can act on; our `fw-tx:` fallback is not one (GAP-MOD10-56). */
 const flutterwaveId = (id: string | null) => (id && /^[0-9]+$/.test(id) ? id : null);
@@ -418,7 +453,8 @@ const applyChangePayment = async (
   await tx`
     SELECT grant_entitlement(${member}::uuid, 'subscription'::grant_source_t, ${held.id}::uuid,
                              ${input.plan}::plan_t, ${input.start}::timestamptz,
-                             ${moved!.ends}::timestamptz, ${`flutterwave:${change.kind}`}::text)`;
+                             ${await webAccessEnd(tx, moved!.ends)}::timestamptz,
+                             ${`flutterwave:${change.kind}`}::text)`;
   const stale = await tx<{ id: string }[]>`
     SELECT id::text AS id FROM entitlement_grants
      WHERE source = 'subscription' AND source_id = ${held.id}::uuid AND revoked_at IS NULL
