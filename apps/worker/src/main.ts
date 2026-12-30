@@ -30,6 +30,7 @@ import {
 import { beat } from './platform/heartbeat';
 import { publishTimeoutMs, refreshPublishTimeout } from './platform/redis-timeouts';
 import { startRunner } from './platform/runner';
+import { createExclusiveLock } from './platform/exclusive-lock';
 import { createShutdown } from './platform/shutdown';
 import { createQueueRelay } from './realtime/queue-relay';
 import { MEDIA_POLL_INTERVAL_MS, pollMediaPipeline } from './media/poller';
@@ -71,6 +72,13 @@ boss.on('error', (error) => logger.error('queue error', { error: errorLabel(erro
 await boss.start();
 // The admin API's read of pgboss.job (TRX-136): the table exists only now. Never fatal.
 await grantJobReads(boss.getDb(), logger);
+// P-1286 (TRX-1060): retention.purge and erasure.run never overlap. Their session lock needs one
+// backend for its life: the queue login's direct host (never a pooler; a pooled URL stops the
+// worker here, before any job runs).
+const exclusiveLock = createExclusiveLock({
+  url: env.QUEUE_DATABASE_URL,
+  applicationName: 'worker-exclusive',
+});
 await startRunner(boss, jobs, {
   catalogue: postgresCatalogue(database),
   pending: pendingJobs,
@@ -79,6 +87,7 @@ await startRunner(boss, jobs, {
   notifier: postgresFailureNotifier(database),
   // P-1006 (TRX-782): `vendors.redis.publish_timeout_ms`, read when each job run starts.
   beforeRun: refreshPublishTimeout,
+  exclusiveLock,
 });
 // "Run now" and "Retry" requests from the Jobs page (MOD-02-WRK-02, TRX-138).
 const runRequests = startPollLoop({
@@ -241,6 +250,7 @@ const shutdown = createShutdown({
       redis?.close();
     },
     () => boss.stop({ graceful: true, timeout: 20_000 }),
+    () => exclusiveLock.close(),
     () => reporter.flush(2_000),
     () => database.close(),
   ],

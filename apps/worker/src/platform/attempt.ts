@@ -1,4 +1,5 @@
 import type { Catalogue } from './catalogue';
+import { ExclusiveBusyError, type ExclusiveLock } from './exclusive-lock';
 import type { FailureNotifier, JobFailureReason } from './failure-notifier';
 import type { JobContext, JobDefinition } from './job';
 import { errorLabel } from './logger';
@@ -30,6 +31,8 @@ export interface AttemptDeps {
    * It must never throw.
    */
   beforeRun?: (context: Omit<JobContext, 'signal'>) => Promise<void>;
+  /** P-1286: the lock of the jobs that set `exclusive`; the runner refuses to start them without it. */
+  exclusiveLock?: ExclusiveLock;
 }
 
 /** A payload that does not match the job's schema. Never retried. */
@@ -113,10 +116,24 @@ export const runAttempt = async (
   }
 
   const started = performance.now();
-  try {
+  const handle = async () => {
     await deps.beforeRun?.(deps.context);
     await job.handle(payload, { ...deps.context, signal: attempt.signal });
+  };
+  try {
+    if (!job.exclusive) await handle();
+    else if (!deps.exclusiveLock) throw new Error(`${job.name} is exclusive and no lock is wired`);
+    else await deps.exclusiveLock.run(job.exclusive, handle);
   } catch (error) {
+    // P-1286: another attempt of the group is running. The queue retries this one; it is no
+    // failure to report until the retries run out.
+    if (error instanceof ExclusiveBusyError && attempt.retryCount < attempt.retryLimit) {
+      logger.info('job deferred: another attempt of its group is running', {
+        ...fields,
+        group: error.group,
+      });
+      return { status: 'failed', outcome: 'retry' };
+    }
     return fail(error, 'handler');
   }
   logger.info('job done', { ...fields, duration_ms: Math.round(performance.now() - started) });

@@ -1,5 +1,6 @@
 import type { Database } from '@1minitman/db';
 import type { z } from 'zod';
+import type { ExclusiveGroup } from './exclusive-lock';
 import type { Logger } from './logger';
 
 /** What every job handler receives. Jobs depend on this, never on concrete clients. */
@@ -31,6 +32,12 @@ export interface JobDefinition<Payload extends object = object> {
    * below the lease (TRX-118), so an attempt is stopped before another can take its work over.
    */
   expireInSeconds?: number;
+  /**
+   * P-1286 (TRX-1060): never run at the same time as another attempt of the group, this job's
+   * own included: the attempt runs under the group's lock (`platform/exclusive-lock.ts`) and is
+   * retried by the queue while another holds it.
+   */
+  exclusive?: ExclusiveGroup;
   handle(payload: Payload, context: JobContext): Promise<void>;
 }
 

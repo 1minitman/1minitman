@@ -393,6 +393,8 @@ export const erasureStorage = (
 export const createErasureRun = (deps: ErasureRunDeps) =>
   defineJob({
     name: 'erasure.run',
+    // P-1286 (GAP-MOD16-48): never at the same time as retention.purge, or as itself.
+    exclusive: 'data-destruction',
     async handle(_payload, { database, logger, signal }) {
       const appEnv = deps.appEnv() ?? '';
       const refusals = productionRefusals(appEnv);

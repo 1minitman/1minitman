@@ -82,6 +82,13 @@ export const startRunner = async (
   deps: RunnerDeps,
 ) => {
   const { logger } = deps.context;
+  // P-1286: an exclusive job never runs without its lock, which needs a direct connection.
+  const exclusive = jobs.filter((job) => job.exclusive).map((job) => job.name);
+  if (exclusive.length > 0 && !deps.exclusiveLock) {
+    throw new Error(
+      `exclusive jobs [${exclusive.join(', ')}] need their lock on a direct connection (QUEUE_DATABASE_URL)`,
+    );
+  }
   const rows = await deps.catalogue.list();
   const report = compareCatalogue(
     jobs.map((job) => job.name),
