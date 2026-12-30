@@ -103,7 +103,13 @@ describe.skipIf(!url || !ownerUrl)('refunds on PostgreSQL', () => {
   });
 
   /** A paid transaction of a new member: provider, product and amount as given. */
-  const paid = async (provider: string, product: string, cents: number) => {
+  const paid = async (
+    provider: string,
+    product: string,
+    cents: number,
+    /** P-1301: the payment kept for an admin with this code (`fulfilment_pending_at` set). */
+    failure: string | null = null,
+  ) => {
     const user = crypto.randomUUID();
     await owner`
       INSERT INTO users (id, email, first_name, status, onboarding_step)
@@ -116,10 +122,11 @@ describe.skipIf(!url || !ownerUrl)('refunds on PostgreSQL', () => {
     const [row] = await owner<{ id: string }[]>`
       INSERT INTO transactions (user_id, product_id, price_id, provider, provider_transaction_id,
                                 idempotency_key, kind, status, amount_usd_cents, payment_method,
-                                environment)
+                                environment, failure_code, fulfilment_pending_at)
       VALUES (${user}::uuid, ${price!.product}::smallint, ${price!.id}::uuid, ${provider},
               ${String(Math.floor(Math.random() * 1e9))}, ${`flutterwave:${ref}`}, 'purchase',
-              'succeeded', ${cents}, ${provider === 'flutterwave' ? 'card' : 'store'}, 'sandbox')
+              'succeeded', ${cents}, ${provider === 'flutterwave' ? 'card' : 'store'}, 'sandbox',
+              ${failure}, ${failure ? new Date() : null}::timestamptz)
       RETURNING id::text AS id`;
     return row!.id;
   };
@@ -241,6 +248,41 @@ describe.skipIf(!url || !ownerUrl)('refunds on PostgreSQL', () => {
     expect(await ask(web, 251)).toMatchObject({ ok: false, code: 'validation' });
     expect(await ask(crypto.randomUUID(), 100)).toMatchObject({ ok: false, code: 'not_found' });
     expect(await refundsOf(apple)).toEqual([]);
+  });
+
+  test('P-1301: a renewal_unmatched payment is refused with renewal_unmatched_review until the admin confirms; then refunded as any other', async () => {
+    const tx = await paid('flutterwave', 'premium_monthly', 250, 'renewal_unmatched');
+    expect(await ask(tx, 250)).toMatchObject({ ok: false, code: 'renewal_unmatched_review' });
+    expect(await ask(tx, 250, { confirm_unmatched_renewal: false })).toMatchObject({
+      ok: false,
+      code: 'renewal_unmatched_review',
+    });
+    expect(await refundsOf(tx)).toEqual([]);
+    const asked = await ask(tx, 250, { confirm_unmatched_renewal: true });
+    expect(asked).toMatchObject({ ok: true });
+    // Re-checked on approval (the confirmation travels with the request): it executes.
+    expect(
+      await access.approvals.approve(
+        actor(decider),
+        (asked as { approvalId: string }).approvalId,
+        null,
+      ),
+    ).toMatchObject({ ok: true });
+    expect((await refundsOf(tx)).map((r) => [r.status, r.amount])).toEqual([['pending', 250]]);
+  });
+
+  test('P-1301 control: a payment kept for another reason (subscription_exists) is refunded without the confirmation', async () => {
+    const tx = await paid('flutterwave', 'premium_monthly', 250, 'subscription_exists');
+    const asked = await ask(tx, 250);
+    expect(asked).toMatchObject({ ok: true });
+    expect(
+      await access.approvals.approve(
+        actor(decider),
+        (asked as { approvalId: string }).approvalId,
+        null,
+      ),
+    ).toMatchObject({ ok: true });
+    expect((await refundsOf(tx)).map((r) => r.status)).toEqual(['pending']);
   });
 
   test('rule 15 counts requests waiting: two approved requests cannot both pass', async () => {

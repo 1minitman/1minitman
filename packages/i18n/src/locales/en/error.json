@@ -49,6 +49,7 @@
   "error.subscription_ending": "Your plan is set to end. You can choose a new plan once it has ended.",
   "error.payment_declined": "Your last payment didn't go through. Retry it with a card first.",
   "error.store_billed": "This plan is billed by your app store. Change it in the store.",
+  "error.renewal_unmatched_review": "This payment needs a check before it can be refunded.",
   "error.invalid_credentials": "Email or password is wrong.",
   "error.code_wrong": "That code didn't work. Check it and try again.",
   "error.code_expired": "That code has expired. Ask for a new one.",
