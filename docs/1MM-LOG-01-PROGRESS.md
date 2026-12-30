@@ -29,7 +29,7 @@ States: Not started → API in progress → API gate passed → Admin → Web �
 | [MOD-02 Platform configuration, catalogues and localisation](execution/1MM-EXE-MOD-02-PLATFORM-CONFIG-AND-CATALOGUES.md) | Web             | 13 Dec 2026 | P-1289     | 3         |
 | [MOD-03 Member identity and authentication](execution/1MM-EXE-MOD-03-MEMBER-IDENTITY-AND-AUTH.md)                        | Mobile          | 11 Dec 2026 | P-1252     | 1         |
 | [MOD-04 Profile, media and prompts](execution/1MM-EXE-MOD-04-PROFILE-MEDIA-AND-PROMPTS.md)                               | API gate passed | 17 Dec 2026 | P-1258     | 6         |
-| [MOD-05 Member administration](execution/1MM-EXE-MOD-05-MEMBER-ADMINISTRATION.md)                                        | API gate passed | 18 Dec 2026 | P-1282     | 2         |
+| [MOD-05 Member administration](execution/1MM-EXE-MOD-05-MEMBER-ADMINISTRATION.md)                                        | API gate passed | 18 Dec 2026 | P-1284     | 2         |
 | [MOD-06 Black Badge verification](execution/1MM-EXE-MOD-06-BLACK-BADGE-VERIFICATION.md)                                  | API in progress | 13 Dec 2026 | P-1298     | 15        |
 | [MOD-07 Discovery, reactions, matching and Spotlight](execution/1MM-EXE-MOD-07-DISCOVERY-AND-MATCHING.md)                | API gate passed | 18 Dec 2026 | P-1293     | 4         |
 | [MOD-08 1-Minute Intro, chat, Direct Specs and calls](execution/1MM-EXE-MOD-08-INTRO-CHAT-AND-DIRECT-SPECS.md)           | API gate passed | 21 Dec 2026 | P-1234     | 4         |
