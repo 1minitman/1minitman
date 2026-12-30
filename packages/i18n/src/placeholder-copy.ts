@@ -392,6 +392,13 @@ export const PLACEHOLDER_COPY = {
   // GAP-STD03-08: 1 (P-1274, screen-reader labels across modules under STD-03: H3's numbered
   // screenshot Remove)
   'h3.shots.removeLabel': 'GAP-STD03-08',
+  // GAP-MOD03-121: 6 (P-1308, D17's ACCESSIBILITY section: the 1-Minute Intro length, P-1276)
+  'settings.accessibility': 'GAP-MOD03-121',
+  'settings.introTime': 'GAP-MOD03-121',
+  'settings.introTimeHint': 'GAP-MOD03-121',
+  'settings.introTime.standard': 'GAP-MOD03-121',
+  'settings.introTime.extended': 'GAP-MOD03-121',
+  'settings.introTime.untimed': 'GAP-MOD03-121',
 } as const satisfies Record<string, PlaceholderGap>;
 
 /** The copy gaps a placeholder may wait on. */
@@ -432,4 +439,6 @@ export type PlaceholderGap =
   | 'GAP-MOD10-111'
   | 'GAP-MOD03-83'
   | 'GAP-MOD03-85'
-  | 'GAP-MOD03-86';
+  | 'GAP-MOD03-86'
+  // P-1308: D17's ACCESSIBILITY section, raised by api-coordinator on 30 Dec 2026.
+  | 'GAP-MOD03-121';

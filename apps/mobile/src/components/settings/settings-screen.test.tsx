@@ -404,6 +404,66 @@ describe('D17 settings', () => {
     expect(screen.getByTestId('settings.dataSaver')).toBeEnabled();
   });
 
+  it('P-1308: ACCESSIBILITY offers the 1-Minute Intro length, one choice per row, the saved one checked', async () => {
+    await open();
+    expect(screen.getByText('ACCESSIBILITY')).toBeOnTheScreen();
+    expect(screen.getByTestId('settings.introTime').props).toMatchObject({
+      accessibilityRole: 'radiogroup',
+      accessibilityLabel: '1-Minute Intro',
+    });
+    expect(screen.getByText('More time or no timer applies to intros with you.')).toBeOnTheScreen();
+    const labels = { standard: 'Standard', extended: 'More time', untimed: 'No timer' } as const;
+    for (const [time, label] of Object.entries(labels)) {
+      const choice = screen.getByTestId(`settings.introTime.${time}`);
+      expect(choice.props.accessibilityRole).toBe('radio');
+      expect(choice.props.accessibilityState).toEqual({
+        checked: time === 'standard',
+        disabled: false,
+      });
+      expect(choice).toHaveTextContent(label);
+    }
+  });
+
+  it('P-1308: picking a length saves it; the current one does nothing; a refusal puts it back', async () => {
+    calls.update.mockResolvedValueOnce({ ...SETTINGS, intro_time: 'untimed' });
+    await open();
+    await fireEvent.press(screen.getByTestId('settings.introTime.standard'));
+    expect(calls.update).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('settings.introTime.untimed'));
+    expect(calls.update).toHaveBeenCalledWith({ intro_time: 'untimed' });
+    await waitFor(() =>
+      expect(
+        screen.getByTestId('settings.introTime.untimed').props.accessibilityState.checked,
+      ).toBe(true),
+    );
+    expect(screen.getByTestId('settings.introTime.standard').props.accessibilityState.checked).toBe(
+      false,
+    );
+
+    calls.update.mockRejectedValueOnce(refusal('dependency_unavailable'));
+    await fireEvent.press(screen.getByTestId('settings.introTime.extended'));
+    expect(calls.update).toHaveBeenLastCalledWith({ intro_time: 'extended' });
+    await waitFor(() =>
+      expect(
+        screen.getByTestId('settings.introTime.untimed').props.accessibilityState.checked,
+      ).toBe(true),
+    );
+    expect(screen.getByTestId('settings.introTime.extended').props.accessibilityState.checked).toBe(
+      false,
+    );
+    expect(screen.getByTestId('settings.error')).toBeOnTheScreen();
+  });
+
+  it('P-1308: the intro length choices are off while offline', async () => {
+    await open();
+    await act(async () => useNetworkStore.setState({ online: false }));
+    await fireEvent.press(screen.getByTestId('settings.introTime.extended'));
+    expect(calls.update).not.toHaveBeenCalled();
+    expect(screen.getByTestId('settings.introTime.extended')).toBeDisabled();
+    await act(async () => useNetworkStore.setState({ online: true }));
+    expect(screen.getByTestId('settings.introTime.extended')).toBeEnabled();
+  });
+
   it('settings that cannot load say so, and show no switches', async () => {
     calls.settings.mockRejectedValue(refusal('dependency_unavailable'));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
