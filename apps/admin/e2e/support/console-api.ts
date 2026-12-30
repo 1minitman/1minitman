@@ -318,8 +318,9 @@ const DEFAULTS: Record<string, Handler> = {
     for (const n of unread) n.read_at = new Date().toISOString();
     return { status: 200, json: { marked: unread.length } };
   },
-  'GET /admin/v1/search': (_body, state, _path, query) => {
-    const q = (query.get('q') ?? '').trim().toLowerCase();
+  // P-1282: the term in the body; the console never sends the deprecated GET.
+  'POST /admin/v1/search': (body, state) => {
+    const q = ((body as { q?: string } | null)?.q ?? '').trim().toLowerCase();
     const groups = state.searchGroups
       .map((group) => ({
         type: group.type,

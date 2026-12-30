@@ -219,9 +219,14 @@ test.describe('global search', () => {
     // The server enforces admin.search_query_min_chars / _max_chars, here stricter than the
     // contract's 2..100 the box checks itself.
     const fake = await fakeConsoleApi(page, { permissions: ALL_VIEW_PERMISSIONS });
-    fake.answer('GET /admin/v1/search', (_body, _state, _path, query) =>
+    fake.answer('POST /admin/v1/search', (body) =>
       problem(422, 'validation', {
-        errors: [{ path: 'q', code: (query.get('q') ?? '').length < 4 ? 'too_short' : 'too_long' }],
+        errors: [
+          {
+            path: 'q',
+            code: ((body as { q: string }).q ?? '').length < 4 ? 'too_short' : 'too_long',
+          },
+        ],
       }),
     );
     await openShell(page, '/overview', { session: false });
@@ -233,6 +238,26 @@ test.describe('global search', () => {
     await field.fill('x'.repeat(40));
     await expect(results).toHaveText("That's too long.");
     await expect(results.getByRole('alert')).toHaveCount(0);
+  });
+
+  // P-1282 (TRX-1056, GAP-MOD05-20): an e-mail or phone typed in the box never travels in a URL.
+  test('P-1282: the term goes in a POST body; no request URL carries it', async ({ page }) => {
+    const urls: string[] = [];
+    page.on('request', (request) => urls.push(request.url()));
+    const fake = await fakeConsoleApi(page, {
+      permissions: ALL_VIEW_PERMISSIONS,
+      searchGroups: GROUPS,
+    });
+    await openShell(page, '/overview', { session: false });
+    const term = 'ada.lovelace@example.test';
+    await page.getByTestId('shell.search').fill(term);
+    await expect(page.getByTestId('shell.search.empty')).toBeVisible();
+    await expect.poll(() => fake.sent('POST /admin/v1/search')).toContainEqual({ q: term });
+    for (const url of urls) {
+      const decoded = decodeURIComponent(url);
+      expect(decoded).not.toContain('ada.lovelace');
+      expect(decoded).not.toContain('q=');
+    }
   });
 
   test('no match says so; Esc closes the results', async ({ page }) => {
@@ -250,7 +275,7 @@ test.describe('P-1021 (C7): too many searches', () => {
     page,
   }) => {
     const fake = await fakeConsoleApi(page, { permissions: ALL_VIEW_PERMISSIONS });
-    fake.answer('GET /admin/v1/search', () =>
+    fake.answer('POST /admin/v1/search', () =>
       problem(429, 'rate_limited', { retry_after_seconds: 20 }),
     );
     await openShell(page, '/overview', { session: false });
