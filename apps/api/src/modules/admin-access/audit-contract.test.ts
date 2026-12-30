@@ -1393,6 +1393,13 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   },
   // MOD-11 A26 suppressions (MOD-11-API-06, TRX-165): the exact search reads only and writes no
   // audit row; a removal writes one (GAP-MOD11-23, GAP-MOD11-24).
+  // P-1282 (TRX-1056, GAP-MOD05-20): global search with its term in the body; a read, no row.
+  'POST /admin/v1/search': {
+    module: 'MOD-00',
+    writes: [[]],
+    proof:
+      '../../platform/search/routes.test.ts › answers as the GET did, from the body, never cached',
+  },
   'POST /admin/v1/email-suppressions/search': {
     module: 'MOD-11',
     writes: [[]],
@@ -1808,7 +1815,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-15-API-06's investor document grant and its revocation (P-0871).
     // Plus P-1187's story photo promotion and removal.
     // Plus MOD-09's new-rule dry run (P-1205).
-    expect(writes.length).toBe(374);
+    // Plus global search with its term in the body (P-1282), a read.
+    expect(writes.length).toBe(375);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

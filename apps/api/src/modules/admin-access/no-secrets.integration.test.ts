@@ -2167,6 +2167,13 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             expect(answers.at(-1)!.body).toContain(memberId);
           }
 
+          // P-1282 (TRX-1056): global search takes its term in the body; its answer is scanned.
+          const globalSearch = await call('POST /search', 'POST', '/search', session, {
+            q: 'scan',
+          });
+          expect(globalSearch.status).toBe(200);
+          expect(globalSearch.res.headers.get('cache-control')).toBe('no-store');
+
           // MOD-05-API-03a: the scan member gets a device, a consent record, a password, a push
           // token, a face template, a liveness session and a precise location. Member 360 reads
           // them all in the loop below (the member's id fills `/members/{id}…`); none of these

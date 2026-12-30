@@ -31,6 +31,12 @@ export const AdminSearchQuerySchema = z.object({
   }),
 });
 
+/**
+ * P-1282 (TRX-1056, GAP-MOD05-20): `POST /admin/v1/search` takes the same fields in its body, so a
+ * term (an e-mail or phone typed into the box among them) never travels in a URL.
+ */
+export const AdminSearchRequestSchema = AdminSearchQuerySchema.openapi('AdminSearchRequest');
+
 export const AdminSearchItemSchema = z
   .object({
     id: z.string().min(1).max(100),

@@ -6,6 +6,7 @@ export {
   maskedQuery,
   maskEmailOf,
   maskIp,
+  isContactShaped,
   maskName,
   maskPhoneOf,
   maskUserAgent,
