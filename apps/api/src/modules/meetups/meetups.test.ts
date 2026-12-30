@@ -90,6 +90,7 @@ const fake = (over: Partial<MeetupsStore> = {}) => {
       created.push(input);
       return Promise.resolve(ok({ id: ID, groupId: null, cardId: null }));
     },
+    groupPostContext: () => Promise.resolve(null),
     read: () => Promise.resolve(meetup()),
     detail: () => Promise.resolve(detail()),
     respond: () => Promise.resolve(ok({ rsvpStatus: 'going', meetupStatus: 'accepted' })),
@@ -477,6 +478,79 @@ describe('the meet-up routes', () => {
     const bare = service(store);
     expect((await bare.create(ME, group)).id).toBe(ID);
     expect((await bare.cancel(ME, ID, {})).id).toBe(ID);
+  });
+
+  // DEC-031 (P-1306, TRX-1080): a group meet-up posts its card into the room, so the owner or an
+  // admin of an admins-only group needs groups.post to create one, as to send there (P-1304).
+  test('DEC-031 (P-1306): a lapsed owner or admin of an admins-only group gets 403 entitlement (D15) before anything is written; with groups.post the meet-up is written; a plain member, an outsider and an everyone-posts group are unchanged; a date reads no post context', async () => {
+    const GROUP = '0190a5a0-0000-7000-8000-000000000005';
+    let context: { postRule: string; role: string } | null = null;
+    const contextReads: string[][] = [];
+    const { store, created } = fake({
+      groupPostContext: (m, g) => {
+        contextReads.push([m, g]);
+        return Promise.resolve(context);
+      },
+    });
+    const resolves: string[] = [];
+    const plan = (post: boolean) => ({
+      resolve: (m: string) => {
+        resolves.push(m);
+        return Promise.resolve({
+          entitlements: { 'chat.open_conversations': 3, ...(post ? { 'groups.post': true } : {}) },
+        });
+      },
+    });
+    const { conversation_id: _c, ...rest } = dateBody;
+    const group = { ...rest, kind: 'group', group_id: GROUP };
+    const attempt = async (
+      ctx: { postRule: string; role: string } | null,
+      post_: boolean,
+      body: unknown = group,
+    ) => {
+      context = ctx;
+      const app = appWith(createMeetups({ store, entitlements: plan(post_) as never }));
+      const res = await json(await post(app, '/v1/meetups', body, crypto.randomUUID()));
+      return res.status === 201
+        ? 201
+        : [res.status, res.body.reason, res.body.entitlement, res.body.upsell];
+    };
+    const admins = (role: string) => ({ postRule: 'admins', role });
+    const refused = [403, 'entitlement', 'groups.post', 'D15'];
+    expect({
+      lapsedOwner: await attempt(admins('owner'), false),
+      lapsedAdmin: await attempt(admins('admin'), false),
+      writtenAfterRefusals: created.length,
+      entitledOwner: await attempt(admins('owner'), true),
+      entitledAdmin: await attempt(admins('admin'), true),
+    }).toEqual({
+      lapsedOwner: refused,
+      lapsedAdmin: refused,
+      writtenAfterRefusals: 0,
+      entitledOwner: 201,
+      entitledAdmin: 201,
+    });
+    resolves.length = 0;
+    // Outside the ruling, unchanged: a plain member (create_meetup() answers), no active
+    // membership, an everyone-posts group; and a date reads no post context.
+    expect({
+      member: await attempt(admins('member'), false),
+      outsider: await attempt(null, false),
+      everyone: await attempt({ postRule: 'premium_plus', role: 'owner' }, false),
+      date: await attempt(admins('owner'), false, dateBody),
+      resolves: resolves.length,
+    }).toEqual({ member: 201, outsider: 201, everyone: 201, date: 201, resolves: 1 });
+    // Seven group attempts read the post context; the date none.
+    expect(contextReads).toHaveLength(7);
+    expect(contextReads.every(([m, g]) => m === ME && g === GROUP)).toBe(true);
+    expect(created.map((c) => c.kind)).toEqual([
+      'group',
+      'group',
+      'group',
+      'group',
+      'group',
+      'date',
+    ]);
   });
 
   test('rule 29: cancelMeetupsForPair gives the number cancelled, and a refusal as its problem', async () => {

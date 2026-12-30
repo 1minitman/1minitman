@@ -7,6 +7,7 @@ import type {
   GroupsMessagesStore,
   MessagesOutcome,
   MessagesRefusal,
+  PostContext,
 } from '../application/groups-messages';
 import { iso, own, pgError } from './groups-store';
 
@@ -92,22 +93,32 @@ const micros = (column: SQL) => sql`(extract(epoch FROM ${column}) * 1000000)::b
 export const groupMessagesCodec = () =>
   createCursorCodec({ list: 'member.groups.messages', sort: 'created_at:desc', kind: 'timestamp' });
 
+/**
+ * The post context in the member's transaction, under row security: the group's post rule and the
+ * member's active role, else null. The send reads it, and so does a group meet-up's create before
+ * its card (P-1306, through `GroupCardWrites.postContext`).
+ */
+export const postContextIn = async (
+  tx: Tx,
+  memberId: string,
+  groupId: string,
+): Promise<PostContext | null> => {
+  const [row] = await rows<{ post_rule: string; role: string }>(
+    tx,
+    sql`SELECT g.post_rule::text AS post_rule, gm.role::text AS role
+          FROM groups g
+          JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = ${memberId}::uuid
+                               AND gm.status = 'active'
+         WHERE g.id = ${groupId}::uuid`,
+  );
+  return row ? { postRule: row.post_rule, role: row.role } : null;
+};
+
 export const postgresGroupsMessagesStore = (database: Database): GroupsMessagesStore => {
   const as = <T>(memberId: string, run: (tx: Tx) => Promise<T>) =>
     withMemberTx(database, memberId, run);
   return {
-    context: (memberId, groupId) =>
-      as(memberId, async (tx) => {
-        const [row] = await rows<{ post_rule: string; role: string }>(
-          tx,
-          sql`SELECT g.post_rule::text AS post_rule, gm.role::text AS role
-                FROM groups g
-                JOIN group_members gm ON gm.group_id = g.id AND gm.user_id = ${memberId}::uuid
-                                     AND gm.status = 'active'
-               WHERE g.id = ${groupId}::uuid`,
-        );
-        return row ? { postRule: row.post_rule, role: row.role } : null;
-      }),
+    context: (memberId, groupId) => as(memberId, (tx) => postContextIn(tx, memberId, groupId)),
     send: (memberId, groupId, input) =>
       as(memberId, (tx) =>
         attempt(tx, async (sp) => {

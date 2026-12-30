@@ -35,6 +35,7 @@ import type {
 // in the same transaction through `GroupCardWrites`: create posts it as the creator, so the
 // meet-up and its card commit or roll back together; a cancel unpins it as the cancelling member
 // when they still reach the group (else the cancel stands and `meetup.reminders` unpins it).
+// Before it, the service reads the group's post context through the same port (P-1306).
 
 const rows = async <T>(tx: Tx, query: SQL) => (await tx.execute(query)) as unknown as T[];
 
@@ -202,6 +203,8 @@ export const postgresMeetupsStore = (
         };
         return { ok: true as const, value };
       }),
+    groupPostContext: (memberId, groupId) =>
+      as(memberId, (tx) => cards.postContext(tx, memberId, groupId)),
     read: (memberId, meetupId) => as(memberId, (tx) => read(tx, meetupId)),
     detail: (memberId, meetupId) =>
       as(memberId, async (tx): Promise<MeetupDetailRow | null> => {
