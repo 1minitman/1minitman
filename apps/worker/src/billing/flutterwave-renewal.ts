@@ -6,6 +6,7 @@ import type {
 import type postgres from 'postgres';
 import { methodOf, queueStop, saveCard } from './flutterwave-sync';
 import { parseGraceDays } from './grace';
+import { unconfirmedGrace } from './renewal-unconfirmed';
 import { BillingSyncRefusal, termsAcceptedAt } from './sync-common';
 
 // P-1292 (TRX-1066; GAP-MOD10-124; plan §4.3 rules 3, 4, 9): Flutterwave's own recurring charges on
@@ -456,11 +457,31 @@ export const applyMissedRenewal = async (
   if (!row || row.user_id !== member) throw new BillingSyncRefusal('subscription_not_live');
   const [same] = await tx<{ same: boolean }[]>`
     SELECT ${row.period_end}::timestamptz = ${data.period_end}::timestamptz AS same`;
+  if (data.reason === 'renewal_confirmed') {
+    // P-1313: Flutterwave has now answered, with no charge, for a row that went into grace without
+    // being asked (`renewal_unconfirmed`); recorded once, so `billing.grace` may end it.
+    if (row.status === 'grace' && same?.same) {
+      const [unconfirmed] = await tx<{ id: string }[]>`
+        SELECT s.id::text AS id FROM subscriptions s
+         WHERE s.id = ${row.id}::uuid AND ${unconfirmedGrace(tx)}`;
+      if (unconfirmed) {
+        await tx`
+          INSERT INTO subscription_events (subscription_id, event, from_plan, occurred_at, details)
+          VALUES (${row.id}::uuid, 'billing_issue', ${row.plan}, now(),
+                  ${JSON.stringify({ store: 'flutterwave', reason: 'renewal_confirmed' })}::jsonb)`;
+      }
+    }
+    return member;
+  }
   if (row.status === 'active' && !row.cancel_at_period_end && same?.same) {
     // `renewal_missed`: Flutterwave cancelled it with no charge; `renewal_silent`: no charge by the
-    // period end and the buffer while Flutterwave still shows it active (ruling 9).
+    // period end and the buffer while Flutterwave still shows it active (ruling 9);
+    // `renewal_unconfirmed`: the same, but Flutterwave could not be asked (P-1313).
     await enterGrace(tx, row, {
-      reason: data.reason === 'renewal_silent' ? 'renewal_silent' : 'renewal_missed',
+      reason:
+        data.reason === 'renewal_silent' || data.reason === 'renewal_unconfirmed'
+          ? data.reason
+          : 'renewal_missed',
     });
   }
   return member;
