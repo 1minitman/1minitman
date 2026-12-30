@@ -10,11 +10,13 @@ import {
   adminUsers,
 } from '@1minitman/db/schema';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import postgres from 'postgres';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import { testAppDeps } from '../../platform/observability/test-support';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
+import { billingPort } from '../billing-adapters';
 import {
   createSanctions,
   parseSanctionDurations,
@@ -36,15 +38,20 @@ import {
 const url = process.env.ADMIN_DATABASE_URL;
 /** The member pool: the guard's restriction reader runs as the member, under row-level security. */
 const memberUrl = process.env.DATABASE_URL;
+/** P-1284: the owner, for the web plans the billing tests need (fixtures and clean-up only). */
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 
 type Who = { adminId: string; cookie: string; sessionId: string };
 type Json = Record<string, unknown>;
 
-describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
+describe.skipIf(!url || !memberUrl || !ownerUrl)('A11 sanctions on PostgreSQL', () => {
   let database: Database;
   let memberDatabase: Database;
+  let owner: postgres.Sql;
   let access: AdminAccess;
   let app: ReturnType<typeof createApp>;
+  /** P-1284: the same routes with MOD-10's BillingPort, as main.ts wires them. */
+  let realApp: ReturnType<typeof createApp>;
   const run = crypto.randomUUID().slice(0, 8);
   const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
   const admins: string[] = [];
@@ -189,37 +196,48 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
     ghana = await makeAdmin('ghana', { kind: 'country', value: 'GH' });
     reader = await makeAdmin('reader', { kind: 'global' }, ['users.read']);
     banOnly = await makeAdmin('banonly', { kind: 'global' }, ['users.ban']);
+    owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
     const base = testAppDeps();
-    app = createApp({
-      ...base,
-      surfaces: {
-        ...base.surfaces,
-        auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
-        adminAccess: { readMe: access.readMe },
-        memberSanctions: createSanctions({
-          store: postgresSanctionStore({ database, revoker }),
-          scope: postgresMemberScope(database),
-          durations: () => Promise.resolve({ restrict_hours: [24, 168], suspend_days: [7, 30] }),
-          denyList,
-          billing: fakeBilling,
-          signal: {
-            changed: (id, status) => {
-              signals.push(`${id}:${status}`);
-              return Promise.resolve();
+    const appWith = (billingAdapter: BillingPort) =>
+      createApp({
+        ...base,
+        surfaces: {
+          ...base.surfaces,
+          auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
+          adminAccess: { readMe: access.readMe },
+          memberSanctions: createSanctions({
+            store: postgresSanctionStore({ database, revoker }),
+            scope: postgresMemberScope(database),
+            durations: () => Promise.resolve({ restrict_hours: [24, 168], suspend_days: [7, 30] }),
+            denyList,
+            billing: billingAdapter,
+            signal: {
+              changed: (id, status) => {
+                signals.push(`${id}:${status}`);
+                return Promise.resolve();
+              },
+              entitlementsChanged: () => Promise.resolve(),
             },
-            entitlementsChanged: () => Promise.resolve(),
-          },
-        }),
-        memberSanctionOptions: postgresSanctionOptions({
-          database,
-          scope: postgresMemberScope(database),
-          durations: () => Promise.resolve({ restrict_hours: [24, 168], suspend_days: [7, 30] }),
-        }),
-      },
-    });
+          }),
+          memberSanctionOptions: postgresSanctionOptions({
+            database,
+            scope: postgresMemberScope(database),
+            durations: () => Promise.resolve({ restrict_hours: [24, 168], suspend_days: [7, 30] }),
+          }),
+        },
+      });
+    app = appWith(fakeBilling);
+    realApp = appWith(billingPort(database, { requestedBy: 'MOD-05' }));
   });
 
   afterAll(async () => {
+    // P-1284's web plans and their hand-offs, before the members (the owner's rows).
+    await owner`DELETE FROM webhook_events WHERE payload -> 'data' ->> 'member_id' = ANY(${members}::text[])`;
+    await owner`DELETE FROM billing_credits WHERE user_id = ANY(${members}::uuid[])`;
+    await owner`DELETE FROM entitlement_grants WHERE user_id = ANY(${members}::uuid[])`;
+    await owner`DELETE FROM subscriptions WHERE user_id = ANY(${members}::uuid[])`;
+    await owner`DELETE FROM role_history WHERE user_id = ANY(${members}::uuid[])`;
+    await owner.end();
     await withSharedTablesLock(
       () =>
         withAdminTx(database, async (tx) => {
@@ -522,6 +540,97 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
         })
       ).status,
     ).toBe(404);
+  });
+
+  /**
+   * P-1284: a live web (Flutterwave) or store Premium plan, its paid grant five days old, as
+   * billing.sync leaves it (owner fixtures).
+   */
+  const plan = async (id: string, provider: 'flutterwave' | 'app_store' = 'flutterwave') => {
+    const [price] = await owner<{ id: string }[]>`
+      SELECT pr.id::text AS id FROM prices pr JOIN products p ON p.id = pr.product_id
+       WHERE p.code = 'premium_monthly' AND pr.provider = ${provider}::payment_provider_t
+       ORDER BY pr.version DESC LIMIT 1`;
+    const [sub] = await owner<{ id: string }[]>`
+      INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                 status, current_period_start, current_period_end)
+      VALUES (${id}, 'premium', ${price!.id}, ${provider}::payment_provider_t,
+              ${`p1284.${crypto.randomUUID()}`}, 'active', now() - interval '5 days',
+              now() + interval '25 days')
+      RETURNING id::text AS id`;
+    await owner`
+      SELECT grant_entitlement(${id}::uuid, 'subscription'::grant_source_t, ${sub!.id}::uuid,
+                               'premium'::plan_t, now() - interval '5 days',
+                               now() + interval '25 days', 'test'::text)`;
+    return sub!.id;
+  };
+  const handOffs = async (id: string) =>
+    (
+      await owner<{ event: string; source: string; by: string }[]>`
+        SELECT event_id AS event, payload ->> 'source' AS source,
+               payload -> 'data' ->> 'requested_by' AS by
+          FROM webhook_events
+         WHERE provider = 'flutterwave' AND payload -> 'data' ->> 'member_id' = ${id}
+         ORDER BY received_at, id`
+    ).map((r) => ({ ...r }));
+
+  test('P-1284 (GAP-MOD05-10): with MOD-10’s port a suspension pauses the web plan, and the lift resumes it and credits the paid days lost (rules 11, 12)', async () => {
+    const id = await member();
+    const sub = await plan(id);
+    const suspended = await realApp.request(`/admin/v1/members/${id}/suspensions`, {
+      method: 'POST',
+      headers: {
+        cookie: lead.cookie,
+        'cf-connecting-ip': '203.0.113.9',
+        'idempotency-key': crypto.randomUUID(),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ reason_code: 'harassment', days: 7, reason }),
+    });
+    expect(suspended.status).toBe(200);
+    const paused = await handOffs(id);
+    expect(paused).toHaveLength(1);
+    expect(paused[0]).toMatchObject({ source: 'pause', by: 'MOD-05' });
+    expect(paused[0]!.event.startsWith(`pause:${sub}:`)).toBe(true);
+    const lifted = await realApp.request(
+      `/admin/v1/members/${id}/suspensions/${(await json(suspended)).id as string}/lift`,
+      {
+        method: 'POST',
+        headers: {
+          cookie: lead.cookie,
+          'cf-connecting-ip': '203.0.113.9',
+          'idempotency-key': crypto.randomUUID(),
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ reason: 'the report was mistaken' }),
+      },
+    );
+    expect(lifted.status).toBe(200);
+    // The paid days lost are read from the member's paid grant: part of a day, so 1.
+    expect(await json(lifted)).toMatchObject({ paid_days_credited: 1 });
+    const after = await handOffs(id);
+    expect(after.map((h) => h.source)).toEqual(['pause', 'resume']);
+    expect(after[1]!.event.startsWith(`resume:${sub}:`)).toBe(true);
+  });
+
+  test('P-1284: a store plan keeps billing and a member with no plan has none: no hand-off, no lost days (AD-25)', async () => {
+    const store = await member();
+    await plan(store, 'app_store');
+    const none = await member();
+    for (const id of [store, none]) {
+      const res = await realApp.request(`/admin/v1/members/${id}/suspensions`, {
+        method: 'POST',
+        headers: {
+          cookie: lead.cookie,
+          'cf-connecting-ip': '203.0.113.9',
+          'idempotency-key': crypto.randomUUID(),
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ reason_code: 'harassment', days: 7, reason }),
+      });
+      expect(res.status).toBe(200);
+      expect(await handOffs(id)).toEqual([]);
+    }
   });
 
   test('lift a restriction with credit days: back to active (rule 10)', async () => {
