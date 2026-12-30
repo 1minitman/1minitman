@@ -85,12 +85,6 @@ strictDepBuilds: true
 # Never resolve a version published less than 3 days ago (minutes): most malicious releases are
 # caught and unpublished within that window.
 minimumReleaseAge: 4320
-# Owner decision of 29 Dec 2026 (P-1220, TRX-994): node-forge 1.5.0 is the first release that
-# fixes GHSA-9qhm-wq3j-j774 and GHSA-q5xr-2c22-5qfr (high; reached through expo > @expo/cli,
-# command-line tooling only). Published 27 Dec 2026 18:29 UTC, it passes the 3-day age on 30 Dec
-# 18:29 UTC. Only this exact version skips the age check; remove the entry after that time.
-minimumReleaseAgeExclude:
-  - node-forge@1.5.0
 # Refuse a version whose publishing trust is weaker than an earlier version of the same package
 # (for example signed provenance yesterday, a plain token upload today: a stolen-token pattern).
 trustPolicy: no-downgrade
