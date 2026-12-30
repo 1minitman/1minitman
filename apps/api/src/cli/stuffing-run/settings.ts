@@ -1,15 +1,19 @@
 import { readDetectThresholds } from '@1minitman/contracts';
-import { withAdminTx, type Database } from '@1minitman/db';
+import type { Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import type { LimiterPolicy, StuffingThresholds } from './plan';
 import type { Detection } from './run';
 
 // What the credential-stuffing run reads (P-1268, TRX-1042), on the admin pool in read-only
 // transactions: the rule's thresholds, the `login.ip` policy, and the detections written since the
-// run began. A detection's network (`subject_value`) is never selected: counts only.
+// run began. A detection's network (`subject_value`) is never selected: counts only. It writes
+// nothing, so it opens a plain read-only transaction, not an audited admin one (MOD-01 rule 37
+// covers writes).
 
-const readOnly = <T>(database: Database, fn: Parameters<typeof withAdminTx<T>>[1]) =>
-  withAdminTx(database, async (tx) => {
+type ReadTx = Parameters<Parameters<Database['db']['transaction']>[0]>[0];
+
+const readOnly = <T>(database: Database, fn: (tx: ReadTx) => Promise<T>) =>
+  database.db.transaction(async (tx) => {
     await tx.execute(sql`SET TRANSACTION READ ONLY`);
     return fn(tx);
   });
