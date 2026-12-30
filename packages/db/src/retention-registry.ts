@@ -319,4 +319,14 @@ export const RETENTION_REGISTRY: readonly RetentionRule[] = [
     jobs: ['retention.purge'],
     source: 'MOD-17 plan §3.1; P-1324 (TRX-1098; GAP-MOD17-14); not in 1MM-DB-06 §5',
   },
+  // Not a 1MM-DB-06 §5 row: help votes, which [TR §16.1] and TRX-058 keep 24 months with tickets
+  // and feedback; purged since P-1321 (TRX-1095; GAP-MOD14-17).
+  {
+    id: 'help_article_votes',
+    data: 'help_article_votes ("Was this helpful?" votes, members\' and visitors\')',
+    keptFor: '24 months after the vote (created_at)',
+    then: "Deleted; a member's vote is kept while a legal hold covers the member",
+    jobs: ['retention.purge'],
+    source: '[TR §16.1]; TRX-058; P-1321 (TRX-1095; GAP-MOD14-17); not in 1MM-DB-06 §5',
+  },
 ];

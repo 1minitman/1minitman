@@ -264,9 +264,10 @@ describe.skipIf(!ready)('A36 Retention and Biometrics on PostgreSQL (MOD-16-API-
     // invites (P-0765), and group post idempotency keys (P-0835), which DB-06 does not list.
     // P-1053 added the age-check ID rule (DB-06 §4); P-1070 the CMS media rule (DB-06 silent);
     // P-1289 the vendor probe results rule ([DD §13], 30 days; DB-06 silent); P-1324 the security
-    // incidents rule (MOD-17 plan §3.1, 7 years; DB-06 silent).
-    expect(RETENTION_REGISTRY).toHaveLength(38);
-    expect(new Set(RETENTION_REGISTRY.map((r) => r.id)).size).toBe(38);
+    // incidents rule (MOD-17 plan §3.1, 7 years; DB-06 silent); P-1321
+    // the help votes rule ([TR §16.1], 24 months; DB-06 silent).
+    expect(RETENTION_REGISTRY).toHaveLength(39);
+    expect(new Set(RETENTION_REGISTRY.map((r) => r.id)).size).toBe(39);
     const names = [...new Set(RETENTION_REGISTRY.flatMap((r) => r.jobs))];
     const found = await owner<{ name: string }[]>`
       SELECT name FROM worker_jobs WHERE name = ANY (${`{${names.join(',')}}`}::text[])`;
@@ -417,7 +418,7 @@ describe.skipIf(!ready)('A36 Retention and Biometrics through the app (MOD-16-AP
     const retention = await get(officer, '/privacy/retention');
     expect(retention.status).toBe(200);
     const body = (await retention.json()) as { rules: unknown[]; checks: { id: string }[] };
-    expect(body.rules).toHaveLength(38);
+    expect(body.rules).toHaveLength(39);
     expect(body.checks.map((c) => c.id)).toEqual(RETENTION_CHECKS.map((c) => c.id));
     const biometrics = await get(officer, '/privacy/biometrics');
     expect(biometrics.status).toBe(200);
