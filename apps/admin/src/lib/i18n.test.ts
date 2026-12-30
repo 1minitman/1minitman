@@ -22,9 +22,7 @@ describe('plurals (P-1094)', () => {
   it('counts agree: one minute, two minutes; one second to wait', () => {
     expect(t('admin.idle.minutes', { minutes: 1 })).toBe('1 minute');
     expect(t('admin.idle.minutes', { minutes: 2 })).toBe('2 minutes');
-    expect(t('admin.translations.publish_title', { count: 1 })).toBe(
-      'Publish 1 reviewed translation?',
-    );
+    expect(t('admin.translations.publish_title', { count: 1 })).toBe('Publish 1 change?');
     expect(t('error.rate_limited', { seconds: 1 })).toBe(
       "That's a lot of tries. Wait 1 second and try again.",
     );

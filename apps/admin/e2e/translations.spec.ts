@@ -3,11 +3,15 @@ import { violations } from './support/axe';
 import { GOOD_CODE, fakeConsoleApi, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { mockSystem } from './support/shell';
-import { answerTranslations, type TranslationsOptions } from './support/translations';
+import {
+  answerTranslations,
+  translationRows,
+  type TranslationsOptions,
+} from './support/translations';
 
 // Admin spec A25 `/comms/translations` (MOD-02-ADM-04a), board A25d: every key with its English,
 // Pidgin and French side by side, read locale by locale through every page (GAP-MOD02-124),
-// filtered and searched in the console, and "Publish N reviewed" publishing each locale with
+// filtered and searched in the console, and "Publish N changes" publishing each locale with
 // something reviewed under one reason (GAP-MOD02-128). The fake answers as the API does
 // (`support/translations.ts`).
 const REASON = 'Native-speaker review done for pcm and fr.';
@@ -93,19 +97,19 @@ test.describe('translations (A25d)', () => {
 
   test('publishes each locale with something reviewed under one reason', async ({ page }) => {
     const { console } = await open(page);
-    await page.getByRole('button', { name: 'Publish 3 reviewed' }).click();
+    await page.getByRole('button', { name: 'Publish 3 changes' }).click();
     const dialog = page.getByRole('alertdialog');
-    await expect(dialog).toContainText('Publish 3 reviewed translations?');
+    await expect(dialog).toContainText('Publish 3 changes?');
     await expect(dialog).toContainText('n03.title (pcm, fr), n20.body (pcm)');
     await dialog.getByLabel('Reason').fill(REASON);
-    await dialog.getByRole('button', { name: 'Publish 3 translations' }).click();
+    await dialog.getByRole('button', { name: 'Publish 3 changes' }).click();
     await expect(page.getByText('3 translations published · reason logged')).toBeVisible();
     expect(publishes(console).map((call) => call.body)).toEqual([
       { locale: 'pcm', reason: REASON },
       { locale: 'fr', reason: REASON },
     ]);
     await expect(page.getByTestId('translations.publish')).toBeDisabled();
-    await expect(page.getByText('Nothing reviewed is waiting')).toBeVisible();
+    await expect(page.getByText('Nothing waiting to publish')).toBeVisible();
   });
 
   test('P-1015: a publish refused with reauth_required asks "Confirm it\'s you" once, then publishes every locale', async ({
@@ -113,10 +117,10 @@ test.describe('translations (A25d)', () => {
   }) => {
     const { console } = await open(page);
     console.state.recentlyVerified = false;
-    await page.getByRole('button', { name: 'Publish 3 reviewed' }).click();
+    await page.getByRole('button', { name: 'Publish 3 changes' }).click();
     const dialog = page.getByRole('alertdialog');
     await dialog.getByLabel('Reason').fill(REASON);
-    await dialog.getByRole('button', { name: 'Publish 3 translations' }).click();
+    await dialog.getByRole('button', { name: 'Publish 3 changes' }).click();
     await expect(page.getByTestId('step-up')).toContainText('Needed to publish translations.');
     await page.getByTestId('step-up.code').fill(GOOD_CODE);
     await page.getByTestId('step-up.confirm').click();
@@ -132,10 +136,10 @@ test.describe('translations (A25d)', () => {
 
   test('a locale refused is named; the others still publish', async ({ page }) => {
     const { console } = await open(page, {}, { publish: { pcm: 503 } });
-    await page.getByRole('button', { name: 'Publish 3 reviewed' }).click();
+    await page.getByRole('button', { name: 'Publish 3 changes' }).click();
     const dialog = page.getByRole('alertdialog');
     await dialog.getByLabel('Reason').fill(REASON);
-    await dialog.getByRole('button', { name: 'Publish 3 translations' }).click();
+    await dialog.getByRole('button', { name: 'Publish 3 changes' }).click();
     await expect(
       page.getByText(
         "Naija Pidgin not published: Publishing isn't available here yet: translation snapshots need their storage.",
@@ -143,6 +147,53 @@ test.describe('translations (A25d)', () => {
     ).toBeVisible();
     await expect(page.getByText('1 translation published · reason logged')).toBeVisible();
     expect(publishes(console)).toHaveLength(2);
+  });
+
+  // P-1273 (TRX-1047): after a fresh import nothing is reviewed, yet English must be published
+  // once; the API's pending counts offer it.
+  test('a fresh import: nothing reviewed, the imported strings are offered and published', async ({
+    page,
+  }) => {
+    const rows = translationRows().map((row) =>
+      row.status === 'reviewed' ? { ...row, status: 'published' as const } : row,
+    );
+    const { console } = await open(page, {}, { rows, imported: { en: 4 } });
+    await page.getByRole('button', { name: 'Publish 4 changes' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog).toContainText('Publish 4 changes?');
+    await expect(dialog).toContainText(
+      '4 strings are marked published but not live yet (an import, or before the first publish); this publish makes them live.',
+    );
+    await dialog.getByLabel('Reason').fill(REASON);
+    await dialog.getByRole('button', { name: 'Publish 4 changes' }).click();
+    await expect(page.getByText('4 translations published · reason logged')).toBeVisible();
+    expect(publishes(console).map((call) => call.body)).toEqual([{ locale: 'en', reason: REASON }]);
+    await expect(page.getByTestId('translations.publish')).toBeDisabled();
+    await expect(page.getByText('Nothing waiting to publish')).toBeVisible();
+  });
+
+  test('up to date: nothing reviewed and nothing imported, no publish is offered', async ({
+    page,
+  }) => {
+    const rows = translationRows().map((row) =>
+      row.status === 'reviewed' ? { ...row, status: 'published' as const } : row,
+    );
+    await open(page, {}, { rows });
+    await expect(page.getByTestId('translations.publish')).toBeDisabled();
+    await expect(page.getByText('Nothing waiting to publish')).toBeVisible();
+  });
+
+  test('without the pending counts, the reviewed rows decide, as before', async ({ page }) => {
+    const { console } = await open(page, {}, { pendingFails: true });
+    await page.getByRole('button', { name: 'Publish 3 changes' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await dialog.getByLabel('Reason').fill(REASON);
+    await dialog.getByRole('button', { name: 'Publish 3 changes' }).click();
+    await expect(page.getByText('3 translations published · reason logged')).toBeVisible();
+    expect(publishes(console).map((call) => (call.body as { locale: string }).locale)).toEqual([
+      'pcm',
+      'fr',
+    ]);
   });
 
   test('without i18n.manage the page is refused', async ({ page }) => {
@@ -160,7 +211,7 @@ test.describe('translations (A25d)', () => {
     expect(await violations(page)).toEqual([]);
     await page.evaluate(() => document.documentElement.classList.add('dark'));
     expect(await violations(page)).toEqual([]);
-    await page.getByRole('button', { name: 'Publish 3 reviewed' }).click();
+    await page.getByRole('button', { name: 'Publish 3 changes' }).click();
     await expect(page.getByRole('alertdialog')).toBeVisible();
     expect(await violations(page)).toEqual([]);
   });

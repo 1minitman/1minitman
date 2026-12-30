@@ -851,6 +851,46 @@ describe.skipIf(!adminUrl || !memberUrl)('translations on PostgreSQL (MOD-02-API
     expect((await unreadable.versions()).fr).toBe(next.version);
   });
 
+  // P-1273 (TRX-1047): the console offers a publish when a locale's count is above 0, a first
+  // publish after an import included. The suite's database holds other rows, so the counts are
+  // read relative to a publish.
+  test('P-1273: pending counts what a publish would change; 0 right after one; an imported row counts', async () => {
+    const pending = async (cookie = editor.cookie) =>
+      json<Record<string, number | null>>(await call('GET', '/admin/v1/i18n/pending', cookie));
+    const first = await pending();
+    expect(Object.keys(first).sort()).toEqual(['en', 'fr', 'pcm']);
+    expect((await call('GET', '/admin/v1/i18n/pending', outsider.cookie)).status).toBe(403);
+
+    // A reviewed row counts; publish it, and nothing is left for French.
+    // A draft does not count until it is reviewed.
+    await save(editor.cookie, k('pending'), 'fr', { value: 'En attente' });
+    expect((await pending()).fr).toBe(first.fr);
+    await review(reviewer.cookie, k('pending'), 'fr');
+    expect((await pending()).fr).toBe((first.fr ?? 0) + 1);
+    expect((await publish(editor.cookie, 'fr')).status).toBe(200);
+    expect((await pending()).fr).toBe(0);
+
+    // An imported row (written `published`, as `i18n:import` does) is not in the live snapshot:
+    // it counts, and a publish takes it, though nothing was reviewed.
+    await withAdminTx(database, (tx) =>
+      tx.insert(i18nStrings).values({
+        key: k('imported'),
+        locale: 'fr',
+        value: 'Importé',
+        status: 'published',
+      }),
+    );
+    expect((await pending()).fr).toBe(1);
+    const res = await publish(editor.cookie, 'fr');
+    expect(res.status).toBe(200);
+    expect((await json<{ changed: number }>(res)).changed).toBe(1);
+    expect((await pending()).fr).toBe(0);
+    // With nothing pending, a publish is refused, as the count said.
+    expect((await json<Problem>(await publish(editor.cookie, 'fr'))).cause).toBe(
+      'nothing_to_publish',
+    );
+  });
+
   test('unwired, versions refuse like every other operation', async () => {
     await expect(unwiredTranslations.versions()).rejects.toMatchObject({
       code: 'dependency_unavailable',

@@ -101,10 +101,28 @@ export interface TranslationsOptions {
   publish?: Partial<Record<Locale, 503 | 409>>;
   /** A refusal for `PUT /i18n/{key}/{locale}` instead of saving. */
   save?: 'publish_first' | 'invalid_format' | 'not_allowed';
+  /**
+   * P-1273: per locale, published strings not live yet (an import, or before the first publish).
+   * They count in `GET /i18n/pending` and go with the locale's next publish.
+   */
+  imported?: Partial<Record<Locale, number>>;
+  /** P-1273: `GET /i18n/pending` refused (the console falls back to its reviewed rows). */
+  pendingFails?: boolean;
 }
 
 export const answerTranslations = (console: FakeConsole, options: TranslationsOptions = {}) => {
   let rows: Row[] = options.rows ?? translationRows();
+  const imported: Partial<Record<Locale, number>> = { ...options.imported };
+  const reviewedIn = (locale: Locale) =>
+    rows.filter((row) => row.locale === locale && row.status === 'reviewed').length;
+  // P-1273 (TRX-1047): what a publish would change per locale, as the API counts it.
+  console.answer('GET /admin/v1/i18n/pending', (_body, state) => {
+    const refused = permitted(state, 'i18n.manage');
+    if (refused) return refused;
+    if (options.pendingFails) return problem(503, 'dependency_unavailable');
+    const count = (locale: Locale) => reviewedIn(locale) + (imported[locale] ?? 0);
+    return { status: 200, json: { en: count('en'), pcm: count('pcm'), fr: count('fr') } };
+  });
   console.answer('GET /admin/v1/i18n', (_body, state, _path, query) => {
     const refused = permitted(state, 'i18n.manage');
     if (refused) return refused;
@@ -190,9 +208,11 @@ export const answerTranslations = (console: FakeConsole, options: TranslationsOp
     const answer = options.publish?.[locale];
     if (answer === 503) return problem(503, 'dependency_unavailable');
     const reviewed = rows.filter((row) => row.locale === locale && row.status === 'reviewed');
-    if (answer === 409 || reviewed.length === 0) {
+    const taken = imported[locale] ?? 0;
+    if (answer === 409 || reviewed.length + taken === 0) {
       return problem(409, 'illegal_state', { cause: 'nothing_to_publish' });
     }
+    imported[locale] = 0;
     rows = rows.map((row) =>
       row.locale === locale && row.status === 'reviewed' ? { ...row, status: 'published' } : row,
     );
@@ -202,7 +222,7 @@ export const answerTranslations = (console: FakeConsole, options: TranslationsOp
         locale,
         version: 2,
         strings_count: rows.filter((row) => row.locale === locale).length,
-        changed: reviewed.length,
+        changed: reviewed.length + taken,
         sha256: 'a'.repeat(64),
         published_at: '2026-12-10T20:00:00.000Z',
       },

@@ -5400,6 +5400,11 @@ export interface components {
             /** Format: date-time */
             reviewed_at: string | null;
         };
+        AdminI18nPending: {
+            en: number | null;
+            pcm: number | null;
+            fr: number | null;
+        };
         AdminI18nSave: {
             value: string;
             description?: string | null;

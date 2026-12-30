@@ -1,6 +1,7 @@
 import { APP_LOCALES, I18N_KEY_PATTERN } from '@1minitman/contracts';
 import {
   adminI18nListRoute,
+  adminI18nPendingRoute,
   adminI18nPublishRoute,
   adminI18nReviewRoute,
   adminI18nSaveRoute,
@@ -28,6 +29,7 @@ const down = (): Promise<never> => Promise.reject(new ProblemError('dependency_u
 /** Without wiring, every route refuses with 503 (the documents still list the operations). */
 export const unwiredTranslations: Translations = {
   list: down,
+  pending: down,
   save: down,
   review: down,
   publish: down,
@@ -115,6 +117,11 @@ export const mountTranslationAdminRoutes = (
       200,
     );
   });
+
+  // P-1273 (TRX-1047): what a publish would change per locale, so the console can offer the first
+  // publish after an import (nothing is `reviewed` then).
+  router.on('GET', '/i18n/pending', manage);
+  router.openapi(adminI18nPendingRoute, async (c) => c.json(await translations.pending(), 200));
 
   router.on('PUT', '/i18n/:key/:locale', ...write);
   router.openapi(adminI18nSaveRoute, async (c) => {

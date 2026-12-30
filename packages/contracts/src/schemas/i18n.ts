@@ -78,6 +78,20 @@ export const AdminI18nListQuerySchema = z
 
 export const AdminI18nPageSchema = cursorPage(AdminI18nStringSchema).openapi('AdminI18nPage');
 
+/**
+ * P-1273 (TRX-1047): `GET /i18n/pending`, per locale how many keys a publish would change now:
+ * reviewed rows to apply, published rows the live snapshot lacks (all of them before a locale's
+ * first publish, as after a fresh import), retired keys to drop. 0: nothing to publish. Null: the
+ * live snapshot cannot be read, so the count is unknown.
+ */
+export const AdminI18nPendingSchema = z
+  .object({
+    en: z.number().int().min(0).nullable(),
+    pcm: z.number().int().min(0).nullable(),
+    fr: z.number().int().min(0).nullable(),
+  })
+  .openapi('AdminI18nPending');
+
 export const AdminI18nStringParamsSchema = z.object({
   key: TranslationKeySchema,
   locale: AppLocaleSchema,

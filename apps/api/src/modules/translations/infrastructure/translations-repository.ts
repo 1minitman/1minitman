@@ -282,6 +282,38 @@ export const createTranslationsRepository = (databases: {
         return inserted;
       }),
 
+    publishInputs: async (locale) => {
+      const db = databases.admin.db;
+      const [previous] = await db
+        .select({
+          version: i18nPublishes.version,
+          storageKey: i18nPublishes.storageKey,
+          sha256: i18nPublishes.sha256,
+        })
+        .from(i18nPublishes)
+        .where(eq(i18nPublishes.locale, locale))
+        .orderBy(desc(i18nPublishes.version))
+        .limit(1);
+      const rows = await db
+        .select({ key: i18nStrings.key, value: i18nStrings.value, status: i18nStrings.status })
+        .from(i18nStrings)
+        .where(
+          and(
+            eq(i18nStrings.locale, locale),
+            inArray(i18nStrings.status, ['reviewed', 'published']),
+          ),
+        );
+      const existing = await db
+        .select({ key: i18nStrings.key })
+        .from(i18nStrings)
+        .where(eq(i18nStrings.locale, locale));
+      return {
+        previous: previous ? publishRecord(previous) : null,
+        rows,
+        existingKeys: new Set(existing.map((row) => row.key)),
+      };
+    },
+
     latestPublish: async (locale) => {
       const [row] = await databases.member.db
         .select({

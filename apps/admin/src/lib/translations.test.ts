@@ -16,6 +16,7 @@ import {
   needsReview,
   pivot,
   prefixOf,
+  publishCount,
   publishListText,
   reviewedCount,
   reviewedItems,
@@ -156,6 +157,23 @@ describe('publish (GAP-MOD02-128)', () => {
     expect(localesToPublish(entries)).toEqual(['en', 'pcm', 'fr']);
     expect(localesToPublish(pivot(ROWS))).toEqual(['pcm', 'fr']);
     expect(reviewedCount(pivot([row('a', 'en', 'A')]))).toBe(0);
+  });
+
+  // P-1273 (TRX-1047): the pending counts decide, so a fresh import is offered too.
+  it('with the pending counts: each locale above 0; unknown or unread counts fall back to reviewed rows', () => {
+    const entries = pivot(ROWS);
+    // A fresh import: English has nothing reviewed but 2 published strings not live yet.
+    expect(localesToPublish(entries, { en: 2, pcm: 0, fr: 1 })).toEqual(['en', 'fr']);
+    expect(publishCount(entries, { en: 2, pcm: 0, fr: 1 })).toBe(3);
+    // Up to date: nothing to publish anywhere.
+    expect(localesToPublish(entries, { en: 0, pcm: 0, fr: 0 })).toEqual([]);
+    expect(publishCount(entries, { en: 0, pcm: 0, fr: 0 })).toBe(0);
+    // A locale whose count is unknown keeps today's rule for that locale only.
+    expect(localesToPublish(entries, { en: 0, pcm: null, fr: 0 })).toEqual(['pcm']);
+    expect(publishCount(entries, { en: 0, pcm: null, fr: 0 })).toBe(1);
+    // Before the counts are read: the reviewed rows, as before.
+    expect(localesToPublish(entries)).toEqual(['pcm', 'fr']);
+    expect(publishCount(entries)).toBe(reviewedCount(entries));
   });
 
   it('lists the first ten, then how many more', () => {
