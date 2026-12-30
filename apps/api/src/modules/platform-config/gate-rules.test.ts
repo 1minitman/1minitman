@@ -138,7 +138,7 @@ const GATE_RULES: Record<number, Row> = {
       `${PA} › a change needs If-Match, a field and an approval; approved, every instance reloads`,
       `${RL}/rate-limit.integration.test.ts › edit the limit, deactivate, then give it a lockout`,
       `${RL}/policies.test.ts › a change message reloads; other config messages do not`,
-      `${RL}/policies.test.ts › a reconnect reloads, because a message sent while disconnected is lost`,
+      `${RL}/policies.test.ts › a reconnect subscribes again, then reloads (a message sent while down is lost)`,
     ],
   },
   16: {
