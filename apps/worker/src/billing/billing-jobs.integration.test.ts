@@ -180,6 +180,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
         reminded: 0,
         lapsed: 1,
         onHold: 0,
+        held: 0,
       });
       expect(await subState(id)).toEqual({
         status: 'lapsed',
@@ -196,6 +197,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
         reminded: 0,
         lapsed: 0,
         onHold: 0,
+        held: 0,
       });
       expect(await sent(user, 'N17')).toHaveLength(1);
     });
@@ -284,7 +286,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
         },
         { onlyUsers: [user], signal: stop.signal },
       );
-      expect(stopped).toEqual({ reminded: 0, lapsed: 0, onHold: 0 });
+      expect(stopped).toEqual({ reminded: 0, lapsed: 0, onHold: 0, held: 0 });
       expect((await subState(id)).status).toBe('grace');
       expect(await graceRun([user], day8)).toMatchObject({ lapsed: 1 });
     });
