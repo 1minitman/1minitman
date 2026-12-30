@@ -190,7 +190,10 @@ describe.skipIf(!memberUrl || !ownerUrl)(
         [{ status: 'grace', grace: true }, 'grace'],
         [{ status: 'trialing', trial: true, plan: 'premium' }, 'trial'],
         [{ cancel: true }, 'cancelled_ends_soon'],
+        [{ status: 'cancelled', cancel: true }, 'cancelled_ends_soon'],
         [{ scheduled: 'premium' }, 'switching_down'],
+        // P-1285: a web downgrade as billing.sync stores it (Gold ending, Premium scheduled).
+        [{ cancel: true, scheduled: 'premium' }, 'switching_down'],
       ];
       for (const [over, banner] of cases) {
         const id = await member();

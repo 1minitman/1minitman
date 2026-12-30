@@ -26,13 +26,29 @@ describe('BL1 banner', () => {
     expect(bannerOf(sub({ scheduledPlan: 'premium' }))).toBe('switching_down');
   });
 
-  test('the order when several apply: on hold, grace, trial, cancelled, switching', () => {
+  test('the order when several apply: on hold, grace, trial, cancelled, switching, ending', () => {
     const all = { cancelAtPeriodEnd: true, scheduledPlan: 'free' as const };
     expect(bannerOf(sub({ ...all, status: 'on_hold' }))).toBe('on_hold');
     expect(bannerOf(sub({ ...all, status: 'grace' }))).toBe('grace');
     expect(bannerOf(sub({ ...all, status: 'trialing' }))).toBe('trial');
-    expect(bannerOf(sub({ ...all, status: 'active' }))).toBe('cancelled_ends_soon');
+    expect(bannerOf(sub({ ...all, status: 'cancelled' }))).toBe('cancelled_ends_soon');
+    // P-1285: a lower plan scheduled wins over the end flag a web downgrade also sets.
+    expect(bannerOf(sub({ ...all, status: 'active' }))).toBe('switching_down');
     expect(bannerOf(sub({ scheduledPlan: 'free', status: 'active' }))).toBe('switching_down');
+  });
+
+  test('P-1285: a web downgrade as billing.sync stores it (still active, ending, Premium scheduled) is switching down; a cancel is not', () => {
+    expect(bannerOf(sub({ plan: 'gold', cancelAtPeriodEnd: true, scheduledPlan: 'premium' }))).toBe(
+      'switching_down',
+    );
+    expect(bannerOf(sub({ status: 'cancelled', cancelAtPeriodEnd: true }))).toBe(
+      'cancelled_ends_soon',
+    );
+    expect(bannerOf(sub({ cancelAtPeriodEnd: true }))).toBe('cancelled_ends_soon');
+    // An ending plan with the same or a higher plan scheduled still reads as ending.
+    expect(bannerOf(sub({ plan: 'premium', cancelAtPeriodEnd: true, scheduledPlan: 'gold' }))).toBe(
+      'cancelled_ends_soon',
+    );
   });
 
   test('a scheduled upgrade or the same plan is not switching down', () => {
