@@ -89,6 +89,11 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
       await owner`DELETE FROM group_members WHERE group_id IN (SELECT id FROM groups WHERE owner_id = ANY(${users}::uuid[]))`;
       await owner`DELETE FROM groups WHERE owner_id = ANY(${users}::uuid[])`;
       await owner`DELETE FROM blocks WHERE blocker_id = ANY(${users}::uuid[])`;
+      // P-1305's store plan, its event and grant.
+      await owner`DELETE FROM subscription_events WHERE subscription_id IN
+                    (SELECT id FROM subscriptions WHERE user_id = ANY(${users}::uuid[]))`;
+      await owner`DELETE FROM entitlement_grants WHERE user_id = ANY(${users}::uuid[])`;
+      await owner`DELETE FROM subscriptions WHERE user_id = ANY(${users}::uuid[])`;
       await owner`DELETE FROM role_history WHERE user_id = ANY(${users}::uuid[])`;
       await owner`DELETE FROM users WHERE id = ANY(${users}::uuid[])`;
     }
@@ -163,6 +168,54 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
         share_with_trusted: true,
       }),
     ).rejects.toMatchObject({ code: 'illegal_state' });
+  });
+
+  test('P-1305 (GAP-MOD10-101): an unverified member whose store Premium purchase was honoured and flagged is still refused a verification-gated action', async () => {
+    const [host, buyer] = [await person(), await person(false)];
+    const [group] = await owner<{ id: string }[]>`
+      INSERT INTO groups (owner_id, name, status, guidelines_accepted_at)
+      VALUES (${host}, ${`Flagged ${word}`}, 'active', now()) RETURNING id::text AS id`;
+    for (const [member, role] of [
+      [host, 'owner'],
+      [buyer, 'member'],
+    ] as const) {
+      await owner`
+        INSERT INTO group_members (group_id, user_id, role, status, joined_at)
+        VALUES (${group!.id}, ${member}, ${role}::group_role_t, 'active', now())`;
+    }
+    // As billing.sync leaves an unverified member's store purchase: granted, its event flagged.
+    const [price] = await owner<{ id: string }[]>`
+      SELECT pr.id::text AS id FROM prices pr JOIN products p ON p.id = pr.product_id
+       WHERE p.code = 'premium_monthly' AND pr.provider = 'app_store'
+       ORDER BY pr.version DESC LIMIT 1`;
+    const [sub] = await owner<{ id: string }[]>`
+      INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                 status, current_period_start, current_period_end)
+      VALUES (${buyer}, 'premium', ${price!.id}, 'app_store', ${`p1305.${run}`}, 'active',
+              now() - interval '1 day', now() + interval '29 days')
+      RETURNING id::text AS id`;
+    await owner`
+      INSERT INTO subscription_events (subscription_id, event, to_plan, details, occurred_at)
+      VALUES (${sub!.id}, 'created', 'premium',
+              ${JSON.stringify({ store: 'app_store', type: 'INITIAL_PURCHASE', review_flag: 'verification_required' })}::jsonb,
+              now())`;
+    await owner`
+      SELECT grant_entitlement(${buyer}::uuid, 'subscription'::grant_source_t, ${sub!.id}::uuid,
+                               'premium'::plan_t, now() - interval '1 day',
+                               now() + interval '29 days', 'test'::text)`;
+    const m = meetups();
+    const ev = await m.create(host, {
+      kind: 'group',
+      title: 'Flagged buyer',
+      venue_id: venue,
+      starts_at: inHours(72),
+      group_id: group!.id,
+      capacity: 10,
+      share_with_trusted: true,
+    });
+    await expect(
+      m.respond(buyer, ev.id, { status: 'going', added_to_calendar: false }),
+    ).rejects.toMatchObject({ code: 'verification_required' });
   });
 
   test('a group event: counts and the caller’s own RSVP only, a member blocked with the caller not counted (blocked pairs, MOD-12 rule 19); join rules through the service', async () => {

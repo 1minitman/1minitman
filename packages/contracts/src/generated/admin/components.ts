@@ -1655,6 +1655,8 @@ export interface components {
             paused_reason: "suspension" | "store_pause" | "admin" | null;
             /** @enum {string|null} */
             trial_flag: "trial_already_used" | "identity_unavailable" | null;
+            /** @enum {string|null} */
+            review_flag: "verification_required" | null;
             /** Format: date-time */
             created_at: string;
         };
@@ -1668,6 +1670,8 @@ export interface components {
                 to_plan: "free" | "premium" | "gold" | null;
                 /** @enum {string|null} */
                 trial_flag: "trial_already_used" | "identity_unavailable" | null;
+                /** @enum {string|null} */
+                review_flag: "verification_required" | null;
                 /** Format: date-time */
                 occurred_at: string;
             }[];

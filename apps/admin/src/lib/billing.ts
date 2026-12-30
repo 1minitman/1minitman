@@ -4,6 +4,7 @@ import {
   type AdminSubscriptionSchema,
   type AdminTransactionDetailSchema,
   type AdminTransactionSchema,
+  REVIEW_FLAGS,
   TRIAL_FLAGS,
 } from '@1minitman/contracts';
 import type { z } from 'zod';
@@ -72,9 +73,13 @@ const pick = <T extends string>(list: readonly T[], value: unknown): T | undefin
 /** P-1203 (GAP-MOD10-41): the A19 list's flagged-trial filter, `any` for either flag. */
 export const TRIAL_FLAG_FILTERS = ['any', ...TRIAL_FLAGS] as const;
 
+/** P-1305 (GAP-MOD10-101): the A19 list's review-flag filter, `any` for any review flag. */
+export const REVIEW_FLAG_FILTERS = ['any', ...REVIEW_FLAGS] as const;
+
 export interface SubscriptionSearch {
   status?: (typeof SUBSCRIPTION_STATUSES)[number];
   trial_flag?: (typeof TRIAL_FLAG_FILTERS)[number];
+  review_flag?: (typeof REVIEW_FLAG_FILTERS)[number];
   provider?: BillingProvider;
   environment?: BillingEnvironment;
   user_id?: string;
@@ -92,6 +97,8 @@ export const subscriptionSearch = (raw: Record<string, unknown>): SubscriptionSe
   if (environment) search.environment = environment;
   const trialFlag = pick(TRIAL_FLAG_FILTERS, raw.trial_flag);
   if (trialFlag) search.trial_flag = trialFlag;
+  const reviewFlag = pick(REVIEW_FLAG_FILTERS, raw.review_flag);
+  if (reviewFlag) search.review_flag = reviewFlag;
   if (typeof raw.user_id === 'string' && UUID.test(raw.user_id)) search.user_id = raw.user_id;
   if (raw.oldest === true || raw.oldest === 'true') search.oldest = true;
   return search;
@@ -102,6 +109,7 @@ export const subscriptionQuery = (search: SubscriptionSearch, cursor?: string) =
   ...(search.provider ? { provider: search.provider } : {}),
   ...(search.environment ? { environment: search.environment } : {}),
   ...(search.trial_flag ? { trial_flag: search.trial_flag } : {}),
+  ...(search.review_flag ? { review_flag: search.review_flag } : {}),
   ...(search.user_id ? { user_id: search.user_id } : {}),
   sort: search.oldest ? 'created_at:asc' : 'created_at:desc',
   limit: 50,

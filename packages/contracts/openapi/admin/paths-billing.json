@@ -104,6 +104,18 @@
             "required": false,
             "name": "trial_flag",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "any",
+                "verification_required"
+              ]
+            },
+            "required": false,
+            "name": "review_flag",
+            "in": "query"
           }
         ],
         "responses": {
@@ -6021,6 +6033,16 @@
               null
             ]
           },
+          "review_flag": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "verification_required",
+              null
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -6042,6 +6064,7 @@
           "scheduled_change_at",
           "paused_reason",
           "trial_flag",
+          "review_flag",
           "created_at"
         ]
       },
@@ -6094,6 +6117,16 @@
                     null
                   ]
                 },
+                "review_flag": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "verification_required",
+                    null
+                  ]
+                },
                 "occurred_at": {
                   "type": "string",
                   "format": "date-time"
@@ -6104,6 +6137,7 @@
                 "from_plan",
                 "to_plan",
                 "trial_flag",
+                "review_flag",
                 "occurred_at"
               ]
             }
