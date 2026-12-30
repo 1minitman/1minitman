@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import * as Clipboard from 'expo-clipboard';
-import { Alert, Keyboard, StyleSheet } from 'react-native';
+import { Alert, Dimensions, Keyboard, StyleSheet } from 'react-native';
 import ChatScreen from '@/app/chat/[id]';
 import { CONVERSATIONS_KEY, chatsCalls, type ConversationRow } from '@/lib/chats';
 import { useConfigStore } from '@/lib/config';
@@ -184,7 +184,19 @@ const actionsOn = async (id: string) => {
   await fireEvent(screen.getByTestId(`chat.msg.${id}`), 'longPress');
 };
 
+// P-1295: the ordinary text size by default (the test renderer's screen says 2, a large size at
+// which the composer folds its tools); the large-text tests set their own scale.
+const BASE_WINDOW = Dimensions.get('window');
+const BASE_SCREEN = Dimensions.get('screen');
+const textScale = (fontScale: number) =>
+  Dimensions.set({
+    window: { ...BASE_WINDOW, fontScale },
+    screen: { ...BASE_SCREEN, fontScale },
+  });
+afterAll(() => Dimensions.set({ window: BASE_WINDOW, screen: BASE_SCREEN }));
+
 beforeEach(() => {
+  textScale(1);
   jest.mocked(effectsCalls.list).mockResolvedValue([]);
   jest.clearAllMocks();
   mockBus.clear();
@@ -1207,15 +1219,17 @@ describe('P-1249: the composer while the keyboard is up', () => {
 
   it('folds the tools into one row of labelled 44 pt icon buttons, and unfolds them when it goes', async () => {
     jest.mocked(effectsCalls.list).mockResolvedValue([]);
+    // A large text size (2): Send joins the row too. The full rows with the keyboard down are
+    // checked at the ordinary size, below.
+    textScale(2);
     const emit = keyboard();
     await open();
-    // Keyboard down: the full rows, as before.
-    expect(screen.queryByTestId('chat.tools')).toBeNull();
-    expect(screen.getByText('Voice note')).toBeOnTheScreen();
+    // Keyboard down at a large text size: folded too (P-1295), Send stays a full button.
+    expect(screen.getByTestId('chat.tools')).toBeOnTheScreen();
     await emit('Show');
     const row = screen.getByTestId('chat.tools');
     expect(row).toBeOnTheScreen();
-    // The test renderer's text scale is 2 (large): Send is in the row too (P-1249, the SE at XXXL).
+    // Text scale 2 (large): Send is in the row too (P-1249, the SE at XXXL).
     for (const [id, label] of [
       ['chat.voice.open', 'Voice note'],
       ['chat.image.add', 'Add a photo'],
@@ -1239,5 +1253,47 @@ describe('P-1249: the composer while the keyboard is up', () => {
     expect(screen.queryByTestId('chat.tools')).toBeNull();
     await emit('Hide');
     expect(screen.queryByTestId('chat.tools')).toBeNull();
+  });
+});
+
+// P-1295 (TRX-1069): at about 1.5x text on an iPhone SE and a 16 Plus, the header's Options went
+// past the right edge. From LARGE_TEXT_SCALE the actions take a second row; below it, one row.
+describe('P-1295: the chat header at large text', () => {
+  it('puts the actions in their own row from the large text scale, and keeps one row below it', async () => {
+    const window = Dimensions.get('window');
+    const screenSize = Dimensions.get('screen');
+    const scale = (fontScale: number) =>
+      act(() =>
+        Dimensions.set({ window: { ...window, fontScale }, screen: { ...screenSize, fontScale } }),
+      );
+    try {
+      await scale(2);
+      await open();
+      const actions = await screen.findByTestId('chat.headerActions');
+      expect(within(actions).getByTestId('chat.details')).toBeOnTheScreen();
+      expect(within(actions).getByTestId('chat.options')).toBeOnTheScreen();
+      expect(within(actions).queryByTestId('chat.back')).toBeNull();
+      await scale(1);
+      expect(screen.queryByTestId('chat.headerActions')).toBeNull();
+      expect(
+        within(screen.getByTestId('chat.header')).getByTestId('chat.options'),
+      ).toBeOnTheScreen();
+    } finally {
+      await act(() => Dimensions.set({ window, screen: screenSize }));
+    }
+  });
+});
+
+describe('P-1295: the composer at large text, keyboard down', () => {
+  it('keeps the tools folded in one row, and unfolds them at the ordinary size', async () => {
+    textScale(2);
+    await open();
+    expect(await screen.findByTestId('chat.tools')).toBeOnTheScreen();
+    expect(screen.queryByText('Voice note')).toBeNull();
+    // Send stays a full button with the keyboard down.
+    expect(within(screen.getByTestId('chat.tools')).queryByTestId('chat.send')).toBeNull();
+    await act(() => textScale(1));
+    expect(screen.queryByTestId('chat.tools')).toBeNull();
+    expect(screen.getByText('Voice note')).toBeOnTheScreen();
   });
 });
