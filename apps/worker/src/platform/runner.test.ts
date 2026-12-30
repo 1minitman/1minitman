@@ -138,6 +138,26 @@ describe('startRunner()', () => {
     ]);
   });
 
+  test('P-1333 (GAP-MOD16-56): a completed job is settled with its output; a job with none, without', async () => {
+    const emitting = defineJob({
+      name: 'test.emitting',
+      handle: () => Promise.resolve({ rows_affected: { support: 2 } }),
+    });
+    const rows = [catalogueRow(emitting.name), catalogueRow(ok.name)];
+    const { deps } = fakeDeps(rows);
+    const { queue, handlers } = fakeQueue();
+    await startRunner(queue, [emitting, ok], {
+      ...deps,
+      catalogue: memoryCatalogue(rows),
+      pending: [],
+    });
+    const batch = [{ id: 'a', data: {}, retryCount: 0, retryLimit: 2 }];
+    expect(await handlers.get(emitting.name)?.(batch)).toEqual([
+      { id: 'a', status: 'completed', output: { rows_affected: { support: 2 } } },
+    ]);
+    expect(await handlers.get(ok.name)?.(batch)).toEqual([{ id: 'a', status: 'completed' }]);
+  });
+
   test('works with the pg-boss polling default when none is given', async () => {
     const rows = [catalogueRow(ok.name)];
     const { deps } = fakeDeps(rows);

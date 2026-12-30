@@ -25,9 +25,17 @@ export const RetentionJobSchema = z
     }),
     last_run: RetentionRunSchema.nullable(),
     failures_7d: z.number().int().nonnegative().nullable(),
-    rows_affected: z.null().openapi({
-      description: 'Not recorded by any job yet (GAP-MOD16-56): always null.',
-    }),
+    rows_affected: z
+      .number()
+      .int()
+      .nonnegative()
+      .nullable()
+      .openapi({
+        description:
+          'The rows the last run affected for this rule, from the count the job stores with its ' +
+          'completed run (P-1333, GAP-MOD16-56). Null when the last run did not complete or did ' +
+          'not count this rule: so far only `retention.purge` counts (P-1336 adds the others).',
+      }),
   })
   .strict()
   .openapi('RetentionJob');

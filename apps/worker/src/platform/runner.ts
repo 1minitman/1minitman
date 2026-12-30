@@ -132,8 +132,13 @@ export const startRunner = async (
       async (batch) => {
         const results: JobResult[] = [];
         for (const item of batch) {
-          const { status } = await runAttempt(job, item, deps);
-          results.push({ id: item.id, status });
+          const result = await runAttempt(job, item, deps);
+          // P-1333: a completed job's output is stored on it (`pgboss.job.output`).
+          results.push({
+            id: item.id,
+            status: result.status,
+            ...(result.status === 'completed' && result.output ? { output: result.output } : {}),
+          });
         }
         return results;
       },

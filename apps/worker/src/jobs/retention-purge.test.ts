@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { recordingLogger, unusedDatabase } from '../platform/test-support';
 import type { RetentionPart } from '../retention/parts';
-import { createRetentionPurge } from './retention-purge';
+import { createRetentionPurge, rowsOf } from './retention-purge';
 
 const part = (name: string, run: RetentionPart['run']): RetentionPart => ({
   name,
@@ -75,6 +75,30 @@ describe('retention.purge (TRX-207)', () => {
       { database: unusedDatabase, logger: recordingLogger(), signal: controller.signal },
     );
     expect(order).toEqual(['a']);
+  });
+
+  test('P-1333 (GAP-MOD16-56): completes with the rows affected per registry rule, each part counted for every rule it enforces', async () => {
+    const output = await createRetentionPurge([
+      {
+        ...part('a', () => Promise.resolve({ assets: 2, answers: 3 })),
+        rules: ['media_soft_deleted'],
+      },
+      {
+        ...part('b', () => Promise.resolve({ rows: 4 })),
+        rules: ['support', 'media_soft_deleted'],
+      },
+      // A part with no rules counts for none; one that removed nothing reports 0.
+      part('c', () => Promise.resolve({ rows: 9 })),
+      { ...part('d', () => Promise.resolve({})), rules: ['newsletter'] },
+    ]).handle({}, { database: unusedDatabase, logger: recordingLogger() });
+    expect(output).toEqual({ rows_affected: { media_soft_deleted: 9, support: 4, newsletter: 0 } });
+  });
+
+  test('rowsOf adds every finite count and ignores the rest', () => {
+    expect(rowsOf({ a: 2, b: 3 })).toBe(5);
+    expect(rowsOf({ a: 2, note: 'x', bad: Number.NaN, n: null })).toBe(2);
+    expect(rowsOf(undefined)).toBe(0);
+    expect(rowsOf({})).toBe(0);
   });
 
   test('part names must be unique', () => {

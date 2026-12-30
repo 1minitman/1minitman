@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import type { Database } from '@1minitman/db';
-import { createAdminRetentionReads, RETENTION_CHECKS } from './admin-retention-store';
+import {
+  createAdminRetentionReads,
+  RETENTION_CHECKS,
+  rowsAffectedOf,
+} from './admin-retention-store';
 
 // The A36 Retention and Biometrics reads without a database (P-0704): a queue that cannot be read
 // answers `runs_available` false and no runs, as A31 does; another error is not hidden; a filed
@@ -59,6 +63,31 @@ describe('the retention read', () => {
       }),
     );
     await expect(reads.retention()).rejects.toThrow('internal error');
+  });
+});
+
+describe('rows affected (P-1333, GAP-MOD16-56)', () => {
+  test("a completed run's stored count for the rule; null for anything else", () => {
+    const done = { state: 'completed', output: { rows_affected: { support: 7, newsletter: 0 } } };
+    expect(rowsAffectedOf(done, 'support')).toBe(7);
+    expect(rowsAffectedOf(done, 'newsletter')).toBe(0);
+    // Not counted by the run (a part that failed, or a job that records no counts yet).
+    expect(rowsAffectedOf(done, 'messages')).toBeNull();
+    expect(rowsAffectedOf({ state: 'completed', output: null }, 'support')).toBeNull();
+    // A run that did not complete says nothing about rows.
+    expect(rowsAffectedOf({ ...done, state: 'failed' }, 'support')).toBeNull();
+    expect(rowsAffectedOf({ ...done, state: 'active' }, 'support')).toBeNull();
+    // Only whole non-negative counts, and only the rule's own key.
+    expect(
+      rowsAffectedOf({ state: 'completed', output: { rows_affected: { support: -1 } } }, 'support'),
+    ).toBeNull();
+    expect(
+      rowsAffectedOf(
+        { state: 'completed', output: { rows_affected: { support: '3' } } },
+        'support',
+      ),
+    ).toBeNull();
+    expect(rowsAffectedOf(done, 'constructor')).toBeNull();
   });
 });
 
