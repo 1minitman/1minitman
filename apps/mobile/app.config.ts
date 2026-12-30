@@ -161,6 +161,13 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
       'android.permission.READ_EXTERNAL_STORAGE',
       'android.permission.WRITE_EXTERNAL_STORAGE',
       'android.permission.READ_MEDIA_IMAGES',
+      // P-1275 (TRX-1049): expo-notifications adds this to reschedule scheduled local
+      // notifications after a restart; the app schedules none (push needs nothing of it).
+      // Unblock it if local notifications are ever scheduled.
+      'android.permission.RECEIVE_BOOT_COMPLETED',
+      // P-1275: expo-screen-capture adds this for its screenshot listener (Android 14+); the app
+      // only prevents capture (`usePreventScreenCapture`), which needs no permission.
+      'android.permission.DETECT_SCREEN_CAPTURE',
     ],
   },
   web: { favicon: './assets/images/favicon.png' },
