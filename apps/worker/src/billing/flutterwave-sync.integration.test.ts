@@ -31,6 +31,11 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
     verifyByReference: (ref) => Promise.resolve(payments.get(ref) ?? null),
     // Flutterwave's subscription ids are integers.
     subscriptionOf: (id) => Promise.resolve(`9${id}`),
+    // P-1292: recurring charges are verified by id; nothing is listed unless a test says so.
+    verifyById: (id) =>
+      Promise.resolve([...payments.values()].find((payment) => payment.id === id) ?? null),
+    subscriptionIdsOf: () => Promise.resolve([]),
+    chargeIdsOf: () => Promise.resolve([]),
     cancelSubscription: (id, email) => {
       if (cancelFails) return Promise.reject(new FlutterwaveQueryError(500));
       cancelled.push(id);

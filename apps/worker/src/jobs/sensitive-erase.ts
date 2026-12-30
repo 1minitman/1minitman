@@ -82,7 +82,16 @@ const eraseOne = (database: Database, request: OpenRequest) =>
 /** Every open `erase_sensitive` request, oldest first. */
 export const runSensitiveErase = async (
   database: Database,
-  { signal, onlyRequestIds }: { signal?: AbortSignal; onlyRequestIds?: readonly string[] } = {},
+  {
+    signal,
+    onlyRequestIds,
+    lockAlive,
+  }: {
+    signal?: AbortSignal;
+    onlyRequestIds?: readonly string[];
+    /** P-1300: checked before each request; throws once the job's lock is lost (P-1286). */
+    lockAlive?: () => Promise<void>;
+  } = {},
 ): Promise<SensitiveEraseCounts> => {
   if (signal?.aborted) return { completed: 0, erased: 0, held: 0 };
   const scope = onlyRequestIds ? `{${onlyRequestIds.join(',')}}` : null;
@@ -107,6 +116,7 @@ export const runSensitiveErase = async (
   const counts: SensitiveEraseCounts = { completed: 0, erased: 0, held: waiting?.n ?? 0 };
   for (const request of open) {
     if (signal?.aborted) break;
+    await lockAlive?.();
     const result = await eraseOne(database, request);
     if (result.done) counts.completed += 1;
     if (result.held) counts.held += 1;
@@ -123,8 +133,13 @@ export const runSensitiveErase = async (
  */
 export const sensitiveErase = defineJob({
   name: 'sensitive.erase',
-  async handle(_payload, { database, logger, signal }) {
-    const counts = await runSensitiveErase(database, signal ? { signal } : {});
+  // P-1300 (TRX-1074): never at the same time as the other nightly data-destruction jobs.
+  exclusive: 'data-destruction',
+  async handle(_payload, { database, logger, signal, lockAlive }) {
+    const counts = await runSensitiveErase(database, {
+      ...(signal ? { signal } : {}),
+      ...(lockAlive ? { lockAlive } : {}),
+    });
     if (counts.completed > 0 || counts.held > 0)
       logger.info('sensitive answers erased', { ...counts });
   },

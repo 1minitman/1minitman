@@ -95,6 +95,9 @@ export const INTERNAL_EVENT_PREFIXES = [
   'admin_change:',
   'uncancel:',
   'restore:',
+  // P-1292 (TRX-1066): billing.renewal_watch's rows, a charge it found and a renewal it missed.
+  'renewal-poll:',
+  'renewal-missed:',
 ] as const;
 
 /** Whether an event id is one of our own hand-off rows (see INTERNAL_EVENT_PREFIXES). */
@@ -118,6 +121,8 @@ export const INTERNAL_SOURCES = [
   'erasure_cancel',
   'trial_start',
   'uncancel',
+  'renewal_poll',
+  'renewal_missed',
 ] as const;
 
 /** Whether a body's `source` names one of our hand-offs. */

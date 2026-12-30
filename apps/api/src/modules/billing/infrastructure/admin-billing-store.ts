@@ -313,7 +313,12 @@ const transactionOf = (r: Row) => ({
 
 /** Why a paid row waits: its failure code first, else a Black Badge, else other. */
 export const pendingCauseOf = (t: { failure_code: string | null; product: string }) => {
-  if (t.failure_code === 'subscription_exists' || t.failure_code === 'subscription_changed') {
+  if (
+    t.failure_code === 'subscription_exists' ||
+    t.failure_code === 'subscription_changed' ||
+    // P-1301 (TRX-1075): P-1297's charge on the member's own live plan, maybe a real renewal.
+    t.failure_code === 'renewal_unmatched'
+  ) {
     return t.failure_code;
   }
   if (t.failure_code === null && t.product === 'black_badge') return 'badge_unfulfilled' as const;
@@ -625,10 +630,15 @@ export const createAdminBillingStore = (database: Database) => {
           [sql`transactions.fulfilment_pending_at IS NOT NULL`],
           (r) => {
             const transaction = transactionOf(r);
+            const cause = pendingCauseOf(transaction);
             return {
               transaction,
-              cause: pendingCauseOf(transaction),
+              cause,
+              // P-1301 (TRX-1075): a possible renewal is looked into before any refund.
+              next_step:
+                cause === 'renewal_unmatched' ? ('investigate' as const) : ('refund' as const),
               refund_path: '/admin/v1/billing/refunds' as const,
+              investigate_path: `/admin/v1/billing/transactions/${transaction.id}`,
             };
           },
         ),

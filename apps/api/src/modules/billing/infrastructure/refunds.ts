@@ -37,6 +37,8 @@ const refundChange = z
     amount_usd_cents: z.number().int().min(1).max(100_000_000),
     refund_reason: z.enum(['customer_request', 'duplicate', 'service_issue', 'goodwill']),
     access_action: z.enum(['keep_until_period_end', 'revoke_now', 'not_applicable']).optional(),
+    /** P-1301 (TRX-1075): the admin checked that a `renewal_unmatched` payment is no renewal. */
+    confirm_unmatched_renewal: z.boolean().optional(),
   })
   .strict();
 export type RefundChange = z.infer<typeof refundChange>;
@@ -47,6 +49,7 @@ interface Paid {
   paid: number;
   taken: number;
   kind: string;
+  failure_code: string | null;
 }
 
 /** The paid transaction, locked, with what its refunds already hold (rule 15). */
@@ -55,7 +58,7 @@ const lockPaid = async (tx: Tx, transactionId: string | null): Promise<Paid | nu
   const [row] = await rows(
     tx,
     sql`SELECT t.provider::text AS provider, t.status::text AS status,
-               t.amount_usd_cents::int AS paid, p.kind::text AS kind,
+               t.amount_usd_cents::int AS paid, p.kind::text AS kind, t.failure_code,
                (SELECT coalesce(sum(r.amount_usd_cents), 0)::int FROM refunds r
                  WHERE r.transaction_id = t.id
                    AND r.status IN ('pending_approval', 'pending', 'processing', 'succeeded')) AS taken
@@ -66,8 +69,13 @@ const lockPaid = async (tx: Tx, transactionId: string | null): Promise<Paid | nu
   return (row as Paid | undefined) ?? null;
 };
 
-/** Why this transaction cannot be refunded this much, or null. */
-const refusalOf = (paid: Paid | null, amount: number) => {
+/**
+ * Why this transaction cannot be refunded this much, or null. `unmatchedConfirmed`: P-1301
+ * (TRX-1075; api-coordinator, 30 Dec 2026): a payment kept as `renewal_unmatched` (P-1297: a
+ * Flutterwave charge on the member's own live plan) may be a real renewal, so its refund is
+ * refused with 409 `renewal_unmatched_review` until the admin confirms they checked the plan.
+ */
+const refusalOf = (paid: Paid | null, amount: number, unmatchedConfirmed = true) => {
   if (!paid) return { code: 'not_found' as const };
   if (!REFUNDABLE[paid.provider]) {
     return {
@@ -91,6 +99,15 @@ const refusalOf = (paid: Paid | null, amount: number) => {
             message: 'Only a paid transaction is refunded',
           },
         ],
+      },
+    };
+  }
+  if (paid.failure_code === 'renewal_unmatched' && !unmatchedConfirmed) {
+    return {
+      code: 'renewal_unmatched_review' as const,
+      details: {
+        detail:
+          'This payment may be a real renewal. Check the member’s subscription first; to refund anyway, send confirm_unmatched_renewal.',
       },
     };
   }
@@ -159,7 +176,11 @@ export const refundExecutor: ApprovalExecutor<RefundChange> = {
     return paid ? { status: paid.status, refunded_usd_cents: paid.taken } : null;
   },
   async check(tx, transactionId, change) {
-    return refusalOf(await lockPaid(tx, transactionId), change.amount_usd_cents);
+    return refusalOf(
+      await lockPaid(tx, transactionId),
+      change.amount_usd_cents,
+      change.confirm_unmatched_renewal === true,
+    );
   },
   async execute(tx, { approvalId, targetId, change, requestedBy }) {
     const paid = await lockPaid(tx, targetId);

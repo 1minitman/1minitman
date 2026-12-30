@@ -56,6 +56,7 @@
   "admin.common.problem_permission": "You don't have permission to do this. Ask a super admin for access.",
   "admin.common.problem_privacy_request_open": "The member already has a request of this kind open.",
   "admin.common.problem_quota_exhausted": "The member has used up this allowance.",
+  "admin.common.problem_renewal_unmatched_review": "This payment may be a real renewal. Check the member's subscription first; to refund anyway, confirm it.",
   "admin.common.problem_restricted": "The member's account is restricted, so this can't be done.",
   "admin.common.problem_store_billed": "This plan is billed by the app store. Change it in the store, not here.",
   "admin.common.problem_subscription_ending": "The plan is set to end, so it can't be changed now.",

@@ -8,6 +8,7 @@ import {
   billingGrace,
   billingPeriodEnd,
   billingReconcile,
+  billingRenewalWatch,
   billingTrialReminder,
   briefingRefresh,
   entitlementsReconcile,
@@ -267,6 +268,8 @@ export const jobs: JobDefinition[] = [
   webhooksRetry,
   // P-1285 (TRX-1059, GAP-MOD10-52): web cancels and downgrades end at the period end (0350).
   billingPeriodEnd,
+  // P-1292 (TRX-1066, GAP-MOD10-124): the backstop for web renewals whose webhook never came (0351).
+  billingRenewalWatch,
   // P-1037 (TRX-813): old and unverified webhook bodies emptied, daily (0305).
   webhooksScrub,
   // MOD-10-API-08b (P-0520): Flutterwave chargebacks, hourly, with the due alerts.
