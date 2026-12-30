@@ -9,6 +9,11 @@ export interface JobContext {
   logger: Logger;
   /** Aborted when the worker stops (SIGTERM) or the attempt expires: stop at the next safe point. */
   signal?: AbortSignal;
+  /**
+   * P-1286: an exclusive job's check that it still holds its group's lock, called between batches;
+   * throws once the lock is lost, so the attempt fails and is retried. Absent on other jobs.
+   */
+  lockAlive?: () => Promise<void>;
 }
 
 /**

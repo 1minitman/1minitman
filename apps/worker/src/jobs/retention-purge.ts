@@ -19,6 +19,8 @@ export const createRetentionPurge = (parts: readonly RetentionPart[]) => {
       const failed: string[] = [];
       for (const part of parts) {
         if (context.signal?.aborted) break;
+        // P-1286: a lost lock stops the run here; the queue retries it.
+        await context.lockAlive?.();
         try {
           const counts = await part.run(context);
           context.logger.info('retention.purge part done', { part: part.name, ...counts });

@@ -73,8 +73,8 @@ await boss.start();
 // The admin API's read of pgboss.job (TRX-136): the table exists only now. Never fatal.
 await grantJobReads(boss.getDb(), logger);
 // P-1286 (TRX-1060): retention.purge and erasure.run never overlap. Their session lock needs one
-// backend for its life: the queue login's direct host (never a pooler; a pooled URL stops the
-// worker here, before any job runs).
+// backend for its life: the queue login's direct host. On a pooled URL the worker still starts;
+// the runner logs the setting and each of their attempts is refused and alerted.
 const exclusiveLock = createExclusiveLock({
   url: env.QUEUE_DATABASE_URL,
   applicationName: 'worker-exclusive',

@@ -1027,4 +1027,26 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
     expect(await loggedAt(deletionId)).toBe(true);
     expect(await logEntriesFor(deletionId)).toHaveLength(1);
   });
+
+  test('P-1286: a lost lock stops the run before the next deletion, which stays scheduled for the retry', async () => {
+    const { deletionId } = await dueMember();
+    await expect(
+      runErasure(worker, storage, {
+        onlyIds: [deletionId],
+        lockAlive: () => Promise.reject(new Error('lock lost')),
+      }),
+    ).rejects.toThrow('lock lost');
+    const [row] = await owner<{ status: string }[]>`
+      SELECT status::text AS status FROM account_deletions WHERE id = ${deletionId}::uuid`;
+    expect(row?.status).toBe('scheduled');
+    // With the lock held, the retry erases it.
+    expect(
+      (
+        await runErasure(worker, storage, {
+          onlyIds: [deletionId],
+          lockAlive: () => Promise.resolve(),
+        })
+      ).executed,
+    ).toBe(1);
+  });
 });

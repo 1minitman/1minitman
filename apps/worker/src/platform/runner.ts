@@ -89,6 +89,15 @@ export const startRunner = async (
       `exclusive jobs [${exclusive.join(', ')}] need their lock on a direct connection (QUEUE_DATABASE_URL)`,
     );
   }
+  // A lock that cannot be taken (a pooled URL) stops only these jobs: each attempt is refused and
+  // alerted. The rest of the worker runs.
+  if (exclusive.length > 0 && deps.exclusiveLock?.unavailable) {
+    logger.error('exclusive jobs will not run: fix QUEUE_DATABASE_URL', {
+      setting: 'QUEUE_DATABASE_URL',
+      jobs: exclusive,
+      reason: deps.exclusiveLock.unavailable,
+    });
+  }
   const rows = await deps.catalogue.list();
   const report = compareCatalogue(
     jobs.map((job) => job.name),

@@ -3,6 +3,7 @@ import postgres from 'postgres';
 import {
   createExclusiveLock,
   ExclusiveBusyError,
+  ExclusiveLockLostError,
   exclusiveLockKey,
   type ExclusiveLock,
 } from './exclusive-lock';
@@ -103,12 +104,16 @@ describe.skipIf(!ready)('the exclusive lock on PostgreSQL (P-1286)', () => {
     expect(await free()).toBe(true);
   });
 
-  test('its own connection dropped mid-run: the work’s outcome stands, and the server has freed the lock', async () => {
-    const result = await lock.run('data-destruction', async () => {
+  test('its own connection dropped mid-run: lockAlive says so, the server has freed the lock', async () => {
+    const result = await lock.run('data-destruction', async (lockAlive) => {
+      await lockAlive();
       // The lock's connection is the one session of this application name holding the lock.
       await admin`
         SELECT pg_terminate_backend(a.pid) FROM pg_stat_activity a
          WHERE a.application_name = 'p1286-test' AND a.pid <> pg_backend_pid()`;
+      // The next check fails, also when the driver has reconnected to a new backend meanwhile.
+      await expect(lockAlive()).rejects.toBeInstanceOf(ExclusiveLockLostError);
+      await expect(lockAlive()).rejects.toBeInstanceOf(ExclusiveLockLostError);
       return 'done';
     });
     expect(result).toBe('done');

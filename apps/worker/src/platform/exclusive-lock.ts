@@ -9,7 +9,10 @@ import postgres from 'postgres';
 // A session lock needs one backend for its whole life, so it is taken on a dedicated connection to
 // the database's direct host (QUEUE_DATABASE_URL, as P-1248's listener), never through a
 // transaction-mode pooler, where the lock and the next statement can land on different backends
-// and the lock means nothing or leaks (coordinator, 30 Dec 2026). A pooled URL is refused.
+// and the lock means nothing or leaks (coordinator, 30 Dec 2026). On a pooled URL the worker still
+// starts, but the group's jobs never run: each attempt fails at once, without retry, as
+// `exclusive_lock_unavailable` and raises `job.failed` (coordinator, 30 Dec 2026). A wrong value
+// stops only the jobs that need the lock, and they never run unprotected.
 
 /** The groups of jobs that exclude each other. */
 export const EXCLUSIVE_GROUPS = ['data-destruction'] as const;
@@ -26,10 +29,32 @@ export class ExclusiveBusyError extends Error {
   }
 }
 
-/** The URL cannot carry a session lock. */
-export class PooledLockUrlError extends Error {
-  override readonly name = 'PooledLockUrlError';
+/**
+ * The lock's session died during the run, so the server has freed the lock and another attempt
+ * may already hold it. Retried by the queue like any failure, and reported.
+ */
+export class ExclusiveLockLostError extends Error {
+  override readonly name = 'ExclusiveLockLostError';
+  constructor(readonly group: ExclusiveGroup) {
+    super(`the ${group} lock was lost during the run`);
+  }
 }
+
+/** The lock cannot be taken on this worker's URL. Never retried: the setting must change. */
+export class ExclusiveLockUnavailableError extends Error {
+  override readonly name = 'ExclusiveLockUnavailableError';
+  readonly code = 'exclusive_lock_unavailable';
+  constructor(
+    readonly group: ExclusiveGroup,
+    readonly reason: string,
+  ) {
+    super(`${group} jobs cannot run: ${reason}`);
+  }
+}
+
+/** Why a pooled URL cannot hold the lock, as logged at start and on each refused attempt. */
+export const POOLED_LOCK_URL_REASON =
+  'QUEUE_DATABASE_URL goes through a connection pooler; exclusive jobs need the direct database host';
 
 /**
  * Whether a URL goes through a connection pooler: Neon's pooler host (`-pooler` in the first
@@ -51,8 +76,15 @@ export const isPooledDatabaseUrl = (raw: string): boolean => {
 };
 
 export interface ExclusiveLock {
-  /** Runs `work` while holding the group's lock; throws ExclusiveBusyError when it is held. */
-  run<T>(group: ExclusiveGroup, work: () => Promise<T>): Promise<T>;
+  /**
+   * Runs `work` while holding the group's lock; throws ExclusiveBusyError when it is held, and
+   * ExclusiveLockUnavailableError, without running `work`, when the lock cannot be taken here.
+   * `work` gets `lockAlive`, to call between its batches: it throws ExclusiveLockLostError once the
+   * lock's session has died, so an overlap lasts one batch at most.
+   */
+  run<T>(group: ExclusiveGroup, work: (lockAlive: () => Promise<void>) => Promise<T>): Promise<T>;
+  /** Set when no group's lock can be taken (a pooled URL): why. */
+  readonly unavailable?: string;
   close(): Promise<void>;
 }
 
@@ -67,9 +99,12 @@ export const createExclusiveLock = (options: {
   applicationName?: string;
 }): ExclusiveLock => {
   if (isPooledDatabaseUrl(options.url)) {
-    throw new PooledLockUrlError(
-      'exclusive jobs take a session lock: give them the direct database host (QUEUE_DATABASE_URL), not a pooler',
-    );
+    const unavailable = POOLED_LOCK_URL_REASON;
+    return {
+      unavailable,
+      run: (group) => Promise.reject(new ExclusiveLockUnavailableError(group, unavailable)),
+      close: () => Promise.resolve(),
+    };
   }
   const open = new Set<postgres.Sql>();
   const end = async (session: postgres.Sql) => {
@@ -89,10 +124,21 @@ export const createExclusiveLock = (options: {
       });
       open.add(session);
       try {
-        const [row] = await session<{ held: boolean }[]>`
-          SELECT pg_try_advisory_lock(hashtext(${exclusiveLockKey(group)})) AS held`;
+        const [row] = await session<{ held: boolean; pid: number }[]>`
+          SELECT pg_try_advisory_lock(hashtext(${exclusiveLockKey(group)})) AS held,
+                 pg_backend_pid() AS pid`;
         if (!row?.held) throw new ExclusiveBusyError(group);
-        return await work();
+        const holder = row.pid;
+        // The driver reconnects a dropped session on the next query, so a plain `SELECT 1` would
+        // pass on a new backend that holds nothing: the lock is alive while the backend is the one
+        // that took it.
+        const lockAlive = async () => {
+          const [now] = await session<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`.catch(
+            () => [],
+          );
+          if (now?.pid !== holder) throw new ExclusiveLockLostError(group);
+        };
+        return await work(lockAlive);
       } finally {
         await end(session);
       }

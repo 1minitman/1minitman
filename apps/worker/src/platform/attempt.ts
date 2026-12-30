@@ -1,5 +1,9 @@
 import type { Catalogue } from './catalogue';
-import { ExclusiveBusyError, type ExclusiveLock } from './exclusive-lock';
+import {
+  ExclusiveBusyError,
+  ExclusiveLockUnavailableError,
+  type ExclusiveLock,
+} from './exclusive-lock';
 import type { FailureNotifier, JobFailureReason } from './failure-notifier';
 import type { JobContext, JobDefinition } from './job';
 import { errorLabel } from './logger';
@@ -19,7 +23,7 @@ export interface Attempt {
 export type AttemptOutcome =
   | { status: 'completed'; outcome: 'done' | 'skipped_inactive' }
   | { status: 'failed'; outcome: 'retry' | 'exhausted' }
-  | { status: 'deadletter'; outcome: 'invalid_payload' };
+  | { status: 'deadletter'; outcome: 'invalid_payload' | 'exclusive_lock_unavailable' };
 
 export interface AttemptDeps {
   catalogue: Pick<Catalogue, 'get'>;
@@ -116,14 +120,18 @@ export const runAttempt = async (
   }
 
   const started = performance.now();
-  const handle = async () => {
+  const handle = async (lockAlive?: () => Promise<void>) => {
     await deps.beforeRun?.(deps.context);
-    await job.handle(payload, { ...deps.context, signal: attempt.signal });
+    await job.handle(payload, {
+      ...deps.context,
+      signal: attempt.signal,
+      ...(lockAlive ? { lockAlive } : {}),
+    });
   };
   try {
     if (!job.exclusive) await handle();
     else if (!deps.exclusiveLock) throw new Error(`${job.name} is exclusive and no lock is wired`);
-    else await deps.exclusiveLock.run(job.exclusive, handle);
+    else await deps.exclusiveLock.run(job.exclusive, (lockAlive) => handle(lockAlive));
   } catch (error) {
     // P-1286: another attempt of the group is running. The queue retries this one; it is no
     // failure to report until the retries run out.
@@ -133,6 +141,18 @@ export const runAttempt = async (
         group: error.group,
       });
       return { status: 'failed', outcome: 'retry' };
+    }
+    // P-1286: the lock cannot be taken on this worker's URL (a pooler). The job did not run; a
+    // retry would meet the same setting, so it fails now and raises `job.failed`.
+    if (error instanceof ExclusiveLockUnavailableError) {
+      logger.error('job refused: its exclusive lock is unavailable', {
+        ...fields,
+        group: error.group,
+        reason: error.reason,
+      });
+      deps.reporter.capture(error, tags);
+      await raiseFailure(deps, tags, 'exclusive_lock_unavailable');
+      return { status: 'deadletter', outcome: 'exclusive_lock_unavailable' };
     }
     return fail(error, 'handler');
   }
