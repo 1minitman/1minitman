@@ -196,7 +196,12 @@ export const PLACEHOLDER_COPY = {
   'web.title': 'GAP-MOD10-121',
   // P-1242 (TRX-1016; coordinator, 29 Dec 2026: the register is the owner's whole view of
   // placeholder copy, so the billing web app's older copy gaps join it)
-  // GAP-MOD10-108: 106 (P-0903 onwards, the billing web app's member wording, `web.billing.*`;
+  // GAP-MOD10-59: 2 (P-1285, TRX-1059: a web downgrade ends the paid plan at the period end and the
+  // member then chooses the lower plan; the old "<plan> starts on <date>" promised an automatic
+  // switch that does not happen. Coordinator, 30 Dec 2026: placeholders must at least be truthful)
+  'web.billing.manage.lower': 'GAP-MOD10-59',
+  'web.billing.manage.lowerDone': 'GAP-MOD10-59',
+  // GAP-MOD10-108: 104 (P-0903 onwards, the billing web app's member wording, `web.billing.*`;
   // en only)
   'web.billing.badge.alreadyPaid': 'GAP-MOD10-108',
   'web.billing.badge.closed': 'GAP-MOD10-108',
@@ -248,9 +253,7 @@ export const PLACEHOLDER_COPY = {
   'web.billing.manage.keepNote': 'GAP-MOD10-108',
   'web.billing.manage.keepPlan': 'GAP-MOD10-108',
   'web.billing.manage.kept': 'GAP-MOD10-108',
-  'web.billing.manage.lower': 'GAP-MOD10-108',
   'web.billing.manage.lowerConfirm': 'GAP-MOD10-108',
-  'web.billing.manage.lowerDone': 'GAP-MOD10-108',
   'web.billing.manage.notInGrace': 'GAP-MOD10-108',
   'web.billing.manage.nothingToKeep': 'GAP-MOD10-108',
   'web.billing.manage.open': 'GAP-MOD10-108',
@@ -404,6 +407,7 @@ export type PlaceholderGap =
   | 'GAP-MOD10-121'
   // P-1242: the billing web app's older copy gaps, ruled by api-coordinator on 29 Dec 2026.
   | 'GAP-MOD10-108'
+  | 'GAP-MOD10-59'
   | 'GAP-MOD10-111'
   | 'GAP-MOD03-83'
   | 'GAP-MOD03-85'
