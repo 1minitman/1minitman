@@ -87,25 +87,51 @@ describe('policy store', () => {
 });
 
 describe('reload on change', () => {
+  /**
+   * Behaves like Bun's client: the first connect opens with the first SUBSCRIBE and calls
+   * onconnect; a drop loses the server-side subscription but keeps the local listener record, and
+   * a SUBSCRIBE on top of that record delivers each message once per listener.
+   */
   const fakeSubscriber = () => {
-    const listeners = new Map<string, (message: string, channel: string) => void>();
+    const listeners = new Map<string, ((message: string, channel: string) => void)[]>();
+    let connected = false;
+    let live = false;
     const subscriber = {
       onconnect: null as PolicySubscriber['onconnect'],
       subscribe: (channel: string, listener: (message: string, channel: string) => void) => {
-        listeners.set(channel, listener);
+        if (!connected) {
+          connected = true;
+          (subscriber.onconnect as unknown as (() => void) | null)?.();
+        }
+        listeners.set(channel, [...(listeners.get(channel) ?? []), listener]);
+        live = true;
         return Promise.resolve(1);
       },
-      unsubscribe: (channel: string) => {
-        listeners.delete(channel);
+      unsubscribe: (channel: string, listener?: (message: string, channel: string) => void) => {
+        const left = listener ? (listeners.get(channel) ?? []).filter((l) => l !== listener) : [];
+        if (left.length > 0) listeners.set(channel, left);
+        else {
+          listeners.delete(channel);
+          live = false;
+        }
         return Promise.resolve();
       },
     };
-    const send = (message: string) =>
-      listeners.get(CONFIG_CHANGE_CHANNEL)?.(message, CONFIG_CHANGE_CHANNEL);
+    const send = (message: string) => {
+      if (!live) return;
+      for (const listener of listeners.get(CONFIG_CHANGE_CHANNEL) ?? [])
+        listener(message, CONFIG_CHANGE_CHANNEL);
+    };
+    /** The connection drops and comes back: the server forgot the subscription. */
+    const reconnect = () => {
+      live = false;
+      (subscriber.onconnect as unknown as (() => void) | null)?.();
+    };
     return {
       subscriber: subscriber as unknown as PolicySubscriber,
       listeners,
       send,
+      reconnect,
       raw: subscriber,
     };
   };
@@ -126,14 +152,65 @@ describe('reload on change', () => {
     expect(fake.raw.onconnect).toBeNull();
   });
 
-  test('a reconnect reloads, because a message sent while disconnected is lost', async () => {
+  test('the first connect neither reloads nor subscribes twice', async () => {
     let loads = 0;
     const store = createPolicyStore({ load: () => (loads++, Promise.resolve([])) });
     const fake = fakeSubscriber();
     await subscribeToPolicyChanges(fake.subscriber, store, quiet);
-    (fake.raw.onconnect as unknown as () => void)();
     await Bun.sleep(0);
+    expect(loads).toBe(0);
+    expect(fake.listeners.get(CONFIG_CHANGE_CHANNEL)).toHaveLength(1);
+  });
+
+  test('a reconnect subscribes again, then reloads (a message sent while down is lost)', async () => {
+    let loads = 0;
+    const store = createPolicyStore({ load: () => (loads++, Promise.resolve([])) });
+    const fake = fakeSubscriber();
+    const stop = await subscribeToPolicyChanges(fake.subscriber, store, quiet);
+    for (let drop = 1; drop <= 2; drop++) {
+      fake.reconnect();
+      await Bun.sleep(1);
+      expect(loads).toBe(2 * drop - 1);
+      // GAP-MOD00-28: still listening after the drop, and once, not twice.
+      expect(fake.listeners.get(CONFIG_CHANGE_CHANNEL)).toHaveLength(1);
+      fake.send(RATE_LIMIT_POLICIES_CHANGED);
+      await Bun.sleep(1);
+      expect(loads).toBe(2 * drop);
+    }
+    await stop();
+    expect(fake.listeners.size).toBe(0);
+  });
+
+  test('a failed subscribe after a reconnect is logged and tried again on the next one', async () => {
+    let loads = 0;
+    const store = createPolicyStore({ load: () => (loads++, Promise.resolve([])) });
+    const errors: string[] = [];
+    const logger = { ...quiet, error: (message: string) => void errors.push(message) };
+    const fake = fakeSubscriber();
+    await subscribeToPolicyChanges(fake.subscriber, store, logger);
+    const subscribe = fake.raw.subscribe;
+    fake.raw.subscribe = () => Promise.reject(new Error('connection lost'));
+    fake.reconnect();
+    await Bun.sleep(1);
+    expect(errors).toEqual(['rate-limit policy listener could not subscribe again']);
     expect(loads).toBe(1);
+    fake.raw.subscribe = subscribe;
+    fake.reconnect();
+    await Bun.sleep(1);
+    fake.send(RATE_LIMIT_POLICIES_CHANGED);
+    await Bun.sleep(1);
+    expect(loads).toBe(3);
+  });
+
+  test('stopping during a reconnect does not subscribe again', async () => {
+    const store = createPolicyStore({ load: () => Promise.resolve([]) });
+    const fake = fakeSubscriber();
+    const stop = await subscribeToPolicyChanges(fake.subscriber, store, quiet);
+    fake.reconnect();
+    await stop();
+    await Bun.sleep(1);
+    expect(fake.listeners.size).toBe(0);
+    expect(fake.raw.onconnect).toBeNull();
   });
 
   test('a failed reload is logged and the previous policies stay', async () => {

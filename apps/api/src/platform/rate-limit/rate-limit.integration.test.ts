@@ -291,6 +291,34 @@ describe.skipIf(!ready)('a changed row changes behaviour without a restart', () 
     expect(ttl).toBeGreaterThan(110_000);
     expect(ttl).toBeLessThanOrEqual(120_000);
   });
+
+  test('after the pub/sub connection drops it reloads, and still hears change messages (GAP-MOD00-28)', async () => {
+    const waitFor = async (want: number, what: string) => {
+      for (let i = 0; i < 250 && store!.get(key)?.maxRequests !== want; i++) await Bun.sleep(20);
+      if (store!.get(key)?.maxRequests !== want) throw new Error(`no ${what}`);
+    };
+    // Asked after its SUBSCRIBE, as the realtime test does; only this connection is dropped, since
+    // Redis is shared by every suite on the machine (P-1237).
+    const id = String(await subscriber.send('CLIENT', ['ID']));
+    // Changed with no message: only the reload after the reconnect can pick this up.
+    await admin!.db
+      .update(rateLimitPolicies)
+      .set({ maxRequests: 7, lockoutSeconds: null })
+      .where(eq(rateLimitPolicies.key, key));
+    await redis!.send('CLIENT', ['KILL', 'ID', id]);
+    await waitFor(7, 'reload after the reconnect');
+    // Before P-1314 the connection came back unsubscribed, so this message was never heard.
+    await admin!.db
+      .update(rateLimitPolicies)
+      .set({ maxRequests: 8 })
+      .where(eq(rateLimitPolicies.key, key));
+    for (let i = 0; i < 250 && store!.get(key)?.maxRequests !== 8; i++) {
+      // The SUBSCRIBE after the reconnect may still be in flight: publish until it is heard.
+      if (i % 25 === 0) await publishPolicyChange(redis!);
+      await Bun.sleep(20);
+    }
+    expect(store!.get(key)?.maxRequests).toBe(8);
+  });
 });
 
 describe.skipIf(!ready)('Redis rate limiter', () => {
