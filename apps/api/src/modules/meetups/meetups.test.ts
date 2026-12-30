@@ -88,13 +88,13 @@ const fake = (over: Partial<MeetupsStore> = {}) => {
   const store: MeetupsStore = {
     create: (_m, input) => {
       created.push(input);
-      return Promise.resolve(ok(ID));
+      return Promise.resolve(ok({ id: ID, groupId: null, cardId: null }));
     },
     read: () => Promise.resolve(meetup()),
     detail: () => Promise.resolve(detail()),
     respond: () => Promise.resolve(ok({ rsvpStatus: 'going', meetupStatus: 'accepted' })),
     propose: () => Promise.resolve(ok(PROPOSAL)),
-    cancel: () => Promise.resolve(ok(undefined)),
+    cancel: () => Promise.resolve(ok({ groupId: null, cardUnpinned: false })),
     cancelForPair: () => Promise.resolve(ok(1)),
     rsvp: () => Promise.resolve(rsvp(ME)),
     proposal: () =>
@@ -422,6 +422,61 @@ describe('the meet-up routes', () => {
       (await post(app, `/v1/meetups/${ID}/cancel`, {})).status,
     ];
     expect(statuses).toEqual([404, 404, 404]);
+  });
+
+  // P-1288 (GAP-MOD13-16, GAP-MOD12-42): the card is written in the store's transaction; the
+  // service sends its frames after the commit, only for a card posted or unpinned, and a frame
+  // that fails never fails the member's request.
+  test('a group event’s card frames go after the write: posted on create, unpinned on cancel; none for a date or an unchanged card; a failing frame is not the member’s error', async () => {
+    const GROUP = '0190a5a0-0000-7000-8000-000000000005';
+    const CARD = '0190a5a0-0000-7000-8000-000000000006';
+    const calls: string[][] = [];
+    const frames = (fail = false) => ({
+      posted: (actor: string, group: string, card: string) => {
+        calls.push(['posted', actor, group, card]);
+        return fail ? Promise.reject(new Error('socket down')) : Promise.resolve();
+      },
+      unpinned: (actor: string, group: string) => {
+        calls.push(['unpinned', actor, group]);
+        return fail ? Promise.reject(new Error('socket down')) : Promise.resolve();
+      },
+    });
+    const { store } = fake({
+      create: (_m, input) =>
+        Promise.resolve(
+          ok(
+            input.kind === 'group'
+              ? { id: ID, groupId: GROUP, cardId: CARD }
+              : { id: ID, groupId: null, cardId: null },
+          ),
+        ),
+      cancel: (_m, _id, note) =>
+        Promise.resolve(ok({ groupId: GROUP, cardUnpinned: note !== 'again' })),
+    });
+    const { conversation_id: _c, ...rest } = dateBody;
+    const group = { ...rest, kind: 'group' as const, group_id: GROUP, share_with_trusted: false };
+    const date = { ...dateBody, kind: 'date' as const, share_with_trusted: false };
+    for (const fail of [false, true]) {
+      const m = createMeetups({
+        store,
+        entitlements: slots(3) as never,
+        groupCards: frames(fail),
+      });
+      expect((await m.create(ME, group)).id).toBe(ID);
+      expect((await m.create(ME, date)).id).toBe(ID);
+      expect((await m.cancel(ME, ID, {})).id).toBe(ID);
+      expect((await m.cancel(ME, ID, { reason: 'again' })).id).toBe(ID);
+    }
+    expect(calls).toEqual([
+      ['posted', ME, GROUP, CARD],
+      ['unpinned', ME, GROUP],
+      ['posted', ME, GROUP, CARD],
+      ['unpinned', ME, GROUP],
+    ]);
+    // Without the frames port the writes still answer.
+    const bare = service(store);
+    expect((await bare.create(ME, group)).id).toBe(ID);
+    expect((await bare.cancel(ME, ID, {})).id).toBe(ID);
   });
 
   test('rule 29: cancelMeetupsForPair gives the number cancelled, and a refusal as its problem', async () => {

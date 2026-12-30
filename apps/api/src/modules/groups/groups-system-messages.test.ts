@@ -146,3 +146,33 @@ describe('postGroupSystemMessage', () => {
     ]).toEqual(['not_found', 'group_role_required', 'group_paused', 'not_found']);
   });
 });
+
+// P-1288 (GAP-MOD13-16): MOD-13 posts the card in its create's transaction, then announces it.
+describe('announcePosted', () => {
+  test('after MOD-13’s create commits: the card read back and announced; an unreadable card or a failing read sends nothing and never throws', async () => {
+    const fresh = serviceWith({});
+    await fresh.service.announcePosted(ACTOR, G, M);
+    const gone = serviceWith({ message: () => Promise.resolve(null) });
+    await gone.service.announcePosted(ACTOR, G, M);
+    const broken = serviceWith({ message: () => Promise.reject(new Error('db')) });
+    await broken.service.announcePosted(ACTOR, G, M);
+    const off = serviceWith({}, false);
+    await off.service.announcePosted(ACTOR, G, M);
+    expect({
+      fresh: fresh.published,
+      gone: gone.published,
+      broken: broken.published,
+      off: off.published,
+      written: fresh.calls,
+    }).toEqual({
+      fresh: [
+        [ACTOR, 'group.message.new'],
+        [U, 'group.message.new'],
+      ],
+      gone: [],
+      broken: [],
+      off: [],
+      written: [],
+    });
+  });
+});
