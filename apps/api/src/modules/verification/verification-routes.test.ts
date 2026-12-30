@@ -105,11 +105,15 @@ describe('the PM4 routes', () => {
     const logger = { warn: (...args: unknown[]) => warned.push(args) } as unknown as Logger;
     const response = await appWith({
       verification: fakeStore([]),
-      afterWithdraw: () => Promise.reject(new Error('redis down')),
+      // P-1328: a canary in the message; the log line carries the error's name only.
+      afterWithdraw: () =>
+        Promise.reject(new Error('redis down canary.member@example.com +447700900123')),
       logger,
     }).request('/v1/me/verification/face', { method: 'DELETE' });
     expect(response.status).toBe(204);
-    expect(warned).toEqual([['after-withdrawal step failed', { error: 'redis down' }]]);
+    expect(warned).toEqual([['after-withdrawal step failed', { error: 'Error' }]]);
+    expect(JSON.stringify(warned)).not.toContain('canary.member@example.com');
+    expect(JSON.stringify(warned)).not.toContain('447700900123');
     const thrown = await appWith({
       verification: fakeStore([]),
       afterWithdraw: () => Promise.reject('not an error'),

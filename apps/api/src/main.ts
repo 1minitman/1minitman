@@ -380,7 +380,7 @@ import {
 import { createRedisIdempotencyStore, IDEMPOTENCY_SETTINGS } from './platform/idempotency';
 import { REDIS_SETTINGS } from './platform/redis-timeouts';
 import { postgresRedirectCountStore } from './modules/redirect-events';
-import { createLogger } from './platform/logger';
+import { createLogger, errorLabel } from './platform/logger';
 import { createCursorCodec } from './platform/pagination';
 import {
   clampDownloadSeconds,
@@ -513,7 +513,7 @@ const liveSettings = createLiveSettings({
   read: remoteConfigRead(database),
   onError: (error) =>
     logger.warn('live settings refresh failed; keeping the last values', {
-      error: error instanceof Error ? error.message : String(error),
+      error: errorLabel(error),
     }),
 });
 const bodyLimitSetting = liveSettings.register(BODY_LIMIT_SETTINGS);
@@ -573,7 +573,7 @@ const entitlementSignal = createEntitlementSignal({
   timeoutMs: redisCommandTimeout,
   onError: (_memberId, error) =>
     logger.warn('entitlement signal failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: errorLabel(error),
     }),
 });
 
@@ -598,7 +598,7 @@ const memberEntitlements = createEntitlementResolver({
   onCacheError: (operation, error) =>
     logger.warn('entitlement cache unavailable, read from the database', {
       operation,
-      error: error instanceof Error ? error.message : String(error),
+      error: errorLabel(error),
     }),
 });
 const relay = createRedisRelay({
@@ -952,7 +952,9 @@ onAuditCommitted((rows) => {
         data: { id: String(row.id), action: row.action, created_at: row.createdAt.toISOString() },
         permission: AUDIT_APPENDED_PERMISSION,
       })
-      .catch((error: unknown) => logger.warn('audit.appended not published', { error }));
+      .catch((error: unknown) =>
+        logger.warn('audit.appended not published', { error: errorLabel(error) }),
+      );
   }
 });
 // P-1202 (TRX-976): the support inbox's events on the admin stream.
@@ -1118,7 +1120,7 @@ const deckChanged = redisDeckInvalidation(redis, {
   timeoutMs: redisCommandTimeout,
   onError: (error) =>
     logger.warn('deck lists not dropped', {
-      error: error instanceof Error ? error.message : String(error),
+      error: errorLabel(error),
     }),
 });
 // Nickname, location, consents and the legal read (MOD-03-API-03c).
@@ -1348,7 +1350,7 @@ const unreadBadge = redisUnreadBadge(redis, redisCommandTimeout);
 // The badge is a cached count: a failure to update it never fails the read (rule 23: no member data).
 const onBadgeError = (error: unknown) =>
   logger.warn('unread badge update failed', {
-    error: error instanceof Error ? error.message : String(error),
+    error: errorLabel(error),
   });
 // GAP-MOD07-20 (P-0775, TRX-550): what D7 and D4 show joins the served set, so liking back works;
 // the reaction still spends the day's quota (rule 10). A failed add is logged; the read stands.
@@ -1358,7 +1360,7 @@ const discoveryServedRecorder = createServedRecorder({
     withMemberTx(database, memberId, (tx) => memberLocalDay(tx, memberId, new Date())),
   onError: (error) =>
     logger.warn('served set not updated', {
-      error: error instanceof Error ? error.message : String(error),
+      error: errorLabel(error),
     }),
 });
 const discoverySpecProfiles = createSpecProfiles({
@@ -1381,7 +1383,7 @@ const discoveryLikes = createLikes({
 const discoveryPresence = redisPresence(redis, redisCommandTimeout, (command, error) =>
   logger.warn('redis refused a batched command; reading one key at a time', {
     command,
-    error: error instanceof Error ? error.message : String(error),
+    error: errorLabel(error),
   }),
 );
 const discoveryMatchViews = createMatchViews({
@@ -1405,7 +1407,7 @@ const discoveryDeck = createDeck({
   cache: redisDeckCache(redis, redisCommandTimeout, (command, error) =>
     logger.warn('redis refused a scripted command; writing the deck list in two steps', {
       command,
-      error: error instanceof Error ? error.message : String(error),
+      error: errorLabel(error),
     }),
   ),
   served: discovery.servedSet,
@@ -1424,7 +1426,7 @@ const discoveryDeck = createDeck({
   refill: redisRefillQueue({ redis, entitlements: deckEntitlements }),
   onRefillError: (error) =>
     logger.warn('feed refill request failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: errorLabel(error),
     }),
   // P-1150 (TRX-924): a read serves the page without the day's de-dup; a write answers 503.
   onServedSetError: (error, step) =>
@@ -1432,7 +1434,7 @@ const discoveryDeck = createDeck({
       step === 'read'
         ? 'served set unavailable, deck served without the day de-dup'
         : 'served set unavailable, deck page refused',
-      { error: error instanceof Error ? error.message : String(error) },
+      { error: errorLabel(error) },
     ),
   // P-1293 (TRX-1067): a deck cache read builds the list; a write after the page is recorded only logs.
   onDeckCacheError: (error, step) =>
@@ -1440,7 +1442,7 @@ const discoveryDeck = createDeck({
       step === 'read'
         ? 'deck cache unavailable, list built for this request'
         : 'deck cache not written, page served',
-      { error: error instanceof Error ? error.message : String(error) },
+      { error: errorLabel(error) },
     ),
 });
 
@@ -1878,7 +1880,7 @@ const app = createApp({
           await presence.activeStatusSaved(memberId, shown);
         } catch (error) {
           logger.warn('live presence not updated after a settings change', {
-            error: error instanceof Error ? error.message : String(error),
+            error: errorLabel(error),
           });
         }
       },
@@ -2081,7 +2083,7 @@ const app = createApp({
         await presence.saved(memberId, chosen);
       } catch (error) {
         logger.warn('live presence not updated after a status change', {
-          error: error instanceof Error ? error.message : String(error),
+          error: errorLabel(error),
         });
       }
     },
@@ -2115,7 +2117,7 @@ const app = createApp({
       // P-1298 (TRX-1072): the phone is verified; the pending key lapses with the code.
       onPendingDropError: (error) =>
         logger.warn('pending phone not removed after verification', {
-          error: error instanceof Error ? error.message : String(error),
+          error: errorLabel(error),
         }),
     }),
     ...(memberPhone ? { memberPhone } : {}),

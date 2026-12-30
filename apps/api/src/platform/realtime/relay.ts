@@ -1,5 +1,5 @@
 import type { RedisClient } from 'bun';
-import type { Logger } from '../logger';
+import { errorLabel, type Logger } from '../logger';
 import type { LiveNumber } from '../settings/live-settings';
 import { withTimeout } from './timeout';
 import { defaultRedisCommandTimeout } from '../redis-timeouts';
@@ -58,7 +58,7 @@ const createListenerTable = (logger: Logger) => {
           // One broken listener must not stop delivery to the others.
           logger.error('realtime listener failed', {
             channel,
-            error: error instanceof Error ? error.message : String(error),
+            error: errorLabel(error),
           });
         }
       }
@@ -155,7 +155,7 @@ export const createRedisRelay = ({
         .catch((error: unknown) =>
           logger.error('realtime relay could not subscribe again', {
             channel,
-            error: error instanceof Error ? error.message : String(error),
+            error: errorLabel(error),
           }),
         );
     }
@@ -181,7 +181,7 @@ export const createRedisRelay = ({
       await unsubscribe(channel).catch((error: unknown) =>
         logger.warn('realtime relay could not unsubscribe', {
           channel,
-          error: error instanceof Error ? error.message : String(error),
+          error: errorLabel(error),
         }),
       );
     },

@@ -279,7 +279,15 @@ describe('provider id tokens (MOD-03-API-06a; GAP-MOD03-27, -28, -33)', () => {
 
     const time = clock();
     const answers: [string, Fetch][] = [
-      ['down', () => Promise.reject(new Error('ECONNRESET'))],
+      [
+        'down',
+        () =>
+          Promise.reject(
+            Object.assign(new Error('read ECONNRESET canary.member@example.com'), {
+              code: 'ECONNRESET',
+            }),
+          ),
+      ],
       ['500', () => Promise.resolve(new Response('nope', { status: 500 }))],
       ['not json', () => Promise.resolve(new Response('<html>'))],
       ['no keys', () => Promise.resolve(new Response('{"other":1}'))],
@@ -299,7 +307,7 @@ describe('provider id tokens (MOD-03-API-06a; GAP-MOD03-27, -28, -33)', () => {
       );
     }
     expect(results).toEqual([
-      'unavailable:keys unreachable: ECONNRESET',
+      'unavailable:keys unreachable (ECONNRESET)',
       'unavailable:keys answered 500',
       'unavailable:keys malformed',
       'unavailable:keys malformed',

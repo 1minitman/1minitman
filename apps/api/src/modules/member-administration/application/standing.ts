@@ -1,5 +1,5 @@
 import { ProblemError } from '../../../platform/errors';
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 import {
   actionsFor,
   appealUntil,
@@ -82,7 +82,7 @@ export const createStandingService = ({
       return await legal.pendingFor(memberId);
     } catch (error) {
       logger.error('account status legal block unavailable, answering legal: null', {
-        error: error instanceof Error ? error.message : String(error),
+        error: errorLabel(error),
       });
       return null;
     }

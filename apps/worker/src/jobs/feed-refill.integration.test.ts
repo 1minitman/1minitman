@@ -47,12 +47,23 @@ const memoryRedis = (failSet: ReadonlySet<string> = new Set(), failServed = fals
         return Promise.resolve(rest.length);
       }
       if (command === 'SMISMEMBER') {
-        if (failServed) return Promise.reject(new Error('served set timed out'));
+        // P-1328: a canary in the message; the log line carries the label only.
+        if (failServed) {
+          return Promise.reject(
+            new Error('served set timed out canary.member@example.com +447700900123'),
+          );
+        }
         const set = sets.get(key!) ?? new Set<string>();
         return Promise.resolve(rest.map((value) => (set.has(value) ? 1 : 0)));
       }
       if (command === 'SET') {
-        if (failSet.has(key!)) return Promise.reject(new Error('redis write failed'));
+        if (failSet.has(key!)) {
+          return Promise.reject(
+            Object.assign(new Error('redis write failed canary.member@example.com'), {
+              code: 'ERR',
+            }),
+          );
+        }
         if (rest.includes('NX') && values.has(key!)) return Promise.resolve(null);
         values.set(key!, { value: rest[0]!, seconds: Number(rest[rest.indexOf('EX') + 1]) });
         return Promise.resolve('OK');
@@ -226,9 +237,14 @@ describe.skipIf(!databaseTestsReady)('feed.refill on PostgreSQL (P-0622)', () =>
     // Unreadable: stored as built, and said so.
     expect(logger.lines).toEqual([]);
     expect(await listFor([shown], true)).toEqual(all);
-    expect(logger.lines.map((line) => line.message)).toEqual([
-      'feed refill: served set unavailable, list stored as built',
+    expect(logger.lines).toEqual([
+      {
+        level: 'warn',
+        message: 'feed refill: served set unavailable, list stored as built',
+        fields: { error: 'Error' },
+      },
     ]);
+    expect(JSON.stringify(logger.lines)).not.toContain('canary.member@example.com');
     // Everyone served: stored as built, so the deck still says seen_all_today.
     expect(await listFor(all)).toEqual(all);
   });
@@ -257,7 +273,17 @@ describe.skipIf(!databaseTestsReady)('feed.refill on PostgreSQL (P-0622)', () =>
     const { redis, sets, values } = memoryRedis(new Set([feedCacheKey(failing, 'for_you')]));
     // A set keeps no order: both are popped in one batch, whichever comes first.
     sets.set(FEED_REFILL_SET, new Set([`${failing}:for_you:0:${DAY}`, `${good}:for_you:0:${DAY}`]));
-    expect(await refillFeeds(worker, redis)).toEqual({ rebuilt: 1, recent: 0, dropped: 1 });
+    const logger = recordingLogger();
+    expect(await refillFeeds(worker, redis, { logger })).toEqual({
+      rebuilt: 1,
+      recent: 0,
+      dropped: 1,
+    });
+    // P-1328: the failure is logged by its driver code, never its message.
+    expect(logger.lines).toEqual([
+      { level: 'warn', message: 'feed refill failed', fields: { error: 'ERR' } },
+    ]);
+    expect(JSON.stringify(logger.lines)).not.toContain('canary.member@example.com');
     expect(values.has(feedCacheKey(good, 'for_you'))).toBe(true);
     expect(values.has(feedCacheKey(failing, 'for_you'))).toBe(false);
   });
