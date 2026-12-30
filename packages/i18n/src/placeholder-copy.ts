@@ -5,11 +5,31 @@
  * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
  */
 export const PLACEHOLDER_COPY = {
-  // GAP-MOD02-10: 73 (P-1016, the console's own wording for API refusals; P-1056, A35's
+  // GAP-MOD02-10: 93 (P-1016, the console's own wording for API refusals; P-1056, A35's
   // fail-closed switch; P-1201, A27's audience and staff help; P-1208, A27's "No, then chat" count;
   // P-1203, A19's flagged store trials; P-1043, the export link's life, now at most an hour and set
   // by a key, so without a number; P-1209, A21's price warnings and approval notice; P-1207, A09's
-  // orders; P-1225, A21's matrix step-up and refusals; English only)
+  // orders; P-1225, A21's matrix step-up and refusals; P-1301, A19's unmatched-renewal refund
+  // refusal; P-1311, A19's waiting payments and the refund's renewal check; English only)
+  'admin.billing.pending': 'GAP-MOD02-10',
+  'admin.billing.pending_description': 'GAP-MOD02-10',
+  'admin.billing.pending_column_waiting': 'GAP-MOD02-10',
+  'admin.billing.pending_column_cause': 'GAP-MOD02-10',
+  'admin.billing.pending_column_next': 'GAP-MOD02-10',
+  'admin.billing.pending_cause_subscription_exists': 'GAP-MOD02-10',
+  'admin.billing.pending_cause_subscription_changed': 'GAP-MOD02-10',
+  'admin.billing.pending_cause_badge_unfulfilled': 'GAP-MOD02-10',
+  'admin.billing.pending_cause_renewal_unmatched': 'GAP-MOD02-10',
+  'admin.billing.pending_cause_other': 'GAP-MOD02-10',
+  'admin.billing.pending_next_investigate': 'GAP-MOD02-10',
+  'admin.billing.pending_next_refund': 'GAP-MOD02-10',
+  'admin.billing.pending_investigate': 'GAP-MOD02-10',
+  'admin.billing.pending_refund': 'GAP-MOD02-10',
+  'admin.billing.pending_empty': 'GAP-MOD02-10',
+  'admin.billing.refund_renewal_check_title': 'GAP-MOD02-10',
+  'admin.billing.refund_renewal_check_body': 'GAP-MOD02-10',
+  'admin.billing.refund_renewal_check_label': 'GAP-MOD02-10',
+  'admin.billing.refund_renewal_check_required': 'GAP-MOD02-10',
   'admin.audit_export.link_life': 'GAP-MOD02-10',
   'admin.common.problem_already_decided': 'GAP-MOD02-10',
   'admin.common.problem_already_paid': 'GAP-MOD02-10',
@@ -28,6 +48,7 @@ export const PLACEHOLDER_COPY = {
   'admin.common.problem_permission': 'GAP-MOD02-10',
   'admin.common.problem_privacy_request_open': 'GAP-MOD02-10',
   'admin.common.problem_quota_exhausted': 'GAP-MOD02-10',
+  'admin.common.problem_renewal_unmatched_review': 'GAP-MOD02-10',
   'admin.common.problem_restricted': 'GAP-MOD02-10',
   'admin.common.problem_store_billed': 'GAP-MOD02-10',
   'admin.common.problem_subscription_ending': 'GAP-MOD02-10',

@@ -42,6 +42,12 @@ export const AdminRefundCreateSchema = z
     access_action: z.enum(REFUND_ACCESS_ACTIONS).optional(),
     reason: AdminReasonSchema,
     approver_id: z.uuid().optional(),
+    /**
+     * P-1301 (TRX-1075): a payment kept as `renewal_unmatched` (a Flutterwave charge on the
+     * member's own live plan, P-1297) may be a real renewal. Its refund is refused with 409
+     * `renewal_unmatched_review` unless this is `true`, after the admin has checked the plan.
+     */
+    confirm_unmatched_renewal: z.boolean().optional(),
   })
   .openapi('AdminRefundCreate');
 
@@ -396,13 +402,21 @@ export const AdminTransactionDetailSchema = z
   })
   .openapi('AdminTransactionDetail');
 
-/** Why a paid row waits (GAP-MOD10-29, GAP-MOD10-60; `transactions.failure_code`). */
+/**
+ * Why a paid row waits (GAP-MOD10-29, GAP-MOD10-60; `transactions.failure_code`).
+ * `renewal_unmatched` (P-1297, P-1301): a Flutterwave charge on the member's own live plan, which
+ * may be a real renewal; it is looked into before any refund.
+ */
 export const PENDING_CAUSES = [
   'subscription_exists',
   'subscription_changed',
   'badge_unfulfilled',
+  'renewal_unmatched',
   'other',
 ] as const;
+
+/** P-1301: what settles a waiting row: look into it first, or refund it. */
+export const PENDING_NEXT_STEPS = ['investigate', 'refund'] as const;
 
 export const AdminPendingFulfilmentQuerySchema = z.object({
   ...directedListQuerySchema(['fulfilment_pending_at:asc'], 'fulfilment_pending_at:asc').shape,
@@ -411,8 +425,15 @@ export const AdminPendingFulfilmentSchema = z
   .object({
     transaction: AdminTransactionSchema,
     cause: z.enum(PENDING_CAUSES),
+    /**
+     * P-1301 (TRX-1075): `investigate` for a `renewal_unmatched` row (check the member's plan before
+     * any refund; its refund needs `confirm_unmatched_renewal`), `refund` for every other row.
+     */
+    next_step: z.enum(PENDING_NEXT_STEPS),
     /** The refund form that settles it (A20, MOD-10-API-08): `POST` there with this transaction. */
     refund_path: z.literal('/admin/v1/billing/refunds'),
+    /** P-1301: the transaction's own A19 detail route (`GET /admin/v1/billing/transactions/{id}`). */
+    investigate_path: z.string(),
   })
   .openapi('AdminPendingFulfilment');
 export const AdminPendingFulfilmentPageSchema = cursorPage(AdminPendingFulfilmentSchema).openapi(

@@ -1768,9 +1768,12 @@ export interface components {
         AdminPendingFulfilment: {
             transaction: components["schemas"]["AdminTransaction"];
             /** @enum {string} */
-            cause: "subscription_exists" | "subscription_changed" | "badge_unfulfilled" | "other";
+            cause: "subscription_exists" | "subscription_changed" | "badge_unfulfilled" | "renewal_unmatched" | "other";
+            /** @enum {string} */
+            next_step: "investigate" | "refund";
             /** @enum {string} */
             refund_path: "/admin/v1/billing/refunds";
+            investigate_path: string;
         };
         AdminInvoicePage: {
             items: components["schemas"]["AdminInvoice"][];
@@ -1996,6 +1999,7 @@ export interface components {
             reason: string;
             /** Format: uuid */
             approver_id?: string;
+            confirm_unmatched_renewal?: boolean;
         };
         AdminRefundRetry: {
             reason: string;

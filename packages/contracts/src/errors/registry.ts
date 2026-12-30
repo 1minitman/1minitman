@@ -147,6 +147,7 @@ export const PROBLEM_CODES = {
   already_paid: def('domain', 409, 'refresh', 'Already paid'),
   subscription_exists: def('domain', 409, 'refresh', 'Subscription exists'),
   store_billed: def('domain', 409, 'never', 'Store billed'),
+  renewal_unmatched_review: def('domain', 409, 'fix', 'Renewal to review'),
   trial_already_used: def('domain', 409, 'never', 'Trial already used'),
   verification_required: def('domain', 403, 'upgrade', 'Verification required'),
   web_only: def('domain', 403, 'never', 'Web checkout only'),

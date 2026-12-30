@@ -30,6 +30,11 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web-plan ha
     createPaymentLink: () => Promise.reject(new Error('not used')),
     verifyByReference: (ref) => Promise.resolve(payments.get(ref) ?? null),
     subscriptionOf: (id) => Promise.resolve(`9${id}`),
+    // P-1292: recurring charges are verified by id; nothing is listed unless a test says so.
+    verifyById: (id) =>
+      Promise.resolve([...payments.values()].find((payment) => payment.id === id) ?? null),
+    subscriptionIdsOf: () => Promise.resolve([]),
+    chargeIdsOf: () => Promise.resolve([]),
     cancelSubscription: (id) => {
       cancelled.push(id);
       return Promise.resolve();

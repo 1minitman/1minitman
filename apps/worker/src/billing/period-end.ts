@@ -28,11 +28,7 @@ import { planName } from './member-copy';
 // this job never interleave.
 
 /** Rows considered per page. */
-export let PERIOD_END_BATCH = 200;
-/** Tests only: a small page proves the paging. */
-export const setPeriodEndBatchForTest = (n: number) => {
-  PERIOD_END_BATCH = n;
-};
+export const PERIOD_END_BATCH = 200;
 
 export interface PeriodEndDeps {
   database: Database;
@@ -133,10 +129,13 @@ export const runBillingPeriodEnd = async (
   {
     signal,
     onlyUsers,
+    batch = PERIOD_END_BATCH,
   }: {
     signal?: AbortSignal;
     /** Tests only: consider these members' subscriptions and no others. */
     onlyUsers?: readonly string[];
+    /** Rows per page; tests pass a small one to prove the paging (reviewer, #1223). */
+    batch?: number;
   } = {},
 ): Promise<PeriodEndOutcome> => {
   const { database } = deps;
@@ -154,7 +153,7 @@ export const runBillingPeriodEnd = async (
        WHERE s.provider = 'flutterwave' AND s.status IN ('active', 'cancelled')
          AND s.cancel_at_period_end AND s.current_period_end <= ${now.toISOString()}::timestamptz
          ${scoped}
-       ORDER BY s.current_period_end, s.id LIMIT ${PERIOD_END_BATCH}`;
+       ORDER BY s.current_period_end, s.id LIMIT ${batch}`;
     let progressed = 0;
     for (const { id, user_id } of due) {
       if (signal?.aborted) return outcome;
@@ -175,7 +174,7 @@ export const runBillingPeriodEnd = async (
         }),
       );
     }
-    if (due.length < PERIOD_END_BATCH || progressed === 0) break;
+    if (due.length < batch || progressed === 0) break;
   }
   return outcome;
 };

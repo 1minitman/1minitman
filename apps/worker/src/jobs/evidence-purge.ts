@@ -104,6 +104,8 @@ export interface EvidencePurgeOptions {
   objects: EvidenceObjects;
   now?: Date;
   signal?: AbortSignal;
+  /** P-1300: checked before each batch; throws once the job's lock is lost (P-1286). */
+  lockAlive?: () => Promise<void>;
   /** Tests only: assets per transaction. */
   batchSize?: number;
   /** Tests only: the bound on one storage delete; otherwise `vendors.r2.timeout_ms` (P-1005). */
@@ -147,6 +149,7 @@ export const purgeUnattachedEvidence = async (
     options.deleteTimeoutMs ?? (await readVendorTimeoutSql(database.sql, 'vendors.r2.timeout_ms'));
   for (let i = 0; i < EVIDENCE_PURGE_MAX_BATCHES; i += 1) {
     if (signal?.aborted) break;
+    await options.lockAlive?.();
     const claimed = await withWorkerTx(database, async (tx) => {
       const rows = (await tx.execute(sql`
         SELECT o_id::text AS id, o_storage_key AS key
@@ -190,7 +193,9 @@ export interface EvidencePurgeDeps {
 export const createEvidencePurge = (deps: EvidencePurgeDeps) =>
   defineJob({
     name: 'media.evidence_purge',
-    async handle(_payload, { database, logger, signal }) {
+    // P-1300 (TRX-1074): never at the same time as the other nightly data-destruction jobs.
+    exclusive: 'data-destruction',
+    async handle(_payload, { database, logger, signal, lockAlive }) {
       const [config] = await database.sql<{ value: unknown }[]>`
         SELECT value FROM remote_config WHERE key = ${EVIDENCE_PURGE_DAYS_KEY}`;
       if (parseEvidencePurgeDays(config?.value ?? null) === null) {
@@ -211,6 +216,7 @@ export const createEvidencePurge = (deps: EvidencePurgeDeps) =>
         ...deps.run,
         objects: storage.objects,
         ...(signal ? { signal } : {}),
+        ...(lockAlive ? { lockAlive } : {}),
       });
       logger.info('media.evidence_purge finished', { ...outcome });
     },

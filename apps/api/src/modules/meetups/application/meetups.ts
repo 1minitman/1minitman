@@ -1,6 +1,7 @@
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import type { MeetupRefusal, RaiseEscalationInput, RsvpAnswer } from '@1minitman/db';
 import { ProblemError } from '../../../platform/errors';
+import { assertMayPost } from '../../groups';
 import type {
   CheckinRow,
   MeetupDetailRow,
@@ -16,7 +17,9 @@ import type {
 // contract's problems. Reads run under 0142's row security (0150's group rule), so a meet-up the
 // member may not read is a 404, never a hint that it exists. A group event's pinned card (MOD-12's
 // D13 slot) is posted with the meet-up and unpinned with its cancel, in the same transaction
-// (P-1288; GAP-MOD13-16, GAP-MOD12-42); its frames go after the commit.
+// (P-1288; GAP-MOD13-16, GAP-MOD12-42); its frames go after the commit. The card is a post into
+// the room, so its owner or admin creator needs `groups.post` in every group, by the send's own
+// check (DEC-031; P-1304, P-1306).
 
 export interface MeetupsDeps {
   store: MeetupsStore;
@@ -210,6 +213,17 @@ export const createMeetups = (deps: MeetupsDeps) => {
 
   /** POST /v1/meetups (rules 1–5, 8): the new meet-up. */
   const create = async (memberId: string, body: CreateMeetupBody) => {
+    if (body.kind === 'group' && body.group_id) {
+      // DEC-031 (P-1306, TRX-1080): the card is a post into the room, so its creator passes the
+      // send's own check (MOD-12 rule 10, P-1304): an owner or admin without groups.post gets 403
+      // `entitlement` (upsell D15) in every group, before anything is written. Only the owner or
+      // an admin may create (rule 3), so a plain member, or a caller without an active
+      // membership, gets `create_meetup()`'s answer as before.
+      const context = await deps.store.groupPostContext(memberId, body.group_id);
+      if (context && context.role !== 'member') {
+        await assertMayPost(deps.entitlements, memberId, context);
+      }
+    }
     // MOD-08 rule 8: a date that opens a thread for the member takes a slot; Gold (null) is
     // unlimited. Group events take none.
     let slotLimit: number | null = null;

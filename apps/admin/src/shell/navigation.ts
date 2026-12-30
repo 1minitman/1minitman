@@ -149,6 +149,8 @@ export const NAVIGATION: NavGroup[] = [
           '/revenue/subscriptions',
           '/revenue/transactions',
           '/revenue/invoices',
+          // P-1311: A19's waiting payments.
+          '/revenue/pending',
           // P-0911: A19's operations.
           '/revenue/drift',
           '/revenue/webhooks',

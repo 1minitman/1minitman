@@ -4,6 +4,7 @@ import { runBriefingRefresh } from '../billing/briefing-refresh';
 import { runEntitlementsReconcile } from '../billing/entitlements-reconcile';
 import { runBillingGrace, type GraceDeps } from '../billing/grace';
 import { runBillingPeriodEnd } from '../billing/period-end';
+import { runRenewalWatch } from '../billing/renewal-watch';
 import { runInvoices, type InvoiceStorage } from '../billing/invoices';
 import { runLapsePurge } from '../billing/lapse-purge';
 import { loadEnv } from '../config/env';
@@ -46,6 +47,8 @@ export const createBillingGrace = (options: {
             logger,
             notify: (memberId) => entitlements?.changed(memberId) ?? Promise.resolve(),
             afterLapse: options.afterLapse ?? (() => Promise.resolve()),
+            // P-1292 (ruling 9): the one alert for a web plan ended with no renewal.
+            notifier: postgresFailureNotifier(database),
           },
           signal ? { signal } : {},
         );
@@ -87,6 +90,35 @@ export const createBillingPeriodEnd = (options: { redis: () => SignalRedis | nul
   });
 
 export const billingPeriodEnd = createBillingPeriodEnd({ redis: signalRedisFromProcess });
+
+/**
+ * `billing.renewal_watch` (P-1292, TRX-1066; GAP-MOD10-124): hourly (migration 0351), the backstop
+ * for a web renewal whose webhook never came. It only reads Flutterwave and writes hand-offs that
+ * `billing.sync` applies. Without the Flutterwave key it does nothing.
+ */
+export const createRenewalWatch = (options: {
+  flutterwave: () => Parameters<typeof runRenewalWatch>[0]['flutterwave'];
+}) =>
+  defineJob({
+    name: 'billing.renewal_watch',
+    expireInSeconds: 1800,
+    async handle(_payload, { database, logger }) {
+      const outcome = await runRenewalWatch({
+        database,
+        flutterwave: options.flutterwave(),
+        logger,
+      });
+      if (outcome === 'not_configured') {
+        logger.warn('billing.renewal_watch skipped: Flutterwave is not configured');
+        return;
+      }
+      logger.info('billing.renewal_watch finished', { ...outcome });
+    },
+  });
+
+export const billingRenewalWatch = createRenewalWatch({
+  flutterwave: () => flutterwaveFromProcess().flutterwave,
+});
 
 /** `billing.trial_reminder`: N16 once, in the 24 hours before a store trial's charge. */
 export const billingTrialReminder = defineJob({

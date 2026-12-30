@@ -299,6 +299,8 @@ describe('Flutterwave webhooks (P-0512)', () => {
       'refund',
       'refund-check',
       'uncancel',
+      'renewal-poll',
+      'renewal-missed',
     ]) {
       const squat = JSON.stringify({ event, data: { id: 'fw.abc', tx_ref: 'fw.abc' } });
       expect((await send(app, squat, HASH)).status).toBe(400);
@@ -327,10 +329,13 @@ describe('Flutterwave webhooks (P-0512)', () => {
     expect(
       (await send(app, JSON.stringify({ event: 'charge.completed', data: {} }), HASH)).status,
     ).toBe(400);
+    // P-1292 (TRX-1066): a charge with no reference (a recurring one may have none) is stored and
+    // processed; billing.sync verifies it by its id.
     expect(
       (await send(app, JSON.stringify({ event: 'charge.completed', data: { id: 3 } }), HASH))
         .status,
-    ).toBe(400);
+    ).toBe(200);
+    expect(enqueued).toHaveLength(1);
     const port = createFlutterwaveWebhookVendor({ secret: HASH });
     expect({ provider: port.provider, path: port.path, on: port.available?.() }).toEqual({
       provider: 'flutterwave',

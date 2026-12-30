@@ -269,4 +269,31 @@ describe.skipIf(!databaseTestsReady)('media.evidence_purge', () => {
     expect(line).toBeDefined();
     expect(JSON.stringify(logger.lines)).not.toContain(old.key);
   });
+
+  test('a lost lock stops the run before the next batch; the asset stays for the retry (P-1300)', async () => {
+    const user = await member();
+    const old = await evidence(user, 40);
+    const { objects, deletes } = memoryStore();
+    await expect(
+      withRemoteConfigForTest({ [EVIDENCE_PURGE_DAYS_KEY]: 30 }, () =>
+        purgeUnattachedEvidence(worker, {
+          objects,
+          now,
+          onlyIds: [old.id],
+          lockAlive: () => Promise.reject(new Error('lock lost')),
+        }),
+      ),
+    ).rejects.toThrow('lock lost');
+    expect(await exists(old.id)).toBe(true);
+    expect(deletes).toEqual([]);
+    const outcome = await withRemoteConfigForTest({ [EVIDENCE_PURGE_DAYS_KEY]: 30 }, () =>
+      purgeUnattachedEvidence(worker, {
+        objects,
+        now,
+        onlyIds: [old.id],
+        lockAlive: () => Promise.resolve(),
+      }),
+    );
+    expect(outcome).toMatchObject({ deleted: 1 });
+  });
 });

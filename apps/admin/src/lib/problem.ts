@@ -124,6 +124,7 @@ export const ADMIN_PROBLEM_WORDING: Readonly<Record<string, MessageKey>> = {
   permission: 'admin.common.problem_permission',
   privacy_request_open: 'admin.common.problem_privacy_request_open',
   quota_exhausted: 'admin.common.problem_quota_exhausted',
+  renewal_unmatched_review: 'admin.common.problem_renewal_unmatched_review',
   restricted: 'admin.common.problem_restricted',
   store_billed: 'admin.common.problem_store_billed',
   subscription_ending: 'admin.common.problem_subscription_ending',

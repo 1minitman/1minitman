@@ -46,7 +46,8 @@ export const createFlutterwaveWebhookVendor = ({ secret }: { secret: string }): 
     if (typeof body.event !== 'string' || (typeof id !== 'number' && typeof id !== 'string')) {
       return null;
     }
-    if (typeof body.data?.tx_ref !== 'string') return null;
+    // P-1292 (TRX-1066; GAP-MOD10-124): a recurring charge may carry no reference of ours, or none
+    // at all; it is stored and `billing.sync` verifies it by Flutterwave's transaction id.
     const eventId = `${body.event}:${String(id)}`;
     // The hand-off ids are the API's own rows: an outside body never takes one, so it cannot hold
     // a member's reference or subscription ahead of the hand-off.
