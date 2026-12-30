@@ -363,8 +363,15 @@ export const AdminFeedbackItemSchema = z
     platform: z.enum(FEEDBACK_PLATFORMS).nullable(),
     app_version: z.string().nullable(),
     created_at: timestamp,
+    /** The support ticket opened from it (P-1323, GAP-MOD14-43), or null. */
+    ticket_id: z.uuid().nullable(),
   })
   .openapi('AdminFeedbackItem');
+
+/** P-1323 (GAP-MOD14-43): the ticket opened from a feedback row. */
+export const AdminFeedbackTicketSchema = z
+  .object({ ticket_id: z.uuid() })
+  .openapi('AdminFeedbackTicket');
 
 export const AdminFeedbackWeekSchema = z
   .object({

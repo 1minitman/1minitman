@@ -5028,6 +5028,8 @@ export interface components {
             app_version: string | null;
             /** Format: date-time */
             created_at: string;
+            /** Format: uuid */
+            ticket_id: string | null;
         };
         AdminFeedbackWeek: {
             week: string;
@@ -5035,6 +5037,10 @@ export interface components {
             week_start: string;
             count: number;
             average_rating: number;
+        };
+        AdminFeedbackTicket: {
+            /** Format: uuid */
+            ticket_id: string;
         };
         AdminGrantPage: {
             items: components["schemas"]["AdminGrant"][];

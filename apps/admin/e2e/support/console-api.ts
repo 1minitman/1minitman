@@ -579,6 +579,7 @@ const DEFAULTS: Record<string, Handler> = {
 
 const PATTERNS: [RegExp, string][] = [
   [/^\/admin\/v1\/saved-views\/[0-9a-f-]{36}$/, '/admin/v1/saved-views/{view_id}'],
+  [/^\/admin\/v1\/feedback\/[0-9a-f-]{36}\/ticket$/, '/admin/v1/feedback/{id}/ticket'],
   [
     /^\/admin\/v1\/i18n\/[a-zA-Z0-9_.-]+\/(en|pcm|fr)\/review$/,
     '/admin/v1/i18n/{key}/{locale}/review',

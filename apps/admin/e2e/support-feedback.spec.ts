@@ -1,10 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 import { answerApprovals } from './support/approvals';
-import { fakeConsoleApi, type FakeState } from './support/console-api';
+import { fakeConsoleApi, problem, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { answerRbac } from './support/rbac';
 import { mockSystem } from './support/shell';
-import { FEEDBACK_MEMBER, answerSupportFeedback } from './support/support-feedback';
+import {
+  FEEDBACK_MEMBER,
+  FEEDBACK_TICKET,
+  OPENED_TICKET,
+  answerSupportFeedback,
+} from './support/support-feedback';
 
 // Admin spec A27 `/support/feedback` (MOD-14-ADM, P-0744; MOD-14-API-04; TRX-521).
 
@@ -56,9 +61,33 @@ test.describe('member feedback (A27, P-0744)', () => {
     );
     await expect(page.getByTestId('feedback.table')).toContainText('Account deleted');
     await expect(page.getByTestId('feedback.table')).not.toContainText(FEEDBACK_MEMBER);
-    // A global admin sees all: no scope note. No create-ticket action (GAP-MOD14-43).
+    // A global admin sees all: no scope note.
     await expect(page.getByTestId('feedback.scope')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /ticket/i })).toHaveCount(0);
+    // P-1323 (GAP-MOD14-43): two rows can open a ticket; the gone member's cannot; the oldest has one.
+    await expect(page.getByTestId('feedback.open_ticket')).toHaveCount(2);
+    await expect(page.getByTestId('feedback.ticket')).toHaveAttribute(
+      'href',
+      `/support/inbox/${FEEDBACK_TICKET}`,
+    );
+  });
+
+  test('P-1323: "Open a ticket" opens one with a key and goes to it in the inbox', async ({
+    page,
+  }) => {
+    const console = await open(page);
+    await page.getByTestId('feedback.open_ticket').first().click();
+    await expect(page).toHaveURL((url) => url.pathname === `/support/inbox/${OPENED_TICKET}`);
+    expect(console.keys('POST /admin/v1/feedback/{id}/ticket')).toEqual([expect.any(String)]);
+  });
+
+  test('P-1323: a ticket opened meanwhile elsewhere is said, and the row then links to it', async ({
+    page,
+  }) => {
+    const console = await open(page);
+    console.answer('POST /admin/v1/feedback/{id}/ticket', () => problem(409, 'already_requested'));
+    await page.getByTestId('feedback.open_ticket').first().click();
+    await expect(page.getByText('A ticket was already opened from this feedback.')).toBeVisible();
+    await expect(page).toHaveURL(/\/support\/feedback/);
   });
 
   test('without users.read a member is an id, not a link', async ({ page }) => {
