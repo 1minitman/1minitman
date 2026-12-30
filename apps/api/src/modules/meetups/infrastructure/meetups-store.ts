@@ -13,8 +13,11 @@ import {
   type Tx,
 } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
+import { postgresGroupCardWrites, type GroupCardWrites } from '../../groups';
 import type {
+  CancelledMeetup,
   CheckinRow,
+  CreatedMeetup,
   MeetupDetailRow,
   MeetupRow,
   MeetupsStore,
@@ -27,6 +30,11 @@ import type {
 // under 0142's row security with 0150's group rule, so what comes back is what the member may see
 // (rule 19: never an RSVP of a member blocked with them). No location of a member is read here: a
 // venue's point is a public place.
+//
+// A group event's pinned card (P-1288, TRX-1062; GAP-MOD13-16, GAP-MOD12-42) is MOD-12's, written
+// in the same transaction through `GroupCardWrites`: create posts it as the creator, so the
+// meet-up and its card commit or roll back together; a cancel unpins it as the cancelling member
+// when they still reach the group (else the cancel stands and `meetup.reminders` unpins it).
 
 const rows = async <T>(tx: Tx, query: SQL) => (await tx.execute(query)) as unknown as T[];
 
@@ -169,7 +177,10 @@ const ownCheckin = async (
     : null;
 };
 
-export const postgresMeetupsStore = (database: Database): MeetupsStore => {
+export const postgresMeetupsStore = (
+  database: Database,
+  cards: GroupCardWrites = postgresGroupCardWrites,
+): MeetupsStore => {
   const as = <T>(memberId: string, run: (tx: Tx) => Promise<T>) =>
     withMemberTx(database, memberId, run);
 
@@ -180,7 +191,17 @@ export const postgresMeetupsStore = (database: Database): MeetupsStore => {
 
   return {
     create: (memberId, input) =>
-      as(memberId, (tx) => createMeetup(tx, { actorId: memberId, ...input })),
+      as(memberId, async (tx) => {
+        const written = await createMeetup(tx, { actorId: memberId, ...input });
+        if (!written.ok) return written;
+        const groupId = input.kind === 'group' ? input.groupId : null;
+        const value: CreatedMeetup = {
+          id: written.value,
+          groupId,
+          cardId: groupId ? await cards.post(tx, memberId, groupId, written.value) : null,
+        };
+        return { ok: true as const, value };
+      }),
     read: (memberId, meetupId) => as(memberId, (tx) => read(tx, meetupId)),
     detail: (memberId, meetupId) =>
       as(memberId, async (tx): Promise<MeetupDetailRow | null> => {
@@ -219,7 +240,21 @@ export const postgresMeetupsStore = (database: Database): MeetupsStore => {
     propose: (memberId, meetupId, startsAt) =>
       as(memberId, (tx) => proposeMeetupTime(tx, { actorId: memberId, meetupId, startsAt })),
     cancel: (memberId, meetupId, note) =>
-      as(memberId, (tx) => cancelMeetup(tx, { actorId: memberId, meetupId, note })),
+      as(memberId, async (tx) => {
+        const written = await cancelMeetup(tx, { actorId: memberId, meetupId, note });
+        if (!written.ok) return written;
+        const [row] = await rows<{ group_id: string | null }>(
+          tx,
+          sql`SELECT m.group_id::text AS group_id FROM meetups m
+               WHERE m.id = ${meetupId}::uuid AND m.kind = 'group'`,
+        );
+        const groupId = row?.group_id ?? null;
+        const value: CancelledMeetup = {
+          groupId,
+          cardUnpinned: groupId ? await cards.unpin(tx, memberId, groupId, meetupId) : false,
+        };
+        return { ok: true as const, value };
+      }),
     cancelForPair: (memberId, otherId) =>
       as(memberId, (tx) => cancelMeetupsForPair(tx, { actorId: memberId, otherId })),
     rsvp: (memberId, meetupId) =>

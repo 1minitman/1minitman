@@ -38,6 +38,12 @@ export interface PhoneStepDeps {
   limit: PhoneStepLimiter;
   allowedCountries: () => Promise<readonly string[]>;
   now?: () => Date;
+  /**
+   * P-1298 (TRX-1072): the pending number could not be removed after the phone was verified. The
+   * number is saved by then and the key lapses with the code, so the confirm still answers 200
+   * (coordinator, 30 Dec 2026); this only reports it.
+   */
+  onPendingDropError?: (error: unknown) => void;
 }
 
 const refuseOverLimit = async (
@@ -157,7 +163,11 @@ export const createPhoneStep = (deps: PhoneStepDeps) => {
         await deps.tracking.markStepDone(tx.tx, memberId, 'phone');
         return deps.tracking.readApplicationView(tx.tx, memberId);
       });
-      await deps.pending.drop(input.challengeId);
+      try {
+        await deps.pending.drop(input.challengeId);
+      } catch (error) {
+        deps.onPendingDropError?.(error);
+      }
       // The application after the step; null when the phone was verified outside one.
       return { application: saved };
     },

@@ -178,6 +178,7 @@ const SESSION_ONLY_OPERATIONS = [
   'POST /admin/v1/notifications/read-all',
   'POST /admin/v1/notifications/{notification_id}/read',
   'POST /admin/v1/saved-views',
+  'POST /admin/v1/search',
   'POST /admin/v1/security-alerts/{alert_id}/respond',
 ];
 

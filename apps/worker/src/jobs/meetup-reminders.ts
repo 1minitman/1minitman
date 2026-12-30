@@ -30,6 +30,8 @@ export interface MeetupRemindersOutcome {
   datesExpired: number;
   /** Meet-ups completed this run; each owes the EV6 prompt (GAP-MOD13-06). */
   completed: number;
+  /** Group event cards unpinned this run: their meet-up is cancelled or over (GAP-MOD12-42). */
+  cardsUnpinned: number;
 }
 
 /** `enqueueNotification`'s shape, so a test can make the enqueue fail. */
@@ -143,7 +145,9 @@ export const remindGroupEvent = async (
  * - group events starting within 24 hours, not yet reminded: N08 to their recipients
  *   (`remindGroupEvent`);
  * - dates still `proposed` or `new_time_suggested` past `invite_expires_at`: `expired`;
- * - meet-ups `scheduled` or `accepted` past `ends_at`: `completed` (TRX-058).
+ * - meet-ups `scheduled` or `accepted` past `ends_at`: `completed` (TRX-058);
+ * - P-1288 (GAP-MOD12-42): a group event's pinned card whose meet-up is cancelled, completed or
+ *   past its end is unpinned (`unpinEndedCards`).
  * A cancelled, expired or completed meet-up is never touched again. The two notices the state
  * changes owe are counted while GAP-MOD13-06 is open.
  */
@@ -168,6 +172,7 @@ export const sendMeetupReminders = async (
     membersNotified: 0,
     datesExpired: 0,
     completed: 0,
+    cardsUnpinned: 0,
   };
 
   const due = await database.sql<{ id: string }[]>`
@@ -214,7 +219,39 @@ export const sendMeetupReminders = async (
       RETURNING id`),
   );
   outcome.completed = completed.length;
+  if (signal?.aborted) return outcome;
+
+  outcome.cardsUnpinned = await unpinEndedCards(database, scope);
   return outcome;
+};
+
+/**
+ * GAP-MOD12-42 (P-1288, TRX-1062): a group meet-up's card leaves the pinned strip once the meet-up
+ * is over: `completed`, `expired`, or past `ends_at` before the step above has marked it. A
+ * cancelled one's card was unpinned by its cancel (the API, in the cancel's transaction); this also
+ * unpins one the cancelling member could no longer reach, or one pinned again afterwards. The
+ * worker's own login, which bypasses row security, writes `is_pinned` directly: no definer is
+ * needed, and no card is posted here (GAP-MOD12-43). No frame is sent: the card still shows the
+ * meet-up's state, and clients re-read the strip. A batch per run; the next run takes the rest.
+ */
+export const unpinEndedCards = async (
+  database: Database,
+  scope: readonly string[] | null = null,
+): Promise<number> => {
+  const unpinned = await withWorkerTx(database, (tx) =>
+    tx.execute(sql`
+      UPDATE group_messages x SET is_pinned = false
+       WHERE (x.group_id, x.id, x.created_at) IN (
+         SELECT gm.group_id, gm.id, gm.created_at FROM group_messages gm
+           JOIN meetups m ON m.id = gm.meetup_id AND m.group_id = gm.group_id
+          WHERE gm.is_pinned AND gm.kind = 'system'
+            AND (m.status IN ('cancelled', 'completed', 'expired') OR m.ends_at < now())
+            ${scope ? sql`AND m.id = ANY(${`{${scope.join(',')}}`}::uuid[])` : sql``}
+          ORDER BY gm.group_id, gm.id LIMIT ${MEETUP_REMINDER_BATCH}
+          FOR UPDATE OF gm SKIP LOCKED)
+      RETURNING x.id`),
+  );
+  return unpinned.length;
 };
 
 export const meetupReminders = defineJob({

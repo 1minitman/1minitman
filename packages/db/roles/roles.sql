@@ -831,9 +831,9 @@ GRANT EXECUTE ON FUNCTION
   admin_issue_recovery_codes(uuid, bytea[]), age_years(date, date), app_current_user_id(),
   app_env(), compute_member_role(uuid, timestamptz), config_int(text, integer),
   content_run_schedule(), content_workflow_tables(), daily_spec_cap(member_role_t),
-  has_legal_hold(text, uuid), jsonb_has_secret_keys(jsonb), monthly_partition_retention(text),
-  offer_end_expired(), offer_issue_code(uuid), security_incident_ref(bigint),
-  site_path(text, text, text), uuid_v7(timestamptz)
+  has_legal_hold(text, uuid), jsonb_has_secret_keys(jsonb), legal_hold_ref(bigint),
+  monthly_partition_retention(text), offer_end_expired(), offer_issue_code(uuid),
+  security_incident_ref(bigint), site_path(text, text, text), uuid_v7(timestamptz)
   TO app_api, app_admin_api, app_worker;
 GRANT EXECUTE ON FUNCTION app_current_user_id(), app_env(), compute_member_role(uuid, timestamptz)
   TO app_readonly;

@@ -86,9 +86,26 @@ export interface CreateMeetupRequest {
   slotLimit: number | null;
 }
 
+/**
+ * A meet-up written (P-1288, GAP-MOD13-16): a group event's pinned card is posted in the same
+ * transaction, as its creator; null for a date.
+ */
+export interface CreatedMeetup {
+  id: string;
+  groupId: string | null;
+  cardId: string | null;
+}
+
+/** A cancel written (P-1288, GAP-MOD12-42): whether a group event's card was unpinned with it. */
+export interface CancelledMeetup {
+  groupId: string | null;
+  cardUnpinned: boolean;
+}
+
 /** Meet-up reads and 0154's writes, each in the member's own transaction. */
 export interface MeetupsStore {
-  create(memberId: string, input: CreateMeetupRequest): Promise<MeetupWrite<string>>;
+  /** `create_meetup()`; for a group event, its pinned card too, or neither. */
+  create(memberId: string, input: CreateMeetupRequest): Promise<MeetupWrite<CreatedMeetup>>;
   /** Null: no such meet-up, or not one the member may read (404). */
   read(memberId: string, meetupId: string): Promise<MeetupRow | null>;
   detail(memberId: string, meetupId: string): Promise<MeetupDetailRow | null>;
@@ -99,7 +116,12 @@ export interface MeetupsStore {
     addedToCalendar: boolean,
   ): Promise<MeetupWrite<RespondMeetupResult>>;
   propose(memberId: string, meetupId: string, startsAt: Date): Promise<MeetupWrite<string>>;
-  cancel(memberId: string, meetupId: string, note: string | null): Promise<MeetupWrite<void>>;
+  /** `cancel_meetup()`; a group event's card is unpinned in the same transaction when it can be. */
+  cancel(
+    memberId: string,
+    meetupId: string,
+    note: string | null,
+  ): Promise<MeetupWrite<CancelledMeetup>>;
   /** Rule 29: the open dates between the member and `otherId`, in the member's request. */
   cancelForPair(memberId: string, otherId: string): Promise<MeetupWrite<number>>;
   /** The member's own RSVP row and the proposal written, after a write (null when not readable). */

@@ -319,6 +319,17 @@ describe('the owner and admin routes', () => {
     ]);
   });
 
+  // P-1288 (GAP-MOD12-42): MOD-13's cancel unpins the card in its own transaction, then asks for
+  // the group.updated fan-out.
+  test("announceUpdated: MOD-13's unpin sends group.updated to the audience, each with their own membership", async () => {
+    const made = appWith({});
+    await made.manage.announceUpdated(ME, G);
+    expect(made.published.map(([userId, type]) => [userId, type])).toEqual([
+      [ME, 'group.updated'],
+      [U, 'group.updated'],
+    ]);
+  });
+
   test("MOD-13's card port, the detail's version, and a fan-out that cannot be read never fails the change", async () => {
     const made = appWith({});
     const pinned = await made.manage.setGroupCardPinned(G, {

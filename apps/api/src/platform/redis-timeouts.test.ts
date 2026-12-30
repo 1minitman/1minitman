@@ -96,7 +96,8 @@ describe('a getter given as timeoutMs is read at each command', () => {
   test('pending phones keep their own 500 ms as a floor under a smaller live value', async () => {
     const phones = redisPendingPhones(hungRedis as never, () => 20);
     const started = performance.now();
-    expect(await failure(phones.get('c'))).toBe('pending phone store timed out');
+    // P-1298 (TRX-1072): the timeout answers as the 503 problem, never the bare error.
+    expect(await failure(phones.get('c'))).toBe('Dependency unavailable');
     expect(performance.now() - started).toBeGreaterThanOrEqual(500 - 5); // PENDING_PHONE_TIMEOUT_MS
   });
 

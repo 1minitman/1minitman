@@ -22,6 +22,7 @@
   "h3.shots.add": "Add a screenshot ({count} of {max})",
   "h3.shots.item": "Screenshot {n}",
   "h3.shots.remove": "Remove",
+  "h3.shots.removeLabel": "Remove screenshot {n} of {count}",
   "h3.shots.uploading": "Adding your screenshot…",
   "h3.shots.pending": "Your screenshots are still being checked. Try again in a moment."
 }

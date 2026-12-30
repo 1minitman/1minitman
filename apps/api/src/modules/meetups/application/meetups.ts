@@ -14,8 +14,9 @@ import type {
 // rules 1–8 and 29; TRX-340). Every write is one call of migration 0154's definers, which re-check
 // everything under a lock; this layer reads the slot entitlement and maps their refusals to the
 // contract's problems. Reads run under 0142's row security (0150's group rule), so a meet-up the
-// member may not read is a 404, never a hint that it exists. The group event card waits for
-// MOD-12-API-07 (GAP-MOD13-16).
+// member may not read is a 404, never a hint that it exists. A group event's pinned card (MOD-12's
+// D13 slot) is posted with the meet-up and unpinned with its cancel, in the same transaction
+// (P-1288; GAP-MOD13-16, GAP-MOD12-42); its frames go after the commit.
 
 export interface MeetupsDeps {
   store: MeetupsStore;
@@ -26,6 +27,15 @@ export interface MeetupsDeps {
    * never fails the member's request.
    */
   escalationRaised?: (escalationId: string) => Promise<void>;
+  /**
+   * P-1288: the group's frames after a card is posted (`group.message.new`) or unpinned
+   * (`group.updated`) and the write has committed. Absent, no frame goes (clients refetch); a
+   * failure never fails the member's request.
+   */
+  groupCards?: {
+    posted(actorId: string, groupId: string, messageId: string): Promise<void>;
+    unpinned(actorId: string, groupId: string): Promise<void>;
+  };
 }
 
 export interface CreateMeetupBody {
@@ -223,7 +233,11 @@ export const createMeetups = (deps: MeetupsDeps) => {
       slotLimit,
     });
     if (!written.ok) throw problemFor(written.refusal);
-    return meetupView(await read(memberId, written.value), memberId);
+    const { id, groupId, cardId } = written.value;
+    if (groupId && cardId) {
+      await deps.groupCards?.posted(memberId, groupId, cardId).catch(() => {});
+    }
+    return meetupView(await read(memberId, id), memberId);
   };
 
   /** GET /v1/meetups/{id}. */
@@ -269,6 +283,10 @@ export const createMeetups = (deps: MeetupsDeps) => {
   ) => {
     const written = await deps.store.cancel(memberId, meetupId, body.reason ?? null);
     if (!written.ok) throw problemFor(written.refusal);
+    const { groupId, cardUnpinned } = written.value;
+    if (groupId && cardUnpinned) {
+      await deps.groupCards?.unpinned(memberId, groupId).catch(() => {});
+    }
     return meetupView(await read(memberId, meetupId), memberId);
   };
 

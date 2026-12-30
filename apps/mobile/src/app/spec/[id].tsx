@@ -164,15 +164,23 @@ export default function SpecProfileScreen() {
   });
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.D4">
-      <View className="flex-row items-center justify-between px-4">
-        <AuthHeader onBack={() => router.back()} title="" />
-        <Button
-          ref={sheetOpenerRef}
-          label={t('spec.more')}
-          variant="ghost"
-          testID="spec.more"
-          onPress={() => setActions(true)}
-        />
+      {/* P-1295 (TRX-1069): the header's title area takes only the room left, so More (Hide,
+          Block, Report) is always on screen; it was pushed past the right edge (AuthHeader's
+          title grows to the full row). */}
+      <View className="flex-row items-center justify-between px-4" testID="spec.header">
+        <View className="min-w-0 flex-1">
+          <AuthHeader onBack={() => router.back()} title="" />
+        </View>
+        <View className="shrink-0" testID="spec.moreBox">
+          <Button
+            ref={sheetOpenerRef}
+            label={t('spec.more')}
+            accessibilityLabel={fillMessage(t('chat.optionsFor'), { name: profile.nickname })}
+            variant="ghost"
+            testID="spec.more"
+            onPress={() => setActions(true)}
+          />
+        </View>
       </View>
       <ScrollView contentContainerClassName="pb-6">
         {photos.length > 0 ? (

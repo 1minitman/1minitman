@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { AccessibilityInfo, Dimensions } from 'react-native';
 import SpecProfileScreen, { PHOTO_WINDOW } from '@/app/spec/[id]';
 import { discoveryCalls, react, type SpecProfile } from '@/lib/discovery';
@@ -246,6 +246,22 @@ describe('D4 a spec profile', () => {
     await fireEvent.press(screen.getByTestId('spec.react.like'));
     expect(await screen.findByTestId('spec.failure')).toBeOnTheScreen();
     expect(mockRouter.back).not.toHaveBeenCalled();
+  });
+
+  it('P-1274 (G2): More says whose options they are; it still reads More and opens the sheet', async () => {
+    await open();
+    await screen.findByText('Amaka, 27');
+    const more = screen.getByRole('button', { name: 'Options for Amaka' });
+    expect(more).toHaveTextContent('More');
+    await fireEvent.press(more);
+    expect(screen.getByTestId('spec.actions')).toBeOnTheScreen();
+  });
+
+  it('P-1274 (G3): the header has no empty heading for a screen reader to stop on', async () => {
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(screen.getByRole('button', { name: 'Back' })).toBeOnTheScreen();
+    expect(screen.queryAllByRole('header').filter((el) => !el.props.children)).toEqual([]);
   });
 
   it('Hide, from the actions sheet: out of the deck, back, the member not told', async () => {
@@ -556,5 +572,27 @@ describe('D4 a spec profile', () => {
     expect(screen.getByTestId('spec.photo.0.later')).toBeOnTheScreen();
     expect(screen.getByTestId('spec.photo.3')).toBeOnTheScreen();
     expect(PHOTO_WINDOW).toBe(1);
+  });
+});
+
+// P-1295 (TRX-1069): D4's More (Hide, Block, Report) lay mostly past the right edge on an iPhone
+// 16e and an Android Pixel 7: the header's title area grew to the whole row. Jest does not lay
+// views out, so this holds the structure that keeps it on screen; the bounds are checked on
+// devices (375, 390 and 430 pt, text scale 1 and 1.5).
+describe('P-1295: D4 header', () => {
+  it('the title area takes only the room left; More keeps its own size, outside it', async () => {
+    await open();
+    const more = await screen.findByTestId('spec.more');
+    const box = screen.getByTestId('spec.moreBox');
+    expect(box.props.className).toContain('shrink-0');
+    expect(within(box).getByTestId('spec.more')).toBe(more);
+    const header = screen.getByTestId('spec.header');
+    const titleArea = header.children.find(
+      (child) => typeof child !== 'string' && child.props.className?.includes('flex-1'),
+    );
+    expect(titleArea && typeof titleArea !== 'string' ? titleArea.props.className : '').toContain(
+      'min-w-0',
+    );
+    expect(within(header).getByTestId('nav.back')).toBeOnTheScreen();
   });
 });

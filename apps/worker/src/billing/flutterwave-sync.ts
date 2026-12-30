@@ -99,6 +99,11 @@ export const applyFlutterwave = async (
   now: Date,
   /** Re-activation for a suspension's resume (P-0522); absent, a resume waits for it. */
   control: FlutterwaveSubscriptionControl | null = null,
+  /**
+   * P-1297 (TRX-1071): told when the payment is recorded but its event must wait for an admin
+   * (the caller marks the event failed for good, which `webhooks.retry` alerts once).
+   */
+  onParked: (code: string) => void = () => {},
 ): Promise<string> => {
   if (payload.source === 'cancel' || payload.source === 'downgrade') {
     return applyPlanChange(tx, client, payload.source, payload.data ?? {});
@@ -240,6 +245,23 @@ export const applyFlutterwave = async (
       },
     );
   if (!sub) {
+    // P-1297 (TRX-1071; GAP-MOD10-124): a payment on the member's OWN live Flutterwave
+    // subscription is no second plan: it is a recurring charge that came back with our first
+    // checkout's meta. Stopping "the subscription it started" would stop the member's own plan.
+    // It is kept for an admin (`renewal_unmatched`, in A19's pending list), its event is parked
+    // and alerted once, nothing is granted and nothing is stopped. P-1292 will apply such charges
+    // as renewals. A payment that started a different subscription is still stopped below.
+    const [own] = await tx<{ id: string }[]>`
+      SELECT id::text AS id FROM subscriptions
+       WHERE user_id = ${member}::uuid AND provider = 'flutterwave'
+         AND provider_subscription_id = ${subscriptionId} AND status IN ${tx(LIVE)}`;
+    if (own) {
+      await tx`
+        UPDATE transactions SET failure_code = 'renewal_unmatched', fulfilment_pending_at = now()
+         WHERE id = ${paid.id}::uuid`;
+      onParked('renewal_unmatched');
+      return member;
+    }
     await tx`
       UPDATE transactions SET failure_code = 'subscription_exists', fulfilment_pending_at = now()
        WHERE id = ${paid.id}::uuid`;

@@ -184,6 +184,9 @@ interface Options {
   /** P-1183: the cached list's age in seconds (default 0) and the day it was built for. */
   cachedAge?: number;
   cachedDay?: string;
+  /** P-1293: the deck cache and the quota port used in place of the in-memory ones. */
+  deckCache?: DeckCache;
+  quotaPort?: DeckDeps['quota'];
 }
 
 /** P-1183: the harness's clock (epoch ms) and the local day its reader answers. */
@@ -249,7 +252,7 @@ const harness = (options: Options = {}) => {
       sensitiveSets: () => Promise.resolve(new Map([['faith', 'faith']])),
       hasConsent: (m, k) => Promise.resolve((options.consentHeld?.[m] ?? []).includes(k)),
     },
-    cache,
+    cache: options.deckCache ?? cache,
     served: options.servedSet ?? {
       has: (_m, target) => Promise.resolve(served.has(target)),
       which: (_m, targets) => Promise.resolve(new Set(targets.filter((t) => served.has(t)))),
@@ -311,7 +314,7 @@ const harness = (options: Options = {}) => {
         Promise.resolve(options.restricted === true && scope === 'discovery'),
     },
     entitlements: { international: () => Promise.resolve(options.international ?? false) },
-    quota: {
+    quota: options.quotaPort ?? {
       remaining: () => Promise.resolve(options.quota ?? { used: 3, limit: 25, remaining: 22 }),
       outstanding: () => Promise.resolve(options.outstanding ?? 0),
       capProblem: (_m, used, limit) => Promise.resolve({ upsell: 'B0', limit, used }),
@@ -331,6 +334,8 @@ const harness = (options: Options = {}) => {
       : {}),
     onServedSetError: (error, step) =>
       calls.push(`served ${step} error ${(error as Error).message}`),
+    onDeckCacheError: (error, step) =>
+      calls.push(`deck cache ${step} error ${(error as Error).message}`),
     now: () => NOW,
     stamp: () => `b${(stamps += 1)}`,
   };
@@ -1015,6 +1020,133 @@ describe('the served set timing out (P-1150)', () => {
     expect(reported).toEqual(['SMISMEMBER']);
     expect(stalled.sent.filter((command) => command === 'SISMEMBER')).toHaveLength(12);
     expect(calls.some((call) => call.includes('error'))).toBe(false);
+  });
+});
+
+// P-1293 (TRX-1067): the rest of the deck's Redis under the same stall, through the real adapters:
+// the outstanding count (SMEMBERS on the served set) and the deck cache (GET, SET, EVAL). Each is
+// P-1150's rule: never a 500. The load run's one 500 was the SMEMBERS (P-1269 §10).
+const stalledDeckRedis = (stalled: readonly string[], seeded?: CachedDeck) => {
+  const map = new Map<string, string>();
+  if (seeded) map.set(deckCacheKey(VIEWER, 'for_you'), encodeDeck(seeded));
+  const sent: string[] = [];
+  const stall = <T>(command: string, answer: () => T): Promise<T> => {
+    sent.push(command);
+    return stalled.includes(command) ? new Promise(() => undefined) : Promise.resolve(answer());
+  };
+  return {
+    sent,
+    map,
+    redis: {
+      get: (key: string) => stall('GET', () => map.get(key) ?? null),
+      set: (key: string, value: string) => stall('SET', () => (map.set(key, value), 'OK')),
+      exists: () => Promise.resolve(false),
+      send: (command: string, args: string[]) =>
+        stall(command, () => {
+          if (command === 'EVAL') {
+            const [, , key = '', prefix = '', value = ''] = args;
+            if (!(map.get(key) ?? '').startsWith(prefix)) return 0;
+            map.set(key, value);
+            return 1;
+          }
+          return 1;
+        }),
+    },
+  };
+};
+
+describe('the rest of the deck timing out (P-1293)', () => {
+  const twelve = Array.from({ length: 12 }, (_, i) => candidate(i + 1));
+  const capped = { used: 3, limit: 25, remaining: 22 };
+  const quotaOver = (redis: { send(command: string, args: string[]): Promise<unknown> }) =>
+    specQuotaPort({
+      database: {} as Database,
+      quota: {
+        remaining: () => Promise.resolve(capped),
+        capPayload: () => ({ upsell: '', used: 0, limit: 0 }),
+      } as never,
+      ledger: { role: () => Promise.reject(new Error('unused')) },
+      redis: redis as never,
+      timeoutMs: 5,
+    });
+
+  test('a capped member whose outstanding count times out gets the page: none outstanding, the reads stopped, never a 500', async () => {
+    const stalled = stalledRedis(['SMEMBERS']);
+    const { deck, calls } = harness({
+      cached: twelve,
+      refill: 'ok',
+      servedSet: redisServedSet(stalled.redis, 5),
+      quotaPort: quotaOver(stalled.redis),
+    });
+    const page = (await deck.deck(VIEWER, 'for_you')) as { cards: { user_id: string }[] };
+    expect(page.cards.map((card) => card.user_id)).toEqual(
+      twelve.slice(0, 10).map((c) => c.userId),
+    );
+    expect(calls).toContain('served read error served set timed out');
+    // P-1150: after the failed read no other served-set read waits out its own timeout.
+    expect(stalled.sent).not.toContain('SMISMEMBER');
+    // The page is still recorded, so the member can react to it.
+    expect(stalled.sent).toContain('SADD');
+  });
+
+  test('positive control: with the served set answering, the count and the reads run and nothing is reported', async () => {
+    const stalled = stalledRedis([]);
+    const { deck, calls } = harness({
+      cached: twelve,
+      refill: 'ok',
+      servedSet: redisServedSet(stalled.redis, 5),
+      quotaPort: quotaOver(stalled.redis),
+    });
+    expect(((await deck.deck(VIEWER, 'for_you')) as { cards: unknown[] }).cards).toHaveLength(10);
+    expect(stalled.sent).toEqual(['SMEMBERS', 'SMISMEMBER', 'SADD', 'EXPIRE']);
+    expect(calls.filter((call) => call.includes('error'))).toEqual([]);
+  });
+
+  test('a deck cache read that times out builds the list and serves it', async () => {
+    const stalled = stalledDeckRedis(['GET']);
+    const { deck, calls } = harness({
+      candidates: twelve,
+      deckCache: redisDeckCache(stalled.redis, 5),
+    });
+    const page = (await deck.deck(VIEWER, 'for_you')) as { cards: unknown[] };
+    expect(page.cards).toHaveLength(10);
+    expect(calls).toContain('deck cache read error deck cache timed out');
+    expect(calls).toContain('query for_you 50');
+    // The built list is written as usual.
+    expect(stalled.sent).toContain('SET');
+  });
+
+  test('a deck cache write that times out, after the page is recorded, still serves the page', async () => {
+    const stalled = stalledDeckRedis(['SET']);
+    const { deck, calls, served } = harness({
+      candidates: twelve,
+      deckCache: redisDeckCache(stalled.redis, 5),
+    });
+    const page = (await deck.deck(VIEWER, 'for_you')) as { cards: unknown[] };
+    expect(page.cards).toHaveLength(10);
+    expect(calls).toContain('deck cache write error deck cache timed out');
+    expect(served.size).toBe(10);
+  });
+
+  test('a compare-and-set (P-1183 keep, EVAL) that times out still serves the page', async () => {
+    const stalled = stalledDeckRedis(['EVAL'], {
+      candidates: twelve,
+      // A stored list's stamp is a UUID (the format's header).
+      stamp: crypto.randomUUID(),
+      day: DAY,
+      builtAt: NOW,
+    });
+    const { deck, calls, served } = harness({
+      refill: 'ok',
+      deckCache: redisDeckCache(stalled.redis, 5),
+    });
+    const page = (await deck.deck(VIEWER, 'for_you')) as { cards: { user_id: string }[] };
+    expect(page.cards.map((card) => card.user_id)).toEqual(
+      twelve.slice(0, 10).map((c) => c.userId),
+    );
+    expect(stalled.sent).toContain('EVAL');
+    expect(calls).toContain('deck cache write error deck cache timed out');
+    expect(served.size).toBe(10);
   });
 });
 

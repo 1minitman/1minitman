@@ -55,6 +55,13 @@ export type PostGroupSystemMessage = (
 ) => Promise<{ message: GroupMessageView; replayed: boolean }>;
 
 export const createGroupSystemMessages = (deps: GroupSystemMessagesDeps) => {
+  const publish = flagGatedPublish(deps.flags, deps.publish);
+  const announce = (actorId: string, groupId: string, message: GroupMessageView) =>
+    announceGroupFrame({ ...deps, publish }, actorId, groupId, message.id, {
+      type: 'group.message.new',
+      data: { message },
+    });
+
   const postGroupSystemMessage: PostGroupSystemMessage = async (groupId, input) => {
     const posted = await deps.store.postSystem(
       input.actorId,
@@ -66,16 +73,27 @@ export const createGroupSystemMessages = (deps: GroupSystemMessagesDeps) => {
     const row = await deps.store.message(input.actorId, groupId, posted.value.messageId);
     if (!row) throw new ProblemError('not_found');
     const message = groupMessageView(row);
-    if (!posted.value.replayed) {
-      const publish = flagGatedPublish(deps.flags, deps.publish);
-      await announceGroupFrame({ ...deps, publish }, input.actorId, groupId, message.id, {
-        type: 'group.message.new',
-        data: { message },
-      });
-    }
+    if (!posted.value.replayed) await announce(input.actorId, groupId, message);
     return { message, replayed: posted.value.replayed };
   };
-  return { postGroupSystemMessage };
+
+  /**
+   * P-1288 (GAP-MOD13-16): after MOD-13's `create` commits a group meet-up and its card in one
+   * transaction (`GroupCardWrites.post`), the card's `group.message.new` frame, as above. Best
+   * effort: a card that cannot be read back sends nothing, and a failure is logged by its kind
+   * only, never the member's request.
+   */
+  const announcePosted = async (actorId: string, groupId: string, messageId: string) => {
+    try {
+      const row = await deps.store.message(actorId, groupId, messageId);
+      if (row) await announce(actorId, groupId, groupMessageView(row));
+    } catch (error) {
+      deps.logger.warn('group card frame not sent', {
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+    }
+  };
+  return { postGroupSystemMessage, announcePosted };
 };
 
 export type GroupSystemMessages = ReturnType<typeof createGroupSystemMessages>;

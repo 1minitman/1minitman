@@ -10,6 +10,7 @@ import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import { expiryOf } from './flutterwave-sync';
+import { retryFailedWebhooks } from './webhooks-retry';
 import { syncRevenueCatEvents } from './revenuecat-sync';
 
 // MOD-10-API-04a (P-0512; rules 1, 3, 4, 19; TRX-302; GAP-MOD10-48) on PostgreSQL with 0115's
@@ -317,6 +318,73 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
     const rows = await flagged(user);
     expect(rows).toHaveLength(2);
     expect(rows.filter((r) => r.code === 'subscription_exists' && r.pending)).toHaveLength(1);
+  });
+
+  test('P-1297: a charge on the member’s own live subscription that carries our checkout meta is parked, never stopped; nothing granted', async () => {
+    const user = await member();
+    const premium = await subscribed(user);
+    // A recurring charge that came back with the first checkout's meta: `subscriptionOf` names the
+    // member's own live subscription.
+    const chargeId = String(Math.floor(Math.random() * 1e9));
+    const own: FlutterwaveClient = {
+      ...flutterwave,
+      subscriptionOf: (id) => Promise.resolve(id === chargeId ? premium.provider : `9${id}`),
+    };
+    const event = await stored(paid(user, 'premium_monthly', 250, { id: chargeId }), 'webhook');
+    expect(await run([event], { client: own })).toEqual({
+      processed: 0,
+      failed: 1,
+      waiting: false,
+    });
+    // The member's own subscription is not stopped, and the row is untouched.
+    expect(await stopEvent(premium.provider)).toBeNull();
+    const [row] = await worker.sql<{ status: string; provider: string; ends: string }[]>`
+      SELECT status::text AS status, provider_subscription_id AS provider,
+             current_period_end::text AS ends
+        FROM subscriptions WHERE user_id = ${user}::uuid`;
+    expect(row).toEqual({ status: 'active', provider: premium.provider, ends: premium.ends });
+    const now = await state(user);
+    expect(now.subs).toEqual([{ status: 'active', plan: 'premium' }]);
+    // Nothing granted: the one grant is the first payment's.
+    const [grants] = await worker.sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM entitlement_grants
+       WHERE user_id = ${user}::uuid AND source = 'subscription'`;
+    expect(grants!.n).toBe(1);
+    // The payment is recorded and waits for an admin; the event is parked for good.
+    expect(await flagged(user)).toEqual([
+      { code: null, pending: false },
+      { code: 'renewal_unmatched', pending: true },
+    ]);
+    const parked = await eventRow(event);
+    expect(parked.status).toBe('failed');
+    expect(parked.log.at(-1)).toMatchObject({ error: 'renewal_unmatched', permanent: true });
+    // …and is alerted once by webhooks.retry, never retried.
+    const alerts: string[] = [];
+    const notifier = {
+      jobFailed: (failure: { reason?: string }) => (
+        alerts.push(failure.reason ?? ''),
+        Promise.resolve({ notified: 1 })
+      ),
+    };
+    expect(
+      await retryFailedWebhooks({ database: worker, notifier }, { onlyEvents: [event] }),
+    ).toMatchObject({ requeued: 0, refused: 1, permanent: 1 });
+    expect(alerts).toEqual(['permanent_refusal']);
+  });
+
+  test('P-1297 control: a genuine second checkout that started a different subscription is still stopped; the member’s own is not', async () => {
+    const user = await member();
+    const premium = await subscribed(user);
+    const second = await stored(paid(user, 'premium_monthly', 250), 'verify');
+    expect(await run([second])).toMatchObject({ processed: 1, failed: 0 });
+    const [refused] = await worker.sql<{ provider: string }[]>`
+      SELECT provider_transaction_id AS provider FROM transactions
+       WHERE user_id = ${user}::uuid AND failure_code = 'subscription_exists'`;
+    expect(refused).toBeDefined();
+    expect(`9${refused!.provider}`).not.toBe(premium.provider);
+    expect(await stopEvent(`9${refused!.provider}`)).not.toBeNull();
+    expect(await stopEvent(premium.provider)).toBeNull();
+    expect((await state(user)).subs).toEqual([{ status: 'active', plan: 'premium' }]);
   });
 
   test('the customer is checked against the address the checkout was made out to', async () => {
