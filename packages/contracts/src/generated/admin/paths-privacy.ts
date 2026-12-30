@@ -671,7 +671,7 @@ export interface paths {
         head?: never;
         /**
          * Release a legal hold
-         * @description Rule 27. An approval request (202) under `privacy.legal_holds` to release a `live` hold, or a `pending_approval` hold whose placement request expired undecided (an abandoned request must not keep a member’s data forever; coordinator, 20 Dec 2026). The hold protects until a second admin approves; then it is `released`, with the requester as `released_by` and the note as `release_note`. 404 when there is no such hold; 409 `illegal_state` when it cannot be released (already released or rejected, or its placement still waits for a decision). Changing `review_at` is not offered (GAP-MOD16-52). Audited as `privacy.legal_hold.release.request`, then `privacy.legal_hold.release`.
+         * @description Rule 27. An approval request (202) under `privacy.legal_holds` to release a `live` hold, or a `pending_approval` hold whose placement request expired undecided (an abandoned request must not keep a member’s data forever; coordinator, 20 Dec 2026). The hold protects until a second admin approves; then it is `released`, with the requester as `released_by` and the note as `release_note`. 404 when there is no such hold; 409 `illegal_state` when it cannot be released (already released or rejected, or its placement still waits for a decision). A new review date is `POST /privacy/legal-holds/{id}/review-date`. Audited as `privacy.legal_hold.release.request`, then `privacy.legal_hold.release`.
          */
         patch: {
             parameters: {
@@ -782,6 +782,134 @@ export interface paths {
                 };
             };
         };
+        trace?: never;
+    };
+    "/admin/v1/privacy/legal-holds/{id}/review-date": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change a legal hold’s review date
+         * @description Rule 27 (P-1322, GAP-MOD16-52). An approval request (202) under `privacy.legal_holds`, the same path as placing, for a new `review_at` on a `live` hold; it must be in the future when asked (422) and again when the approved change runs. The hold keeps its placing approval. 404 when there is no such hold; 409 `illegal_state` when it is not live (released, rejected, or its placement still waits for a decision). Audited as `privacy.legal_hold.review_update.request`, then `privacy.legal_hold.review_update` with the old and new date.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AdminLegalHoldReviewDate"];
+                };
+            };
+            responses: {
+                /** @description Sent for approval; the hold keeps its review date until then. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminApprovalAccepted"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/admin/v1/privacy/requests": {
