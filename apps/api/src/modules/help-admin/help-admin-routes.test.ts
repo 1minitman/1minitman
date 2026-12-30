@@ -124,6 +124,7 @@ const feedbackRow = (n: number) => ({
   platform: 'ios' as const,
   app_version: '1.0.0',
   created_at: '2026-12-15T10:00:00.000000Z',
+  ticket_id: null,
   position: String(1_797_000_000_000_000 - n),
 });
 
@@ -178,6 +179,7 @@ const recording = () => {
     weekly: record('weekly', [
       { week: '2026-W51', week_start: '2026-12-14', count: 51, average_rating: 4 },
     ]),
+    openTicket: record('openTicket', { ticket_id: '0193b0a4-1c2d-7e3f-8a9b-00000000f00d' }),
   };
   return { help, macros, feedback, calls };
 };
@@ -299,6 +301,7 @@ describe('help admin routes', () => {
       ['GET', '/support/macros'],
       ['GET', '/support/reply-macros'],
       ['GET', '/feedback'],
+      ['POST', `/feedback/${ID}/ticket`],
     ] as const) {
       expect((await send(app, method, path, body)).status).toBe(503);
     }
@@ -691,6 +694,19 @@ describe('help admin routes', () => {
         .status,
     ).toBe(422);
     expect((await send(app, 'GET', '/feedback?platform=web')).status).toBe(200);
+  });
+
+  test('P-1323 (GAP-MOD14-43): a ticket from feedback, under support.tickets in scope; 201 with its id', async () => {
+    const { app, calls } = wired();
+    guarded.length = 0;
+    const res = await send(app, 'POST', `/feedback/${ID}/ticket`);
+    expect(res.status).toBe(201);
+    expect(await json(res)).toEqual({ ticket_id: '0193b0a4-1c2d-7e3f-8a9b-00000000f00d' });
+    expect(guarded).toEqual(['support.tickets (scoped)']);
+    const call = calls.find((entry) => entry[0] === 'openTicket')!;
+    expect(call[1]).toMatchObject({ permission: 'support.tickets' });
+    expect(call.slice(2)).toEqual([[{ kind: 'country', value: 'NG' }], ID]);
+    expect((await send(app, 'POST', '/feedback/not-a-uuid/ticket')).status).toBe(422);
   });
 });
 

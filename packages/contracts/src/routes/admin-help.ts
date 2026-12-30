@@ -3,6 +3,7 @@ import type { ProblemCode } from '../errors/registry';
 import {
   AdminFeedbackPageSchema,
   AdminFeedbackQuerySchema,
+  AdminFeedbackTicketSchema,
   AdminHelpArticleCreateSchema,
   AdminHelpArticleListQuerySchema,
   AdminHelpArticlePageSchema,
@@ -370,5 +371,23 @@ export const adminFeedbackListRoute = createRoute({
   responses: {
     ...problemResponses(...READ),
     200: { description: 'One page and the weeks.', content: body(AdminFeedbackPageSchema) },
+  },
+});
+
+export const adminFeedbackTicketCreateRoute = createRoute({
+  ...common('Admin support: feedback', 'support.tickets'),
+  method: 'post',
+  path: '/feedback/{id}/ticket',
+  summary: 'Open a support ticket from feedback',
+  description:
+    '[ADM A27] "Create ticket from feedback" (P-1323, GAP-MOD14-43): a new ticket with channel ' +
+    '`feedback` for the member who wrote it, waiting for an agent, with their text (if any) as ' +
+    'its first message. One ticket per feedback row: a second request answers 409 ' +
+    '`already_requested`. Feedback whose member is gone cannot open one (409 `illegal_state`). ' +
+    "Feedback outside the admin's country scope is not found. Audited `support.ticket_from_feedback`.",
+  request: { params: ID, headers: IdempotencyHeadersSchema },
+  responses: {
+    ...problemResponses(...WRITE, 'not_found', 'already_requested', 'illegal_state'),
+    201: { description: 'The ticket opened.', content: body(AdminFeedbackTicketSchema) },
   },
 });

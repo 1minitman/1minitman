@@ -318,6 +318,13 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     proof:
       '../support/admin-support.integration.test.ts › merge: the same member only, never into itself; the source closes',
   },
+  // P-1323 (GAP-MOD14-43): [ADM A27] "Create ticket from feedback".
+  'POST /admin/v1/feedback/{id}/ticket': {
+    module: 'MOD-14',
+    writes: [['support.ticket_from_feedback']],
+    proof:
+      '../help-admin/help-admin.integration.test.ts › P-1323 (GAP-MOD14-43): a ticket from feedback is a feedback-channel ticket for its member, with the text as the first message; once per row, in scope, never for a gone member; audited',
+  },
   'POST /admin/v1/support/tickets/{id}/escalate': {
     module: 'MOD-14',
     writes: [[], ['support.escalate']],
@@ -1816,7 +1823,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus P-1187's story photo promotion and removal.
     // Plus MOD-09's new-rule dry run (P-1205).
     // Plus global search with its term in the body (P-1282), a read.
-    expect(writes.length).toBe(375);
+    // Plus A27's ticket from feedback (P-1323, GAP-MOD14-43).
+    expect(writes.length).toBe(376);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

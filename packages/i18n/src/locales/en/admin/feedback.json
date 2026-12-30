@@ -35,5 +35,8 @@
   "admin.feedback.empty": "No feedback yet.",
   "admin.feedback.empty_filtered": "No feedback matches these filters.",
   "admin.feedback.caption": "Member feedback",
-  "admin.feedback.no_ticket_note": "Feedback can’t be turned into a support ticket from here."
+  "admin.feedback.column_ticket": "Ticket",
+  "admin.feedback.open_ticket": "Open a ticket",
+  "admin.feedback.view_ticket": "View ticket",
+  "admin.feedback.ticket_exists": "A ticket was already opened from this feedback."
 }

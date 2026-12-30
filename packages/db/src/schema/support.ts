@@ -275,6 +275,8 @@ export const feedback = pgTable('feedback', {
   platform: platform(),
   appVersion: text('app_version'),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
+  /** P-1323 (0357, GAP-MOD14-43): the ticket an admin opened from it; unique, ON DELETE SET NULL. */
+  ticketId: uuid('ticket_id'),
 });
 
 // `admin_macros` (saved replies, `safety` and `support`) is modelled once, in `./safety` (MOD-09,

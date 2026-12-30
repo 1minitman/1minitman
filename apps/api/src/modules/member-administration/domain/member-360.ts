@@ -194,6 +194,8 @@ export const MEMBER_ROW_AUDIT_TARGETS = [
   'data_export_requests',
   'disputes',
   'entitlement_grant',
+  // P-1323 (TRX-1097): a ticket opened from feedback (`support.ticket_from_feedback`) names the row.
+  'feedback',
   'identity_link',
   // P-1043 (TRX-819): the admin receipt link (`billing.invoice.download`) names the invoice.
   'invoices',
@@ -233,6 +235,7 @@ export const AUDIT_TARGET_KEY_TABLES = [
   'data_export_requests',
   'disputes',
   'entitlement_grants',
+  'feedback',
   'identity_links',
   'invoices',
   'legal_holds',

@@ -1,10 +1,15 @@
-import type { FakeConsole } from './console-api';
+import { problem, type FakeConsole } from './console-api';
 
 // A27's member feedback (P-0744) on the fake API: a few made-up rows, the API's filters (rating,
 // screen, platform, version, `from` inclusive and `to` exclusive), newest first, and each ISO
-// week's count and average under the same filters, oldest week first.
+// week's count and average under the same filters, oldest week first. P-1323: a row opens one
+// ticket (201), a second open is 409 `already_requested`, a gone member's row 409 `illegal_state`.
 
 export const FEEDBACK_MEMBER = '0191a2b3-c4d5-7e6f-8a9b-8c0000000001';
+/** The ticket the oldest row already has (P-1323). */
+export const FEEDBACK_TICKET = '0191a2b3-c4d5-7e6f-8a9b-8e0000000001';
+/** The ticket an open makes. */
+export const OPENED_TICKET = '0191a2b3-c4d5-7e6f-8a9b-8e0000000002';
 
 const rows = [
   {
@@ -16,6 +21,7 @@ const rows = [
     platform: 'ios',
     app_version: '1.4.0',
     created_at: '2026-12-18T10:00:00.000Z',
+    ticket_id: null as string | null,
   },
   {
     id: '0191a2b3-c4d5-7e6f-8a9b-8d0000000002',
@@ -26,6 +32,7 @@ const rows = [
     platform: 'android',
     app_version: '1.3.9',
     created_at: '2026-12-16T09:00:00.000Z',
+    ticket_id: null,
   },
   {
     id: '0191a2b3-c4d5-7e6f-8a9b-8d0000000003',
@@ -36,6 +43,7 @@ const rows = [
     platform: 'android',
     app_version: '1.4.0',
     created_at: '2026-12-09T08:00:00.000Z',
+    ticket_id: null,
   },
   {
     id: '0191a2b3-c4d5-7e6f-8a9b-8d0000000004',
@@ -46,6 +54,7 @@ const rows = [
     platform: 'web',
     app_version: null,
     created_at: '2026-12-08T12:00:00.000Z',
+    ticket_id: FEEDBACK_TICKET,
   },
 ];
 
@@ -70,8 +79,18 @@ const isoWeek = (iso: string) => {
 };
 
 export const answerSupportFeedback = (console: FakeConsole) => {
+  // Each page load starts from the same rows; an open changes this copy only.
+  const current = rows.map((row) => ({ ...row }));
+  console.answer('POST /admin/v1/feedback/{id}/ticket', (_body, _state, path) => {
+    const row = current.find((item) => path.endsWith(`/${item.id}/ticket`));
+    if (!row) return problem(404, 'not_found');
+    if (row.ticket_id) return problem(409, 'already_requested');
+    if (!row.member_id) return problem(409, 'illegal_state');
+    row.ticket_id = OPENED_TICKET;
+    return { status: 201, json: { ticket_id: OPENED_TICKET } };
+  });
   console.answer('GET /admin/v1/feedback', (_body, _state, _path, query) => {
-    let items = [...rows];
+    let items = [...current];
     const rating = query.get('rating');
     if (rating) items = items.filter((row) => row.rating === Number(rating));
     for (const [key, column] of [

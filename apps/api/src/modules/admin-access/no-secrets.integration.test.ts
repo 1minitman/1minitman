@@ -414,6 +414,8 @@ export const NO_SUCCESS: Record<string, string> = {
     'needs an open break-glass grant on the single break-glass account of the shared database; opening one ends that account’s sessions and opens an incident',
   'POST /members/exports':
     'needs members in the shared database inside the scan admin’s scope, and answers only 202 for an approval request; its own test proves the request and the export (member-directory.integration.test.ts)',
+  'POST /feedback/{id}/ticket':
+    'needs a feedback row from a member in the scan admin’s scope, which the scan does not write; it answers only { ticket_id }, and its own test proves the open (help-admin.integration.test.ts, P-1323)',
   'POST /exports/{id}/download-link':
     'needs a finished export file, which the export worker builds in object storage; the scan runs no worker',
   'POST /catalogues/prompts': CONFIG_WRITE,
