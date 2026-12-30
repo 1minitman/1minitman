@@ -76,7 +76,7 @@ test.describe('member feedback (A27, P-0744)', () => {
   }) => {
     const console = await open(page);
     await page.getByTestId('feedback.open_ticket').first().click();
-    await expect(page).toHaveURL(new RegExp(`/support/inbox/${OPENED_TICKET}$`));
+    await expect(page).toHaveURL((url) => url.pathname === `/support/inbox/${OPENED_TICKET}`);
     expect(console.keys('POST /admin/v1/feedback/{id}/ticket')).toEqual([expect.any(String)]);
   });
 
