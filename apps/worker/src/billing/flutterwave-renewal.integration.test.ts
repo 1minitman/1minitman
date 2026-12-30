@@ -5,6 +5,8 @@ import { setMemberRoleForTest } from '@1minitman/db/test-support';
 import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
+import type { FailureNotifier, JobFailure } from '../platform/failure-notifier';
+import { runBillingGrace } from './grace';
 import { runRenewalWatch } from './renewal-watch';
 import { syncRevenueCatEvents } from './revenuecat-sync';
 
@@ -33,7 +35,9 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web renewal
   const flutterwave: FlutterwaveClient = {
     environment: 'sandbox',
     createPaymentLink: () => Promise.reject(new Error('not used')),
-    verifyByReference: () => Promise.reject(new Error('a recurring charge is verified by id')),
+    // Our checkout's first payment is verified by its reference (the checkout path).
+    verifyByReference: (ref) =>
+      Promise.resolve([...charges.values()].find((c) => c.txRef === ref) ?? null),
     subscriptionOf: (id) => Promise.resolve(subscriptionOfCharge.get(id) ?? null),
     cancelSubscription: () => Promise.resolve(),
     verifyById: (id) =>
@@ -471,10 +475,15 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web renewal
       checked: 3,
       found: 1,
       missed: 1,
+      silent: 0,
       failed: 0,
     });
     // A second run writes nothing new.
-    expect(await watch([found, missed, waiting, early])).toMatchObject({ found: 0, missed: 0 });
+    expect(await watch([found, missed, waiting, early])).toMatchObject({
+      found: 0,
+      missed: 0,
+      silent: 0,
+    });
     const handOffs = await owner<{ id: string; event_id: string }[]>`
       SELECT id::text AS id, event_id FROM webhook_events
        WHERE event_id IN (${`renewal-poll:${id}`}, ${`renewal-missed:${gone.id}:`} || (
@@ -527,7 +536,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web renewal
     // Nothing under the current address.
     expect(
       await runRenewalWatch({ database: worker, flutterwave, logger }, { onlyUsers: [user] }),
-    ).toEqual({ checked: 1, found: 2, missed: 0, failed: 0 });
+    ).toEqual({ checked: 1, found: 2, missed: 0, silent: 0, failed: 0 });
     const handOffs = await watchHandOffs([renewal, foreign]);
     expect(handOffs).toHaveLength(2);
     // The coordinator's guard (b): both go through billing.sync's matching. The row is renewed once,
@@ -547,12 +556,116 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web renewal
     // Nothing found this hour: no skip, no failure counted, and the row is still due next hour.
     const watch = () =>
       runRenewalWatch({ database: worker, flutterwave, logger }, { onlyUsers: [user] });
-    expect(await watch()).toEqual({ checked: 1, found: 0, missed: 0, failed: 0 });
+    expect(await watch()).toEqual({ checked: 1, found: 0, missed: 0, silent: 0, failed: 0 });
     const renewal = charge(user);
     subscriptionOfCharge.set(renewal, plan.provider);
     chargesByEmail.set(emailOf(user), [renewal]);
-    expect(await watch()).toEqual({ checked: 1, found: 1, missed: 0, failed: 0 });
+    expect(await watch()).toEqual({ checked: 1, found: 1, missed: 0, silent: 0, failed: 0 });
     expect(await run(await watchHandOffs([renewal]))).toMatchObject({ processed: 1 });
     expect(await subEvents(plan.id)).toEqual(['renewed']);
+  });
+
+  test('ruling 9: no charge by the period end and the buffer is grace; grace ends with a stop at Flutterwave and one alert', async () => {
+    const user = await member();
+    const plan = await webPlan(user, { ends: new Date(Date.now() - 25 * HOUR) });
+    // Flutterwave shows nothing charged and the subscription active.
+    expect(
+      await runRenewalWatch({ database: worker, flutterwave, logger }, { onlyUsers: [user] }),
+    ).toEqual({ checked: 1, found: 0, missed: 0, silent: 1, failed: 0 });
+    const [handOff] = await owner<{ id: string }[]>`
+      SELECT id::text AS id FROM webhook_events WHERE event_id LIKE ${`renewal-missed:${plan.id}:%`}`;
+    events.push(handOff!.id);
+    expect(await run([handOff!.id])).toMatchObject({ processed: 1 });
+    const inGrace = await row(plan.id);
+    expect(inGrace.status).toBe('grace');
+    expect(inGrace.grace!.getTime()).toBe(plan.ends.getTime() + 7 * DAY);
+    // The member keeps access through grace.
+    expect((await liveGrants(plan.id)).map((g) => g.ends.getTime())).toEqual([
+      inGrace.grace!.getTime(),
+    ]);
+    // A second watch run writes nothing: the row has left the due list.
+    expect(
+      await runRenewalWatch({ database: worker, flutterwave, logger }, { onlyUsers: [user] }),
+    ).toEqual({ checked: 0, found: 0, missed: 0, silent: 0, failed: 0 });
+
+    const alerts: JobFailure[] = [];
+    const notifier: FailureNotifier = {
+      jobFailed: (failure) => (alerts.push(failure), Promise.resolve({ notified: 1 })),
+    };
+    const grace = () =>
+      runBillingGrace(
+        {
+          database: worker,
+          logger,
+          notify: () => Promise.resolve(),
+          afterLapse: () => Promise.resolve(),
+          now: () => new Date(inGrace.grace!.getTime() + HOUR),
+          notifier,
+        },
+        { onlyUsers: [user] },
+      );
+    expect(await grace()).toMatchObject({ lapsed: 1 });
+    expect((await row(plan.id)).status).toBe('lapsed');
+    expect(await stops(plan.provider)).toHaveLength(1);
+    expect(alerts).toEqual([
+      { job: 'billing.renewal_watch', jobId: `renewal_silent:${plan.id}`, reason: 'item_stuck' },
+    ]);
+    expect(await grace()).toMatchObject({ lapsed: 0 });
+    expect(alerts).toHaveLength(1);
+  });
+
+  test('ruling 9: a charge that comes late, during that grace, renews as normal', async () => {
+    const user = await member();
+    const plan = await webPlan(user, { ends: new Date(Date.now() - 25 * HOUR) });
+    await runRenewalWatch({ database: worker, flutterwave, logger }, { onlyUsers: [user] });
+    const [handOff] = await owner<{ id: string }[]>`
+      SELECT id::text AS id FROM webhook_events WHERE event_id LIKE ${`renewal-missed:${plan.id}:%`}`;
+    events.push(handOff!.id);
+    await run([handOff!.id]);
+    expect((await row(plan.id)).status).toBe('grace');
+    const late = charge(user);
+    subscriptionOfCharge.set(late, plan.provider);
+    expect(await run([await webhook(late)])).toMatchObject({ processed: 1 });
+    const after = await row(plan.id);
+    expect(after.status).toBe('active');
+    expect(after.grace).toBeNull();
+    expect(await subEvents(plan.id)).toEqual(['grace_started', 'recovered']);
+  });
+
+  test('a checkout first payment the backstop finds first is applied by the checkout path once, never as a renewal (reviewer, #1239)', async () => {
+    const user = await member();
+    const plan = await webPlan(user, { ends: new Date(Date.now() - 3 * HOUR) });
+    const [badge] = await owner<{ id: string; amount: number }[]>`
+      SELECT pr.id::text AS id, pr.amount_usd_cents::int AS amount
+        FROM prices pr JOIN products p ON p.id = pr.product_id
+       WHERE p.code = 'black_badge' AND pr.provider = 'flutterwave' AND pr.valid_to IS NULL
+       ORDER BY pr.version DESC LIMIT 1`;
+    const ref = `fw.${crypto.randomUUID()}`;
+    // A Black Badge checkout, made out to the member: our reference and meta.
+    const id = charge(user, {
+      txRef: ref,
+      amountUsdCents: badge!.amount,
+      memberId: user,
+      priceId: badge!.id,
+    });
+    activeByEmail.set(emailOf(user), [plan.provider]);
+    chargesByEmail.set(emailOf(user), [id]);
+    expect(
+      await runRenewalWatch({ database: worker, flutterwave, logger }, { onlyUsers: [user] }),
+    ).toMatchObject({ found: 1 });
+    expect(await run(await watchHandOffs([id]))).toMatchObject({ processed: 1 });
+    // The checkout's own hand-off comes after and adds nothing.
+    const [verify] = await worker.sql<{ id: string }[]>`
+      INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
+      VALUES ('flutterwave', ${`verify:${ref}`}, 'charge.completed', true,
+              ${JSON.stringify({ source: 'verify', data: { tx_ref: ref } })}::jsonb)
+      RETURNING id::text AS id`;
+    events.push(verify!.id);
+    expect(await run([verify!.id])).toMatchObject({ processed: 1 });
+    expect(await money(user)).toEqual([
+      expect.objectContaining({ kind: 'purchase', key: `flutterwave:${ref}`, pending: true }),
+    ]);
+    expect(await subEvents(plan.id)).toEqual([]);
+    expect((await row(plan.id)).end.getTime()).toBe(plan.ends.getTime());
   });
 });

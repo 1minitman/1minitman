@@ -47,6 +47,8 @@ export const createBillingGrace = (options: {
             logger,
             notify: (memberId) => entitlements?.changed(memberId) ?? Promise.resolve(),
             afterLapse: options.afterLapse ?? (() => Promise.resolve()),
+            // P-1292 (ruling 9): the one alert for a web plan ended with no renewal.
+            notifier: postgresFailureNotifier(database),
           },
           signal ? { signal } : {},
         );

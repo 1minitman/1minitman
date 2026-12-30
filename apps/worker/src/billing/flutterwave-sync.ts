@@ -133,20 +133,23 @@ export const applyFlutterwave = async (
   // billing.renewal_watch's backstop, and the backstop's renewal that never came.
   if (payload.source === 'renewal_missed') return applyMissedRenewal(tx, payload.data ?? {});
   const chargeId = chargeIdOf(payload.data?.id);
-  if (payload.source === 'renewal_poll') {
-    if (!chargeId) throw new BillingSyncRefusal('unreadable_event');
-    return applyRecurringCharge(tx, client, deployment, chargeId, now, onParked);
+  let txRef = payload.data?.tx_ref;
+  if (payload.source === 'renewal_poll' && !chargeId) {
+    throw new BillingSyncRefusal('unreadable_event');
   }
   // The verify route's hand-off is always our checkout's first payment; a webhook is recurring
-  // unless it is (`isRecurringCharge`: our ledger decides, never the body's meta).
+  // unless it is (`isRecurringCharge`: our ledger decides, never the body's meta). A backstop
+  // hand-off is decided once Flutterwave has answered for the charge.
   if (
-    payload.source !== 'verify' &&
     chargeId &&
-    (await isRecurringCharge(tx, payload.data?.tx_ref, chargeId))
+    (payload.source === 'renewal_poll' ||
+      (payload.source !== 'verify' && (await isRecurringCharge(tx, txRef, chargeId))))
   ) {
-    return applyRecurringCharge(tx, client, deployment, chargeId, now, onParked);
+    const applied = await applyRecurringCharge(tx, client, deployment, chargeId, now, onParked);
+    if (applied === null || typeof applied === 'string') return applied;
+    // Our checkout's first payment after all: the checkout path below applies it.
+    txRef = applied.firstPayment;
   }
-  const txRef = payload.data?.tx_ref;
   if (typeof txRef !== 'string') throw new BillingSyncRefusal('unreadable_event');
   // Rule 3: Flutterwave is asked again; nothing in the stored body is believed.
   const verified = await client.verifyByReference(txRef);

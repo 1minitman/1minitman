@@ -291,10 +291,16 @@ export const applyRecurringCharge = async (
   chargeId: string,
   now: Date,
   onParked: (code: RenewalParkCode) => void,
-): Promise<string | null> => {
+): Promise<string | null | { firstPayment: string }> => {
   // Rule 3: Flutterwave is asked again, by the charge's own id.
   const verified = await client.verifyById(chargeId);
   if (!verified) throw new BillingSyncRefusal('not_in_provider_state');
+  // One of our checkouts' first payments (a backstop hand-off can find it before the checkout's own
+  // hand-off runs, a Black Badge among them): it is applied by the checkout path, keyed on its
+  // reference, never as a renewal (reviewer, #1239).
+  if (!(await isRecurringCharge(tx, verified.txRef, verified.id))) {
+    return { firstPayment: verified.txRef };
+  }
   // A sandbox charge never counts in production, nor the reverse (as for every payment).
   if (client.environment !== deployment)
     throw new BillingSyncRefusal('payment_mismatch_environment');
@@ -434,7 +440,12 @@ export const applyRecurringCharge = async (
  */
 export const applyMissedRenewal = async (
   tx: Tx,
-  data: { member_id?: unknown; subscription_id?: unknown; period_end?: unknown },
+  data: {
+    member_id?: unknown;
+    subscription_id?: unknown;
+    period_end?: unknown;
+    reason?: unknown;
+  },
 ): Promise<string> => {
   const member = typeof data.member_id === 'string' ? data.member_id : null;
   const rowId = typeof data.subscription_id === 'string' ? data.subscription_id : null;
@@ -446,7 +457,11 @@ export const applyMissedRenewal = async (
   const [same] = await tx<{ same: boolean }[]>`
     SELECT ${row.period_end}::timestamptz = ${data.period_end}::timestamptz AS same`;
   if (row.status === 'active' && !row.cancel_at_period_end && same?.same) {
-    await enterGrace(tx, row, { reason: 'renewal_missed' });
+    // `renewal_missed`: Flutterwave cancelled it with no charge; `renewal_silent`: no charge by the
+    // period end and the buffer while Flutterwave still shows it active (ruling 9).
+    await enterGrace(tx, row, {
+      reason: data.reason === 'renewal_silent' ? 'renewal_silent' : 'renewal_missed',
+    });
   }
   return member;
 };
