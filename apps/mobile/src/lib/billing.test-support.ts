@@ -45,6 +45,7 @@ export const ledger = (n: number, over: Partial<BillingHistoryItem> = {}): Billi
   tax_usd_cents: 0,
   charged_amount_minor: null,
   charged_currency: null,
+  charged_display: null,
   card_brand: null,
   card_last4: null,
   invoice_id: null,
