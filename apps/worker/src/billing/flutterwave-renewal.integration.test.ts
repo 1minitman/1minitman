@@ -7,7 +7,7 @@ import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-da
 import { recordingLogger } from '../platform/test-support';
 import type { FailureNotifier, JobFailure } from '../platform/failure-notifier';
 import { runBillingGrace } from './grace';
-import { runRenewalWatch } from './renewal-watch';
+import { RENEWAL_WATCH_BATCH, runRenewalWatch } from './renewal-watch';
 import { syncRevenueCatEvents } from './revenuecat-sync';
 
 // P-1292 (TRX-1066; GAP-MOD10-124; rules 3, 4, 9) on PostgreSQL with 0115's grant functions:
@@ -905,5 +905,73 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web renewal
     expect(after.grace).toBeNull();
     expect(await subEvents(plan.id)).toEqual(['grace_started', 'recovered']);
     expect(await watchOnly([user])).toMatchObject({ checked: 0 });
+  });
+
+  test('P-1313: unconfirmed rows are asked in turn, longest unasked first, so rows that never get an answer cannot crowd out the rest (reviewer, #1258)', async () => {
+    // One more unanswerable unconfirmed row than a batch holds, each with its grace hand-off.
+    const count = RENEWAL_WATCH_BATCH + 1;
+    const ids = Array.from({ length: count }, () => crypto.randomUUID());
+    members.push(...ids);
+    for (const id of ids) down.add(emailOf(id));
+    await owner`
+      INSERT INTO users (id, email, first_name, status, onboarding_step)
+      SELECT id, 'rnw-' || id || '@example.invalid', 'Test', 'active', 10
+        FROM unnest(${ids}::uuid[]) AS id`;
+    // Grace ends one minute apart, in the order of `ids`: the last ends latest.
+    const subs = await owner<{ id: string; member: string; end: string }[]>`
+      INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                 environment, status, current_period_start, current_period_end,
+                                 grace_ends_at)
+      SELECT m.id, 'premium', ${premium.id}, 'flutterwave', (900000000 + m.n)::text, 'sandbox',
+             'grace', now() - interval '31 days' + m.n * interval '1 minute',
+             now() - interval '1 day' + m.n * interval '1 minute',
+             now() + interval '6 days' + m.n * interval '1 minute'
+        FROM unnest(${ids}::uuid[]) WITH ORDINALITY AS m(id, n)
+      RETURNING id::text AS id, user_id::text AS member, current_period_end::text AS end`;
+    await owner`
+      INSERT INTO subscription_events (subscription_id, event, from_plan, occurred_at, details)
+      SELECT id, 'grace_started', 'premium', now(), '{"store":"flutterwave","reason":"renewal_unconfirmed"}'::jsonb
+        FROM unnest(${subs.map((sub) => sub.id)}::uuid[]) AS id`;
+    const handOffs = await owner<{ id: string }[]>`
+      INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload, status)
+      SELECT 'flutterwave', 'renewal-missed:' || s.id || ':' || s.current_period_end::text,
+             'subscription.renewal_missed', true,
+             jsonb_build_object('source', 'renewal_missed', 'data',
+               jsonb_build_object('member_id', s.user_id, 'subscription_id', s.id,
+                                  'period_end', s.current_period_end::text,
+                                  'reason', 'renewal_unconfirmed')),
+             'processed'
+        FROM subscriptions s WHERE s.user_id = ANY(${ids}::uuid[])
+      RETURNING id::text AS id`;
+    events.push(...handOffs.map((h) => h.id));
+    const last = subs.find((sub) => sub.member === ids.at(-1))!;
+    const askedAt = async () =>
+      new Map(
+        (
+          await owner<{ sub: string; asked: string | null }[]>`
+            SELECT payload -> 'data' ->> 'subscription_id' AS sub, payload ->> 'asked_at' AS asked
+              FROM webhook_events WHERE id = ANY(${handOffs.map((h) => h.id)}::uuid[])`
+        ).map((r) => [r.sub, r.asked]),
+      );
+
+    // First run: a full batch, by grace end; the row whose grace ends latest waits.
+    expect(await watchOnly(ids)).toMatchObject({
+      checked: RENEWAL_WATCH_BATCH,
+      failed: RENEWAL_WATCH_BATCH,
+    });
+    let asked = await askedAt();
+    expect([...asked.values()].filter(Boolean)).toHaveLength(RENEWAL_WATCH_BATCH);
+    expect(asked.get(last.id)).toBeNull();
+
+    // Next run: never asked comes first, so it is asked now.
+    expect(await watchOnly(ids)).toMatchObject({ checked: RENEWAL_WATCH_BATCH });
+    asked = await askedAt();
+    expect(asked.get(last.id)).not.toBeNull();
+    expect([...asked.values()].filter(Boolean)).toHaveLength(count);
+    // It is not asked on a later run before every row asked earlier has had its turn again: the
+    // third run asks the 100 rows longest unasked, which leaves out the one asked in the second.
+    const second = asked.get(last.id);
+    await watchOnly(ids);
+    expect((await askedAt()).get(last.id)).toBe(second);
   });
 });

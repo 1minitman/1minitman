@@ -237,15 +237,26 @@ export const runRenewalWatch = async (
   }
 
   // P-1313: the `renewal_unconfirmed` grace rows not yet confirmed, in grace or held past its end.
+  // They are asked in turn, longest unasked first (never asked first): each ask stamps `asked_at` on
+  // the row's own grace hand-off, so rows Flutterwave never answers for cannot keep later rows out
+  // of the batch (reviewer, #1258).
   const unsure = await sql<DueRow[]>`
     SELECT s.id::text AS id, s.user_id::text AS member, u.email::text AS email,
            s.current_period_end::text AS period_end, s.provider_subscription_id
       FROM subscriptions s JOIN users u ON u.id = s.user_id
+      LEFT JOIN webhook_events w
+        ON w.provider = 'flutterwave'
+       AND w.event_id = 'renewal-missed:' || s.id::text || ':' || s.current_period_end::text
      WHERE s.provider = 'flutterwave' AND s.status = 'grace' AND ${unconfirmedGrace(sql)}
        ${scoped}
-     ORDER BY s.grace_ends_at, s.id LIMIT ${batch}`;
+     ORDER BY (w.payload ->> 'asked_at')::timestamptz NULLS FIRST, s.grace_ends_at, s.id
+     LIMIT ${batch}`;
   for (const row of unsure) {
     outcome.checked += 1;
+    await sql`
+      UPDATE webhook_events
+         SET payload = jsonb_set(payload, '{asked_at}', to_jsonb(${now.toISOString()}::text))
+       WHERE provider = 'flutterwave' AND event_id = ${`renewal-missed:${row.id}:${row.period_end}`}`;
     try {
       const looked = await freshCharges(row);
       // No address: still unconfirmed; asked again next hour.
