@@ -1,5 +1,5 @@
 import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { withRemoteConfigForTest, withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
@@ -31,7 +31,9 @@ import {
   type RateLimits,
 } from '../../platform/rate-limit';
 import type { CodeEmailSender } from './application/credential-ports';
-import { accountSubject } from './application/lockout-service';
+import { accountIpSubject, accountSubject } from './application/lockout-service';
+import { runStuffing } from '../../cli/stuffing-run/run';
+import { readDetectionsSince, readRunSettings } from '../../cli/stuffing-run/settings';
 import type { CodePhoneSender, MemberSignInDeps } from './application/member-sign-in';
 import type { SimSwapSignal } from './application/sim-swap';
 import { destinationHash } from './domain/otp';
@@ -1744,5 +1746,85 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       SELECT auth_method AS method FROM sessions WHERE user_id = ${id}::uuid`);
     expect(session!.method).toBe('phone_otp');
     expect(await attempts(id)).toEqual([{ success: true, failure: null, method: 'phone_otp' }]);
+  });
+
+  // P-1268 (TRX-1042): the staging credential-stuffing run's requests, sent through the route as
+  // the CLI sends them, are recorded as `security.detect.credential_stuffing` counts them (failed
+  // password sign-ins for a wrong credential, with the address), and the run reads its settings
+  // and the detections without naming a network.
+  test('P-1268: the stuffing run is recorded as the rule counts it; it reads settings and detections, counts only', async () => {
+    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const runId = `p1268${run}`;
+    for (let i = 0; i < 3; i += 1) {
+      const email = `stuffing-${runId}-${i}@example.invalid`;
+      const subject = accountSubject(email);
+      redisKeys.add(`rl:login.account:${subject}`).add(`lock:login.account:${subject}`);
+      const pair = accountIpSubject(email, ip);
+      redisKeys.add(`rl:login.account_ip:${pair}`).add(`lock:login.account_ip:${pair}`);
+    }
+    const since = new Date(Date.now() - 1000);
+    try {
+      const report = await withRemoteConfigForTest(
+        { 'security.detect.credential_stuffing': { window_minutes: 60, threshold: 3 } },
+        async () => {
+          const settings = await readRunSettings(admin);
+          expect(settings).toEqual({
+            thresholds: { window_minutes: 60, threshold: 3 },
+            limiter: { max: 50, windowSeconds: 900 },
+          });
+          return runStuffing(
+            {
+              send: async (body) =>
+                (await post('/auth/password/login', body, { 'cf-connecting-ip': ip })).status,
+              readSettings: () => Promise.resolve(settings),
+              readDetections: (from) => readDetectionsSince(admin, from),
+              now: () => new Date(),
+              sleep: () => Promise.resolve(),
+              log: () => {},
+              runId,
+            },
+            { pastLimiter: false, rate: 20, count: 3, wait: false },
+          );
+        },
+      );
+      expect(report).toMatchObject({
+        sent: 3,
+        statuses: { '401': 3 },
+        recorded: 3,
+        outcome: 'not_waited',
+      });
+      const rows = await admin.db.execute<{
+        method: string;
+        reason: string;
+        user_id: string | null;
+      }>(sql`
+        SELECT method, failure_reason AS reason, user_id::text AS user_id FROM login_attempts
+         WHERE ip = ${ip}::inet AND NOT success AND created_at >= ${since.toISOString()}::timestamptz`);
+      expect([...rows]).toEqual(
+        Array.from({ length: 3 }, () => ({
+          method: 'password',
+          reason: 'invalid_credentials',
+          user_id: null,
+        })),
+      );
+
+      // A detection written for that network is read back with its counts, never its network.
+      await admin.db.execute(sql`
+        INSERT INTO security_detections (rule_key, subject_kind, subject_value, window_start,
+                                         window_end, evidence)
+        VALUES ('credential_stuffing', 'ip_prefix', ${`${ip.split('.').slice(0, 3).join('.')}.0/24`},
+                date_trunc('hour', now()), date_trunc('hour', now()) + interval '1 hour',
+                '{"attempts": 3, "accounts": 3}'::jsonb)`);
+      const detections = await readDetectionsSince(admin, since);
+      const mine = detections.filter((d) => d.rule === 'credential_stuffing');
+      expect(mine.at(-1)!.evidence).toEqual({ attempts: 3, accounts: 3 });
+      expect(JSON.stringify(detections)).not.toContain(ip.split('.').slice(0, 3).join('.'));
+    } finally {
+      await admin.db.execute(
+        sql`DELETE FROM security_detections WHERE subject_value = ${`${ip.split('.').slice(0, 3).join('.')}.0/24`}`,
+      );
+      await admin.db.execute(sql`DELETE FROM login_attempts WHERE ip = ${ip}::inet`);
+    }
   });
 });
