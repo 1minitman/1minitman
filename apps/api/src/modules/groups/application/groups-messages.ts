@@ -162,6 +162,32 @@ export interface GroupsMessagesDeps {
  */
 export const GROUP_POST_ENTITLEMENT = 'groups.post';
 
+/**
+ * Rule 10 and DEC-031 (GAP-MOD12-12, P-1304): whether the caller may post into the room, given its
+ * post context; throws the refusal. In an admins-only group a plain member is refused by role
+ * first (403 `group_role_required`); then posting needs `groups.post` (the Premium upsell) in every
+ * group, so an owner or admin whose plan lapsed cannot post either (403 `entitlement`, D15); the
+ * room continues for its members. The send and a group meet-up's card (P-1306) both call this, so
+ * the two cannot drift.
+ */
+export const assertMayPost = async (
+  entitlements: EntitlementResolver,
+  memberId: string,
+  context: PostContext,
+): Promise<void> => {
+  if (context.postRule === 'admins' && context.role === 'member') {
+    throw new ProblemError('group_role_required');
+  }
+  const resolved = await entitlements.resolve(memberId);
+  const has: Partial<Record<string, unknown>> = resolved?.entitlements ?? {};
+  if (has[GROUP_POST_ENTITLEMENT] !== true) {
+    throw new ProblemError('entitlement', {
+      entitlement: GROUP_POST_ENTITLEMENT,
+      upsell: 'D15',
+    });
+  }
+};
+
 const invalid = (path: string, code: FieldCode, message: string) =>
   new ProblemError('validation', { errors: [{ path, code, message }] });
 
@@ -316,21 +342,7 @@ export const createGroupsMessages = (deps: GroupsMessagesDeps) => {
       const context = await deps.store.context(memberId, groupId);
       // Without an active membership the definer answers (not found or group role required).
       if (context) {
-        // Rule 10: in an admins-only group a plain member is refused by role first.
-        if (context.postRule === 'admins' && context.role === 'member') {
-          throw new ProblemError('group_role_required');
-        }
-        // Rule 10 and DEC-031 (GAP-MOD12-12, P-1304): posting needs groups.post (the Premium
-        // upsell) in every group, so an owner or admin whose plan lapsed cannot post in an
-        // admins-only group either; the room continues for its members.
-        const resolved = await deps.entitlements.resolve(memberId);
-        const has: Partial<Record<string, unknown>> = resolved?.entitlements ?? {};
-        if (has[GROUP_POST_ENTITLEMENT] !== true) {
-          throw new ProblemError('entitlement', {
-            entitlement: GROUP_POST_ENTITLEMENT,
-            upsell: 'D15',
-          });
-        }
+        await assertMayPost(deps.entitlements, memberId, context);
         // The post rate limit, 30 a minute (group_messages.user, 0134; GAP-MOD12-04). Rule 11 is the
         // group_posts restriction, which the definer refuses as `restricted`.
         const check = await deps.limit('group_messages.user', memberId);
