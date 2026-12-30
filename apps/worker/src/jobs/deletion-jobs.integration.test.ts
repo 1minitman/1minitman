@@ -293,5 +293,27 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)(
         expect(logger.lines).toEqual([]);
       }
     });
+
+    test('sensitive.erase: a lost lock stops the run before the next request, which stays open (P-1300)', async () => {
+      const userId = await member();
+      await answer(userId, 'genotype', await optionOf('genotype', 'as'), '2026-12-01T10:00:00Z');
+      await consent(userId, 'genotype', 'withdrawn', '2026-12-10T10:00:00Z');
+      const request = await eraseRequest(userId, 'genotype', '2026-12-10T10:00:00Z');
+      await expect(
+        runSensitiveErase(worker, {
+          onlyRequestIds: [request],
+          lockAlive: () => Promise.reject(new Error('lock lost')),
+        }),
+      ).rejects.toThrow('lock lost');
+      expect(await left(userId)).toEqual({ answers: ['genotype'], options: [], sections: [] });
+      expect((await status(request))?.done).toBe(false);
+      // With the lock held, the retry erases it.
+      expect(
+        await runSensitiveErase(worker, {
+          onlyRequestIds: [request],
+          lockAlive: () => Promise.resolve(),
+        }),
+      ).toMatchObject({ completed: 1 });
+    });
   },
 );

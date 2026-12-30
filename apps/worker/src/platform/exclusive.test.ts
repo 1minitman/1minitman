@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createErasureRun } from '../jobs/erasure-run';
+import { jobs } from '../jobs';
 import { createRetentionPurge } from '../jobs/retention-purge';
 import { runAttempt, type Attempt } from './attempt';
 import {
@@ -178,13 +178,16 @@ describe('exclusive jobs (P-1286)', () => {
     expect(seen).toBeUndefined();
   });
 
-  test('retention.purge and erasure.run are in the data-destruction group', () => {
-    const retention = createRetentionPurge([]);
-    const erasure = createErasureRun({} as never);
-    expect([retention.exclusive, erasure.exclusive]).toEqual([
-      'data-destruction',
-      'data-destruction',
-    ]);
+  test('the data-destruction group is the nightly jobs that destroy the same data, and only those', () => {
+    // P-1286 and P-1300 (TRX-1074): a job joins only with a ruling; the frequent purges stay out
+    // on purpose (see P-1300's entry).
+    expect(
+      jobs
+        .filter((job) => job.exclusive === 'data-destruction')
+        .map((job) => job.name)
+        .sort(),
+    ).toEqual(['erasure.run', 'media.evidence_purge', 'retention.purge', 'sensitive.erase']);
+    expect(jobs.filter((job) => job.exclusive && job.exclusive !== 'data-destruction')).toEqual([]);
   });
 
   test('a pooled URL cannot carry the lock: every run is refused without running or connecting', async () => {
