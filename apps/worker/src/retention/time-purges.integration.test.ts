@@ -17,6 +17,7 @@ import {
 // for each table, a row past its period goes, a recent one stays, and a held member's old row stays.
 // Vendor probe results (P-1289, TRX-1063; GAP-MOD02-38) name no member: the period alone decides.
 // Security incidents (P-1324, TRX-1098; GAP-MOD17-14): 7 years after resolution, unless held.
+// Help votes (P-1321, TRX-1095; GAP-MOD14-17): a visitor's vote names no member: the period decides.
 // Fixtures are written by the owner with foreign-key triggers off (replica mode) and removed after.
 
 const DAY = 86_400_000;
@@ -215,6 +216,36 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge time-base
     await run(supportRetentionPart());
     for (const [table, id, kept] of cases) {
       expect({ table, kept: await exists(table, 'id', id) }).toEqual({ table, kept });
+    }
+  });
+
+  test('help votes (GAP-MOD14-17): votes over 24 months old go, a member’s and a visitor’s; newer ones and a held member’s stay', async () => {
+    // Each vote on its own article (foreign keys off), so the one-vote indexes never meet.
+    const vote = (who: string | null, age: number) =>
+      row('help_article_votes', 'id', async (tx) => {
+        const [r] = await tx<{ id: string }[]>`
+          INSERT INTO help_article_votes (article_id, user_id, anon_device_hash, helpful, created_at)
+          VALUES (${crypto.randomUUID()}::uuid, ${who}::uuid, ${who ? null : hash()}, true,
+                  ${ago(age)}::timestamptz)
+          RETURNING id::text AS id`;
+        return r!.id;
+      });
+    const old = 24 * 31 + 5;
+    const recent = 24 * 30 - 10;
+    const cases = [
+      ['member, old', await vote(free, old), false],
+      ['visitor, old', await vote(null, old), false],
+      ['member, recent', await vote(free, recent), true],
+      ['visitor, recent', await vote(null, recent), true],
+      ['held member, old', await vote(held, old), true],
+    ] as const;
+    const counts = (await run(supportRetentionPart())) as Record<string, number>;
+    expect(counts.help_votes).toBeGreaterThanOrEqual(2);
+    for (const [which, id, kept] of cases) {
+      expect({ which, kept: await exists('help_article_votes', 'id', id) }).toEqual({
+        which,
+        kept,
+      });
     }
   });
 
