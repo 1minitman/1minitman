@@ -20,17 +20,17 @@ import { PLACEHOLDER_COPY } from './placeholder-copy';
 // adds A19's unmatched-renewal refund refusal to GAP-MOD02-10; P-1311 adds A19's waiting payments
 // and the refund's renewal check to it; P-1305 adds A19's purchases flagged for review to it;
 // P-1316 adds the job.failed notice's title and body to it; P-1323 adds A27's ticket from feedback
-// to it).
+// to it; P-1335 adds GAP-MOD00-100, a refusal's words with no reference or no wait).
 describe('the placeholder copy register (P-0951)', () => {
   const keys = Object.keys(PLACEHOLDER_COPY);
   const catalogue = en as Record<string, string>;
 
-  test('358 keys, each in the en catalogue with words', () => {
-    expect(keys).toHaveLength(358);
+  test('361 keys, each in the en catalogue with words', () => {
+    expect(keys).toHaveLength(361);
     expect(keys.filter((key) => !catalogue[key]?.trim())).toEqual([]);
   });
 
-  test('per gap: 26 compare.* (P-1034 adds Incognito), 9 sanction.*, 4 age-check, 30 seeded keys with no source copy, 26 console refusals, 5 A35 fail-closed words, 21 A27 audience and staff help words (the republish note, ruling (1)), 3 A27 "No, then chat" words, 5 A19 flagged-trial words, 3 A19 review-flag words, 4 A09 orders, 6 A21 price warnings and approval notices, 3 A21 matrix step-up and refusal lines, 19 A19 waiting-payment and renewal-check lines, 2 job.failed notice lines, 4 A27 ticket-from-feedback lines, 18 invoice labels, 7 website labels (P-1175 adds the maintenance time pattern), 4 billing web labels, 104 billing web screen lines, 2 truthful web downgrade lines (GAP-MOD10-59), 2 plan taglines, 5 web sign-in lines, 1 web reset line, 2 web Google and Apple link lines, 17 singular count forms, 2 no-web-purchase lines, 2 legal viewer version lines, 1 sign-out unsent notice, 2 data saver switch lines, 1 story photos line, 6 D17 discovery lines, 4 microphone primer lines and 1 screenshot Remove label, and 6 D17 intro length lines (P-1308)', () => {
+  test('per gap: 26 compare.* (P-1034 adds Incognito), 9 sanction.*, 4 age-check, 30 seeded keys with no source copy, 26 console refusals, 5 A35 fail-closed words, 21 A27 audience and staff help words (the republish note, ruling (1)), 3 A27 "No, then chat" words, 5 A19 flagged-trial words, 3 A19 review-flag words, 4 A09 orders, 6 A21 price warnings and approval notices, 3 A21 matrix step-up and refusal lines, 19 A19 waiting-payment and renewal-check lines, 2 job.failed notice lines, 4 A27 ticket-from-feedback lines, 18 invoice labels, 7 website labels (P-1175 adds the maintenance time pattern), 4 billing web labels, 104 billing web screen lines, 2 truthful web downgrade lines (GAP-MOD10-59), 2 plan taglines, 5 web sign-in lines, 1 web reset line, 2 web Google and Apple link lines, 17 singular count forms, 2 no-web-purchase lines, 2 legal viewer version lines, 1 sign-out unsent notice, 2 data saver switch lines, 1 story photos line, 6 D17 discovery lines, 4 microphone primer lines and 1 screenshot Remove label, 6 D17 intro length lines (P-1308) and 3 refusal lines with no reference or no wait (P-1335)', () => {
     const count: Record<string, number> = {};
     for (const gap of Object.values(PLACEHOLDER_COPY)) count[gap] = (count[gap] ?? 0) + 1;
     expect(count).toEqual({
@@ -58,6 +58,7 @@ describe('the placeholder copy register (P-0951)', () => {
       'GAP-MOD08-70': 4,
       'GAP-STD03-08': 1,
       'GAP-MOD03-121': 6,
+      'GAP-MOD00-100': 3,
     });
   });
 });
