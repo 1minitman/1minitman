@@ -81,7 +81,10 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)(
       started = true;
       // As the runner creates it: the production policy (`standard`), not a deduplicating one.
       if (!(await boss.getQueue(MEDIA_TRANSCRIBE_JOB))) {
-        await boss.createQueue(MEDIA_TRANSCRIBE_JOB, queuePolicy({}));
+        await boss.createQueue(
+          MEDIA_TRANSCRIBE_JOB,
+          queuePolicy({}, { retryLimit: 2, retryDelaySeconds: 1 }),
+        );
       }
     });
 
