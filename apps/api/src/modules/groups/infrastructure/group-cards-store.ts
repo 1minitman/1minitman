@@ -1,6 +1,11 @@
 import type { Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
-import { messagesProblemOf, type MessagesRefusal } from '../application/groups-messages';
+import {
+  messagesProblemOf,
+  type MessagesRefusal,
+  type PostContext,
+} from '../application/groups-messages';
+import { postContextIn } from './groups-messages-store';
 import { pgError } from './groups-store';
 
 // A group meet-up's card inside MOD-13's own transaction (P-1288, TRX-1062; GAP-MOD13-16,
@@ -28,6 +33,12 @@ const cardRefusalOf = (error: unknown): MessagesRefusal | null => {
 
 export interface GroupCardWrites {
   /**
+   * What a card's post needs to know first, in the caller's transaction (P-1306, TRX-1080): the
+   * group's post rule and the actor's active role, as the send reads them; null without an active
+   * membership the actor can see (the definers give the answer).
+   */
+  postContext(tx: Tx, actorId: string, groupId: string): Promise<PostContext | null>;
+  /**
    * The pinned card of a new group meet-up, as its creator, in the caller's transaction: the
    * card's id. A refusal is thrown as its problem (404 `not_found`, 403 `group_role_required`,
    * 409 `group_paused`), so the caller's transaction, and the meet-up with it, rolls back.
@@ -45,6 +56,8 @@ export interface GroupCardWrites {
 }
 
 export const postgresGroupCardWrites: GroupCardWrites = {
+  postContext: postContextIn,
+
   post: async (tx, actorId, groupId, meetupId) => {
     try {
       const [row] = await tx.transaction((sp) =>

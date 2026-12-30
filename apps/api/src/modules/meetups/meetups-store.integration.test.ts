@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
+import { setMemberRoleForTest } from '@1minitman/db/test-support';
+import { createEntitlementResolver } from '@1minitman/entitlements';
 import postgres from 'postgres';
+import { ProblemError } from '../../platform/errors';
 import { postgresGroupCardWrites, type GroupCardWrites } from '../groups';
+import { postgresEntitlementSource } from '../member-identity/infrastructure/account-repository';
 import { createMeetups, postgresMeetupsStore } from './index';
 
 // MOD-13-API-03 (P-0555; TRX-340) on PostgreSQL through the member login: the service and store
@@ -9,7 +13,8 @@ import { createMeetups, postgresMeetupsStore } from './index';
 // to accept by a new time to cancel, read by each person; a group event whose detail never names
 // who else is going, and hides a member blocked with the caller (rule 19); rule 29's pair cancel;
 // a stranger's 404. A group event's pinned card is posted with it and unpinned by its cancel, in
-// the same transaction (P-1288). Fixtures go in through the owner and are deleted in afterAll.
+// the same transaction (P-1288); a lapsed owner or admin writes neither, in any group (DEC-031,
+// P-1306). Fixtures go in through the owner and are deleted in afterAll.
 
 const memberUrl = process.env.DATABASE_URL;
 const ownerUrl = process.env.DATABASE_MIGRATION_URL;
@@ -24,11 +29,13 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
   const users: string[] = [];
   let venue = '';
   let n = 0;
+  // A group event's creator posts its card, so they hold groups.post (MOD-12 rule 10, P-1306); the
+  // DEC-031 test below reads the real plans instead.
+  const posting = {
+    resolve: () => Promise.resolve({ entitlements: { 'groups.post': true } }),
+  } as never;
   const meetups = () =>
-    createMeetups({
-      store: postgresMeetupsStore(database),
-      entitlements: { resolve: () => Promise.resolve({ entitlements: {} }) } as never,
-    });
+    createMeetups({ store: postgresMeetupsStore(database), entitlements: posting });
 
   const person = async (verified = true) => {
     n += 1;
@@ -336,10 +343,16 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
   });
 
   // P-1288 (TRX-1062; GAP-MOD13-16, GAP-MOD12-42): the group event card.
-  const groupWith = async (host: string, members: [string, 'admin' | 'member'][] = []) => {
+  const groupWith = async (
+    host: string,
+    members: [string, 'admin' | 'member'][] = [],
+    postRule: 'premium_plus' | 'admins' = 'premium_plus',
+  ) => {
+    n += 1;
     const [group] = await owner<{ id: string }[]>`
-      INSERT INTO groups (owner_id, name, status, guidelines_accepted_at)
-      VALUES (${host}, ${`Cards ${word} ${n}`}, 'active', now()) RETURNING id::text AS id`;
+      INSERT INTO groups (owner_id, name, status, guidelines_accepted_at, post_rule)
+      VALUES (${host}, ${`Cards ${word} ${n}`}, 'active', now(), ${postRule}::group_post_rule_t)
+      RETURNING id::text AS id`;
     for (const [member, role] of [[host, 'owner'] as const, ...members]) {
       await owner`
         INSERT INTO group_members (group_id, user_id, role, status, joined_at)
@@ -388,7 +401,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
   const withCards = (frames: ReturnType<typeof spy>, cards?: GroupCardWrites) =>
     createMeetups({
       store: postgresMeetupsStore(database, cards),
-      entitlements: { resolve: () => Promise.resolve({ entitlements: {} }) } as never,
+      entitlements: posting,
       groupCards: frames.groupCards,
     });
 
@@ -418,6 +431,120 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
     expect(dateCards!.n).toBe(0);
     expect(frames.calls).toHaveLength(1);
     expect(await cardsOf(groupId)).toHaveLength(1);
+  });
+
+  // DEC-031 (P-1306, TRX-1080): the card is a post into the room, so its owner or admin creator
+  // passes the send's own check (assertMayPost, P-1304) in every group.
+  test('DEC-031 (P-1306): with the real entitlement read and plan roles, a lapsed owner or admin gets 403 entitlement (D15) in an admins-only and an everyone-posts group, and no meet-up or card is written; entitled, both create the meet-up and its card in both; a date is unchanged', async () => {
+    const [host, admin, a, b] = [await person(), await person(), await person(), await person()];
+    const adminsOnly = await groupWith(host, [[admin, 'admin']], 'admins');
+    const everyone = await groupWith(host, [[admin, 'admin']]);
+    const premium = (id: string) =>
+      setMemberRoleForTest(id, { role: 'CLASSIC', plan: 'premium' }, ownerUrl);
+    const lapse = (id: string) =>
+      setMemberRoleForTest(id, { role: 'ACTIVE', plan: 'free' }, ownerUrl);
+    const frames = spy();
+    // A fresh resolver per round: each round reads the plan as it stands.
+    const service = () =>
+      createMeetups({
+        store: postgresMeetupsStore(database),
+        entitlements: createEntitlementResolver({ source: postgresEntitlementSource(database) }),
+        groupCards: frames.groupCards,
+      });
+    const attempt = (actor: string, groupId: string, title: string) =>
+      service()
+        .create(actor, groupBody(groupId, title))
+        .then(
+          () => 'ok',
+          (error: unknown) =>
+            error instanceof ProblemError
+              ? [
+                  error.status,
+                  error.code,
+                  (error.details as { entitlement?: string }).entitlement ?? '',
+                  (error.details as { upsell?: string }).upsell ?? '',
+                ].join(' ')
+              : String(error),
+        );
+    const written = async (groupId: string) =>
+      (
+        await owner<{ meetups: number; cards: number }[]>`
+          SELECT (SELECT count(*)::int FROM meetups WHERE group_id = ${groupId}::uuid) AS meetups,
+                 (SELECT count(*)::int FROM group_messages
+                   WHERE group_id = ${groupId}::uuid AND kind = 'system') AS cards`
+      )[0];
+
+    for (const id of [host, admin, a]) await lapse(id);
+    const lapsed = {
+      owner: await attempt(host, adminsOnly, 'Lapsed owner'),
+      admin: await attempt(admin, adminsOnly, 'Lapsed admin'),
+    };
+    const afterRefusals = await written(adminsOnly);
+    const postedAfterRefusals = frames.calls.length;
+    // The send's own rule (P-1304): in an everyone-posts group groups.post decides too.
+    const lapsedEveryone = {
+      owner: await attempt(host, everyone, 'Lapsed owner'),
+      admin: await attempt(admin, everyone, 'Lapsed admin'),
+    };
+    const everyoneAfterRefusals = await written(everyone);
+    // Unchanged: a date.
+    const date = await service().create(a, {
+      kind: 'date',
+      title: 'Coffee',
+      venue_id: venue,
+      starts_at: inHours(24),
+      conversation_id: await chat(a, b),
+      share_with_trusted: true,
+    });
+
+    for (const id of [host, admin]) await premium(id);
+    const entitled = {
+      owner: await attempt(host, adminsOnly, 'Premium owner'),
+      admin: await attempt(admin, adminsOnly, 'Premium admin'),
+    };
+    const entitledEveryone = {
+      owner: await attempt(host, everyone, 'Premium owner'),
+      admin: await attempt(admin, everyone, 'Premium admin'),
+    };
+    const cards = await cardsOf(adminsOnly);
+    expect({
+      lapsed,
+      afterRefusals,
+      postedAfterRefusals,
+      lapsedEveryone,
+      everyoneAfterRefusals,
+      date: [date.kind, date.status],
+      entitled,
+      afterEntitled: await written(adminsOnly),
+      entitledEveryone,
+      afterEntitledEveryone: await written(everyone),
+      cards: cards.map((c) => [c.kind, c.sender_id, c.is_pinned]),
+    }).toEqual({
+      lapsed: {
+        owner: '403 entitlement groups.post D15',
+        admin: '403 entitlement groups.post D15',
+      },
+      afterRefusals: { meetups: 0, cards: 0 },
+      postedAfterRefusals: 0,
+      lapsedEveryone: {
+        owner: '403 entitlement groups.post D15',
+        admin: '403 entitlement groups.post D15',
+      },
+      everyoneAfterRefusals: { meetups: 0, cards: 0 },
+      date: ['date', 'proposed'],
+      entitled: { owner: 'ok', admin: 'ok' },
+      afterEntitled: { meetups: 2, cards: 2 },
+      entitledEveryone: { owner: 'ok', admin: 'ok' },
+      afterEntitledEveryone: { meetups: 2, cards: 2 },
+      cards: [
+        ['system', null, true],
+        ['system', null, true],
+      ],
+    });
+    const [creators] = await owner<{ by: string[] }[]>`
+      SELECT array_agg(created_by::text ORDER BY created_at) AS by FROM meetups
+       WHERE group_id = ${adminsOnly}::uuid`;
+    expect(creators!.by).toEqual([host, admin]);
   });
 
   test('cancelling a group event unpins its card in the cancel: by its creator, and by the owner for an admin’s event; a repeat changes nothing (P-1288, GAP-MOD12-42)', async () => {

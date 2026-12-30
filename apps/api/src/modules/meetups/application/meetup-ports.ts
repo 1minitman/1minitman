@@ -96,6 +96,15 @@ export interface CreatedMeetup {
   cardId: string | null;
 }
 
+/**
+ * A group's post context for a group meet-up's card (P-1306, TRX-1080): the group's post rule and
+ * the creator's active role, read as the group send reads them.
+ */
+export interface GroupPostContext {
+  postRule: string;
+  role: string;
+}
+
 /** A cancel written (P-1288, GAP-MOD12-42): whether a group event's card was unpinned with it. */
 export interface CancelledMeetup {
   groupId: string | null;
@@ -106,6 +115,11 @@ export interface CancelledMeetup {
 export interface MeetupsStore {
   /** `create_meetup()`; for a group event, its pinned card too, or neither. */
   create(memberId: string, input: CreateMeetupRequest): Promise<MeetupWrite<CreatedMeetup>>;
+  /**
+   * P-1306: the group's post rule and the member's active role, before a group meet-up is written;
+   * null without an active membership the member can see (`create_meetup()` gives the answer).
+   */
+  groupPostContext(memberId: string, groupId: string): Promise<GroupPostContext | null>;
   /** Null: no such meet-up, or not one the member may read (404). */
   read(memberId: string, meetupId: string): Promise<MeetupRow | null>;
   detail(memberId: string, meetupId: string): Promise<MeetupDetailRow | null>;
