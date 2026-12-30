@@ -2,8 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { setMemberRoleForTest, withRemoteConfigForTest } from '@1minitman/db/test-support';
 import { GroupMessageReactionDataSchema } from '@1minitman/contracts';
+import { createEntitlementResolver } from '@1minitman/entitlements';
 import postgres from 'postgres';
+import { ProblemError } from '../../platform/errors';
 import { createLogger } from '../../platform/logger';
+import { postgresEntitlementSource } from '../member-identity/infrastructure/account-repository';
 import { createGroupsMessages, groupMessagesCodec, postgresGroupsMessagesStore } from './index';
 
 // MOD-12-API-06 (P-0561; rules 10–14, 19, 20; GAP-MOD12-02, -17, -36, -40; TRX-345) on PostgreSQL
@@ -621,6 +624,91 @@ describe.skipIf(!memberUrl || !ownerUrl)('group messages through the member logi
     // The viewer reads at a message from before they joined; only "the one that counts" remains.
     const read = await s().read(viewer, g, first);
     expect(read.ok && read.value.unreadCount).toBe(1);
+  });
+
+  test('DEC-031 (GAP-MOD12-12, P-1304): with the real entitlement read, an owner or admin whose plan lapsed cannot post in an admins-only group; a plain member is refused by role as before; Premium owners and admins post; in an everyone-posts group groups.post decides for every role', async () => {
+    const premium = (id: string) =>
+      setMemberRoleForTest(id, { role: 'CLASSIC', plan: 'premium' }, ownerUrl);
+    const lapse = (id: string) =>
+      setMemberRoleForTest(id, { role: 'ACTIVE', plan: 'free' }, ownerUrl);
+    const host = await person();
+    const [admin, member, paying] = [await person(), await person(), await person()];
+    const adminsOnly = await group(host, { postRule: 'admins' });
+    const everyone = await group(host);
+    for (const g of [adminsOnly, everyone]) {
+      await join(g, admin, 'admin');
+      await join(g, member);
+    }
+    await join(everyone, paying);
+    const service = createGroupsMessages({
+      store: s(),
+      flags: { isOn: () => Promise.resolve(true) },
+      entitlements: createEntitlementResolver({ source: postgresEntitlementSource(database) }),
+      abuse: { evaluate: () => Promise.resolve({ blocked: false, matches: [] }) } as never,
+      limit: () => Promise.resolve({ outcome: 'allowed' }) as never,
+      publish: () => Promise.resolve(),
+      codec: groupMessagesCodec(),
+      logger: createLogger('error'),
+    });
+    const attempt = (sender: string, groupId: string) =>
+      service
+        .send(sender, groupId, { client_msg_id: crypto.randomUUID(), body: 'hello' }, 'en')
+        .then(
+          () => 'ok',
+          (error: unknown) =>
+            error instanceof ProblemError
+              ? [error.code, (error.details as { upsell?: string }).upsell ?? ''].join(' ')
+              : 'error',
+        );
+    const round = async () => ({
+      ownerAdminsOnly: await attempt(host, adminsOnly),
+      adminAdminsOnly: await attempt(admin, adminsOnly),
+      memberAdminsOnly: await attempt(member, adminsOnly),
+      ownerEveryone: await attempt(host, everyone),
+      adminEveryone: await attempt(admin, everyone),
+      memberEveryone: await attempt(member, everyone),
+    });
+    for (const id of [host, admin, member]) await premium(id);
+    const entitled = await round();
+    for (const id of [host, admin, member]) await lapse(id);
+    const lapsed = await round();
+    const stored = async (sender: string, groupId: string) =>
+      (
+        await owner<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM group_messages WHERE group_id = ${groupId} AND sender_id = ${sender}`
+      )[0]!.n;
+    expect({
+      entitled,
+      lapsed,
+      // A Premium member of the everyone-posts group is unaffected by the others' lapse.
+      paying: await premium(paying).then(() => attempt(paying, everyone)),
+      // Only the entitled round's posts were stored: the refusals reach no definer.
+      stored: [
+        await stored(host, adminsOnly),
+        await stored(admin, adminsOnly),
+        await stored(member, adminsOnly),
+        await stored(member, everyone),
+      ],
+    }).toEqual({
+      entitled: {
+        ownerAdminsOnly: 'ok',
+        adminAdminsOnly: 'ok',
+        memberAdminsOnly: 'group_role_required ',
+        ownerEveryone: 'ok',
+        adminEveryone: 'ok',
+        memberEveryone: 'ok',
+      },
+      lapsed: {
+        ownerAdminsOnly: 'entitlement D15',
+        adminAdminsOnly: 'entitlement D15',
+        memberAdminsOnly: 'group_role_required ',
+        ownerEveryone: 'entitlement D15',
+        adminEveryone: 'entitlement D15',
+        memberEveryone: 'entitlement D15',
+      },
+      paying: 'ok',
+      stored: [1, 1, 0, 1],
+    });
   });
 
   test('the post context: the post rule and an active role, else null', async () => {
