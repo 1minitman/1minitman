@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { AccessibilityInfo, Dimensions } from 'react-native';
 import SpecProfileScreen, { PHOTO_WINDOW } from '@/app/spec/[id]';
 import { discoveryCalls, react, type SpecProfile } from '@/lib/discovery';
@@ -594,5 +594,38 @@ describe('P-1295: D4 header', () => {
       'min-w-0',
     );
     expect(within(header).getByTestId('nav.back')).toBeOnTheScreen();
+  });
+});
+
+// P-1296 (TRX-1070): D4's bar broke "Somewhat" mid-word ("Somewh / at") on a 390 pt phone at
+// the ordinary size: three equal thirds were too narrow. Jest does not lay views out, so this holds
+// the structure; the one-line labels are checked on devices (375, 390 and 430 pt).
+describe('P-1296: D4 reaction bar', () => {
+  const window = Dimensions.get('window');
+  const screenSize = Dimensions.get('screen');
+  const scale = (fontScale: number) =>
+    act(() =>
+      Dimensions.set({ window: { ...window, fontScale }, screen: { ...screenSize, fontScale } }),
+    );
+  afterEach(() => act(() => Dimensions.set({ window, screen: screenSize })));
+
+  it('at the ordinary size: a wrapping row, each button at least its label wide (no equal thirds)', async () => {
+    await scale(1);
+    await open();
+    const bar = await screen.findByTestId('spec.reactions');
+    expect(bar.props.className).toContain('flex-row');
+    expect(bar.props.className).toContain('flex-wrap');
+    for (const kind of ['pass', 'somewhat', 'like']) {
+      const holder = screen.getByTestId(`spec.react.${kind}`).parent?.parent;
+      expect(holder?.props.className ?? '').not.toContain('flex-1');
+    }
+  });
+
+  it('at a large text size the buttons stack one per row, as on D1', async () => {
+    await scale(1.5);
+    await open();
+    const bar = await screen.findByTestId('spec.reactions');
+    expect(bar.props.className).not.toContain('flex-row');
+    expect(screen.getByTestId('spec.react.somewhat')).toBeOnTheScreen();
   });
 });
