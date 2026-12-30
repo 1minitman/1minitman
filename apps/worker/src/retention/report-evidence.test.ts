@@ -46,7 +46,9 @@ describe('retention.report_evidence_months', () => {
     ).rejects.toThrow(REPORT_EVIDENCE_MONTHS_KEY);
   });
 
-  test("a failed read names the key in the error and in the run's error log, never the value", async () => {
+  // P-1320 (GAP-MOD16-46): the run's error log holds the error's label, never its message; the
+  // part's own error still names the key.
+  test("a failed read names the key in the part's error; the run's error log holds the label, never the value", async () => {
     for (const rows of [[], [{ value: null }], [{ value: 987 }]]) {
       const logger = recordingLogger();
       await expect(
@@ -58,9 +60,8 @@ describe('retention.report_evidence_months', () => {
       expect(logger.lines).toHaveLength(1);
       const [line] = logger.lines;
       expect(line).toMatchObject({ level: 'error', fields: { part: 'report-evidence' } });
-      const error = String(line?.fields?.error);
-      expect(error).toContain('retention.report_evidence_months');
-      expect(error).not.toContain('987');
+      expect(line?.fields?.error).toBe('Error');
+      expect(JSON.stringify(logger.lines)).not.toContain('987');
     }
   });
 });

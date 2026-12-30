@@ -28,7 +28,7 @@ describe('retention.purge (TRX-207)', () => {
     const order: string[] = [];
     const logger = recordingLogger();
     const job = createRetentionPurge([
-      part('a', () => Promise.reject(new Error('object store down'))),
+      part('a', () => Promise.reject(new TypeError('object store down'))),
       part('b', () => (order.push('b'), Promise.resolve({}))),
     ]);
     await expect(job.handle({}, { database: unusedDatabase, logger })).rejects.toThrow(
@@ -38,8 +38,30 @@ describe('retention.purge (TRX-207)', () => {
     expect(order).toEqual(['b']);
     expect(logger.lines[0]).toMatchObject({
       level: 'error',
-      fields: { part: 'a', error: 'object store down' },
+      fields: { part: 'a', error: 'TypeError' },
     });
+  });
+
+  test('logs the error label, never the raw message (P-1320, GAP-MOD16-46)', async () => {
+    const canary = 'canary.member@example.com +447700900123';
+    const logger = recordingLogger();
+    const driverError = Object.assign(new Error(`duplicate key value (${canary})`), {
+      code: '23505',
+    });
+    const job = createRetentionPurge([
+      part('driver', () => Promise.reject(new Error('failed query', { cause: driverError }))),
+      part('plain', () => Promise.reject(new RangeError(`bad row ${canary}`))),
+    ]);
+    await expect(job.handle({}, { database: unusedDatabase, logger })).rejects.toThrow(
+      'retention.purge parts failed: driver, plain',
+    );
+    expect(logger.lines.map((line) => line.fields)).toEqual([
+      { part: 'driver', error: '23505' },
+      { part: 'plain', error: 'RangeError' },
+    ]);
+    const logged = JSON.stringify(logger.lines);
+    expect(logged).not.toContain('canary.member@example.com');
+    expect(logged).not.toContain('447700900123');
   });
 
   test('stops between parts once aborted', async () => {

@@ -1,4 +1,5 @@
 import { defineJob } from '../platform/job';
+import { errorLabel } from '../platform/logger';
 import type { RetentionPart } from '../retention/parts';
 
 /**
@@ -26,9 +27,11 @@ export const createRetentionPurge = (parts: readonly RetentionPart[]) => {
           context.logger.info('retention.purge part done', { part: part.name, ...counts });
         } catch (error) {
           failed.push(part.name);
+          // P-1320 (GAP-MOD16-46): the label only, never the message, which can quote a row's
+          // data (1MM-STD-14 section 16 rule 10).
           context.logger.error('retention.purge part failed', {
             part: part.name,
-            error: error instanceof Error ? error.message : String(error),
+            error: errorLabel(error),
           });
         }
       }
