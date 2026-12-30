@@ -234,11 +234,11 @@ test('Gold: the switch to Premium shows when it starts, with nothing to pay now,
   await page.goto('/');
   await page.getByTestId('manage.open').click();
   await expect(page.getByTestId('manage.lowerWhen')).toHaveText(
-    'Or switch to Premium: it starts on 10 Jan 2027, with nothing to pay now.',
+    'Or switch to Premium: your plan ends on 10 Jan 2027, then you can choose Premium. Nothing to pay now.',
   );
   await page.getByTestId('manage.lowerConfirm').click();
   await expect(page.getByTestId('manage.lowered')).toContainText(
-    'Done. Premium starts on 10 Jan 2027.',
+    'Done. Your plan ends on 10 Jan 2027. You can then choose Premium.',
   );
   const [change] = sent(seen, 'POST /v1/billing/flutterwave/subscription/change');
   expect(change?.body).toEqual({ plan: 'premium' });

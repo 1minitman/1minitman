@@ -39,11 +39,12 @@ test('no job is both handled and pending, and none is listed twice', () => {
   // (TRX-424) + reports.urgent_notify from 0202 (TRX-432) + abuse.auto_restrict from 0214
   // (TRX-460) + privacy_evidence.process from 0222 (TRX-536) + webhooks.scrub from 0305
   // (TRX-813) + evidence.freeze from 0316 (TRX-839) + safety.escalations_unacked from 0320
-  // (TRX-862) + slo.evaluate and ops.checks from 0328 (TRX-865); the database test checks the rows.
-  expect(names).toHaveLength(93);
+  // (TRX-862) + slo.evaluate and ops.checks from 0328 (TRX-865) + billing.period_end from 0350
+  // (TRX-1059); the database test checks the rows.
+  expect(names).toHaveLength(94);
 });
 
-test('retention.purge runs media, unsubscribe tokens, report and appeal evidence, then the time-based parts (P-0652, P-0655, P-0736, P-0765)', () => {
+test('retention.purge runs media, unsubscribe tokens, report and appeal evidence, then the time-based parts (P-0652, P-0655, P-0736, P-0765, P-1289)', () => {
   expect(retentionParts.map((part) => [part.name, part.owner])).toEqual([
     ['media', 'MOD-04'],
     ['notifications.unsubscribe_tokens', 'MOD-11'],
@@ -56,6 +57,8 @@ test('retention.purge runs media, unsubscribe tokens, report and appeal evidence
     ['notifications.history', 'MOD-11'],
     ['support.closed', 'MOD-14'],
     ['meetups.shares', 'MOD-13'],
+    // P-1289 (TRX-1063; GAP-MOD02-38): vendor probe results, 30 days after the probe.
+    ['vendor_health.checks', 'MOD-02'],
     ['privacy-evidence', 'MOD-16'],
     ['groups.deleted', 'MOD-12'],
     ['group_invites.old', 'MOD-12'],

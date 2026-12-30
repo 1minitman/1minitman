@@ -221,6 +221,22 @@ export const applyFlutterwave = async (
 
   const subscriptionId = (await client.subscriptionOf(verified.id)) ?? `fw-tx:${verified.id}`;
   const start = startOf(verified, now);
+  // P-1285 (TRX-1059): a payment on a Flutterwave subscription we already hold that has ended or is
+  // ending (cancelled, switched down, or lapsed at its period end) is no new plan: a charge
+  // Flutterwave made after we stopped it. It is kept for an admin refund (`subscription_ended`),
+  // the subscription is stopped again, and nothing is granted. Without this the insert below
+  // would break `UNIQUE (provider, provider_subscription_id)` and the event would fail for ever.
+  const [ended] = await tx<{ id: string }[]>`
+    SELECT id::text AS id FROM subscriptions
+     WHERE provider = 'flutterwave' AND provider_subscription_id = ${subscriptionId}
+       AND (cancel_at_period_end OR status IN ('cancelled', 'lapsed', 'refunded', 'revoked'))`;
+  if (ended) {
+    await tx`
+      UPDATE transactions SET failure_code = 'subscription_ended', fulfilment_pending_at = now()
+       WHERE id = ${paid.id}::uuid`;
+    await queueStop(tx, subscriptionId, member, verified.customerEmail);
+    return member;
+  }
   // Rule 5: one live subscription. A plan paid while one is live (two checkouts in flight) keeps
   // its money row, gets no second subscription and waits for an admin refund (GAP-MOD10-60).
   // A savepoint, so a concurrent insert that wins the unique index leaves this payment recorded.

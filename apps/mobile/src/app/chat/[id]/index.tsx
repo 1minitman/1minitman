@@ -96,6 +96,7 @@ export default function ChatScreen() {
   // P-1249: the composer folds its tools into one row while the keyboard is up.
   const keyboardShown = useKeyboardShown();
   const { fontScale } = useWindowDimensions();
+  const twoRowHeader = fontScale >= LARGE_TEXT_SCALE;
   const t = useTranslate();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -418,8 +419,11 @@ export default function ChatScreen() {
     ]);
   };
 
-  const header = (
-    <View className="flex-row items-center gap-3 border-b border-border px-4 py-2">
+  // P-1295 (TRX-1069): at large text sizes the header's actions (call, details, options) take a
+  // second row, right-aligned, so none is pushed past the screen's edge (Options was, on an
+  // iPhone SE and a 16 Plus at about 1.5x). At the ordinary size it stays one row.
+  const titleRow = (
+    <>
       <Button
         label={t('chat.back')}
         variant="ghost"
@@ -438,6 +442,10 @@ export default function ChatScreen() {
           {t('deck.card.verifiedMark')}
         </Text>
       ) : null}
+    </>
+  );
+  const actionsRow = (
+    <>
       {callsOn ? (
         <Button
           label={t('chat.call')}
@@ -463,6 +471,22 @@ export default function ChatScreen() {
           onPress={() => setOptions((open) => !open)}
         />
       ) : null}
+    </>
+  );
+  const header = twoRowHeader ? (
+    <View className="gap-1 border-b border-border px-4 py-2" testID="chat.header">
+      <View className="flex-row items-center gap-3">{titleRow}</View>
+      <View className="flex-row flex-wrap justify-end gap-2" testID="chat.headerActions">
+        {actionsRow}
+      </View>
+    </View>
+  ) : (
+    <View
+      className="flex-row items-center gap-3 border-b border-border px-4 py-2"
+      testID="chat.header"
+    >
+      {titleRow}
+      {actionsRow}
     </View>
   );
   const optionsMenu =
@@ -572,6 +596,9 @@ export default function ChatScreen() {
     (!text.trim() && images.length === 0) || tooLong || (online === false && images.length > 0);
   // P-1249: at the largest text sizes, with the keyboard up, Send joins the tool row too (an
   // iPhone SE at accessibility XXXL still left the thread no room with a full-width Send).
+  // P-1295: at large text sizes the tools stay folded even with the keyboard down. Unfolded, they
+  // and the field left an iPhone SE's thread 64 pt, and a message spilled under the header.
+  const foldTools = (keyboardShown || fontScale >= LARGE_TEXT_SCALE) && !voiceOpen;
   const sendInRow = keyboardShown && !voiceOpen && fontScale >= LARGE_TEXT_SCALE;
   const effectLabel = effectKey
     ? fillMessage(t('chat.effect.chosen'), {
@@ -623,7 +650,7 @@ export default function ChatScreen() {
         {/* P-1249 (TRX-1023): with the keyboard up the three tools fold into one row of icon
             buttons (each with its full label and a 44 pt target), so on a small screen the
             thread keeps its room; the effect tray and the recorder still open in full. */}
-        {keyboardShown && !voiceOpen ? (
+        {foldTools ? (
           <View className="flex-row flex-wrap items-center gap-2" testID="chat.tools">
             {sendInRow ? (
               <ComposerTool
@@ -659,7 +686,7 @@ export default function ChatScreen() {
             />
           </View>
         ) : null}
-        {keyboardShown && !voiceOpen && trayOpen && effects.length > 0 ? (
+        {foldTools && trayOpen && effects.length > 0 ? (
           <EffectTray
             effects={effects}
             selected={effectKey}
@@ -669,7 +696,7 @@ export default function ChatScreen() {
             }}
           />
         ) : null}
-        {keyboardShown && !voiceOpen ? null : (
+        {foldTools ? null : (
           <>
             {effects.length > 0 ? (
               <View className="gap-2">

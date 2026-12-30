@@ -299,4 +299,14 @@ export const RETENTION_REGISTRY: readonly RetentionRule[] = [
     jobs: ['messages.purge'],
     source: 'P-0835 (0134 comment, TRX-083; GAP-MOD12-14); not in 1MM-DB-06 §5',
   },
+  // Not a 1MM-DB-06 §5 row: MOD-02's vendor probe results (no personal data), "Retention 30 days"
+  // in the table's comment (0001) and [DD §13]; purged since P-1289 (TRX-1063; GAP-MOD02-38).
+  {
+    id: 'vendor_health_checks',
+    data: 'vendor_health_checks (vendor.health probe results)',
+    keptFor: '30 days after the probe (checked_at)',
+    then: 'Deleted',
+    jobs: ['retention.purge'],
+    source: '[DD §13]; 0001 table comment; P-1289 (TRX-1063; GAP-MOD02-38); not in 1MM-DB-06 §5',
+  },
 ];
