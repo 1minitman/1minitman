@@ -1,7 +1,7 @@
 import type { AdminNotification } from '@1minitman/contracts';
 import { StatusBadge, cn } from '@1minitman/ui-web';
 import { useNavigate } from '@tanstack/react-router';
-import { internalLink, isUrgent, relativeTime } from '../lib/console-shell';
+import { isUrgent, noticeLink, noticeText, relativeTime } from '../lib/console-shell';
 import { t } from '../lib/i18n';
 import { useMarkRead } from './console-queries';
 
@@ -26,13 +26,14 @@ export const NoticeList = ({
   const open = (notice: AdminNotification) => {
     if (!notice.read_at) mark.mutate(notice.id);
     onOpened?.();
-    const link = internalLink(notice.link);
+    const link = noticeLink(notice);
     if (link) void navigate({ to: link as never });
   };
   return (
     <ul data-testid={testId}>
       {notices.map((notice) => {
         const unread = !notice.read_at;
+        const text = noticeText(notice);
         return (
           <li key={notice.id}>
             <button
@@ -53,9 +54,9 @@ export const NoticeList = ({
                 {unread ? (
                   <span className="sr-only">{t('admin.notifications.unread')}: </span>
                 ) : null}
-                <b className="block text-body-sm">{notice.title}</b>
-                {notice.body ? (
-                  <span className="block text-body-sm text-fg-2">{notice.body}</span>
+                <b className="block text-body-sm">{text.title}</b>
+                {text.body ? (
+                  <span className="block text-body-sm text-fg-2">{text.body}</span>
                 ) : null}
                 <span className="block text-body-sm text-fg-2">
                   <time dateTime={notice.created_at}>{relativeTime(notice.created_at)}</time>
