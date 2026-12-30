@@ -62,6 +62,8 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
     grace = false,
     environment = 'production',
     renewing = false,
+    /** P-1285: a web cancel as billing.sync stores it, status `cancelled`. */
+    cancelled = false,
   ) => {
     const member = await newMember();
     const { grantId } = await setMemberRoleForTest(member, {
@@ -75,7 +77,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
                                  status, current_period_start, current_period_end,
                                  cancel_at_period_end, grace_ends_at, environment)
       VALUES (${member}, 'premium', ${price!.id}, 'flutterwave', ${`sub-${run}-${n}`},
-              ${grace ? 'grace' : 'active'}, now() - interval '20 days',
+              ${grace ? 'grace' : cancelled ? 'cancelled' : 'active'}, now() - interval '20 days',
               ${grace ? new Date(Date.now() - DAY) : lapseAt}, ${!grace && !renewing},
               ${grace ? lapseAt : null}, ${environment})
       RETURNING id::text AS id`;
@@ -237,6 +239,29 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
       slotless: 'not_found',
       renewing: 'illegal_state',
     });
+  });
+
+  test('P-1285: a web cancel (status cancelled, ending at the period end) has its lapse to choose for', async () => {
+    const lapseAt = new Date(Date.now() + 4 * DAY);
+    const { member, subscription } = await lapsingPremium(
+      lapseAt,
+      false,
+      'production',
+      false,
+      true,
+    );
+    const before = await billing.readLapseChoices(member);
+    expect([before.subscription_id, before.lapse_at, before.to_role]).toEqual([
+      subscription,
+      lapseAt.toISOString(),
+      'ACTIVE',
+    ]);
+    const [main] = await media(member, 1);
+    const saved = await billing.saveLapseChoices(member, {
+      kept_media_ids: [main!],
+      kept_conversation_ids: [],
+    });
+    expect(saved.to_role).toBe('ACTIVE');
   });
 
   test('BL6 in the grace period: the lapse is the grace end, and hide_until still stops 90 days after the save', async () => {

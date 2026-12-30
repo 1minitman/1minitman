@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
-import { databaseTestsReady, workerUrl } from '../platform/test-database';
+import postgres from 'postgres';
+import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import {
   accountRestrictedFrame,
@@ -15,6 +16,7 @@ import {
   expireRestrictions,
   noExpiryBilling,
   restrictionsExpire,
+  restrictionsExpireBilling,
 } from './restrictions-expire';
 
 // `restrictions.expire` (MOD-05-WRK-01, P-0403, TRX-217). Every row is this run's own and every
@@ -104,6 +106,15 @@ describe.skipIf(!databaseTestsReady)('restrictions.expire on PostgreSQL', () => 
     // members it points at stay, synthetic and unread; the rest go.
     await worker.sql`DELETE FROM notifications WHERE user_id = ANY(${members}::uuid[])`;
     await worker.sql`DELETE FROM billing_credits WHERE user_id = ANY(${members}::uuid[])`;
+    // P-1284's web plans, grants and hand-offs: the owner's to delete (the worker may not).
+    if (migrationUrl) {
+      const owner = postgres(migrationUrl, { max: 1, onnotice: () => {} });
+      await owner`DELETE FROM webhook_events WHERE payload -> 'data' ->> 'member_id' = ANY(${members}::text[])`;
+      await owner`DELETE FROM entitlement_grants WHERE user_id = ANY(${members}::uuid[])`;
+      await owner`DELETE FROM subscriptions WHERE user_id = ANY(${members}::uuid[])`;
+      await owner`DELETE FROM role_history WHERE user_id = ANY(${members}::uuid[])`;
+      await owner.end();
+    }
     await worker.sql`
       DELETE FROM users u WHERE u.id = ANY(${members}::uuid[])
          AND NOT EXISTS (SELECT 1 FROM moderation_actions a WHERE a.target_user_id = u.id)`;
@@ -146,6 +157,39 @@ describe.skipIf(!databaseTestsReady)('restrictions.expire on PostgreSQL', () => 
         FROM users u JOIN profiles p ON p.user_id = u.id WHERE u.id = ${userId}`;
     return row!;
   };
+
+  test('P-1284 (GAP-MOD05-10, rule 12): with the job’s MOD-10 port an ended suspension resumes the web plan and credits the paid days lost', async () => {
+    const suspended = await member('suspended', 'suspended');
+    const ended = await sanction(suspended, 'suspended', -1);
+    const [price] = await worker.sql<{ id: string }[]>`
+      SELECT pr.id::text AS id FROM prices pr JOIN products p ON p.id = pr.product_id
+       WHERE p.code = 'premium_monthly' AND pr.provider = 'flutterwave'
+       ORDER BY pr.version DESC LIMIT 1`;
+    const [sub] = await worker.sql<{ id: string }[]>`
+      INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                 status, current_period_start, current_period_end)
+      VALUES (${suspended}, 'premium', ${price!.id}, 'flutterwave', ${`p1284.${crypto.randomUUID()}`},
+              'paused', now() - interval '5 days', now() + interval '25 days')
+      RETURNING id::text AS id`;
+    // A paid grant over the whole suspension (it started two days ago): two days and the seconds
+    // since, rounded up (paidDaysBetween), so three.
+    await worker.sql`
+      SELECT grant_entitlement(${suspended}::uuid, 'subscription'::grant_source_t, ${sub!.id}::uuid,
+                               'premium'::plan_t, now() - interval '5 days',
+                               now() + interval '25 days', 'test'::text)`;
+    await expireRestrictions(worker, {
+      onlyIds: [ended],
+      billing: restrictionsExpireBilling(worker),
+    });
+    expect((await rowOf(ended)).credited).toBe(3);
+    const handOffs = await worker.sql<{ event: string; source: string; by: string }[]>`
+      SELECT event_id AS event, payload ->> 'source' AS source,
+             payload -> 'data' ->> 'requested_by' AS by
+        FROM webhook_events WHERE payload -> 'data' ->> 'member_id' = ${suspended}`;
+    expect(handOffs).toHaveLength(1);
+    expect(handOffs[0]).toMatchObject({ source: 'resume', by: 'restrictions.expire' });
+    expect(handOffs[0]!.event.startsWith(`resume:${sub!.id}:`)).toBe(true);
+  });
 
   test('an ended suspension: lifted, the account shown, credited, N35, audit and ledger; bans and future ends stay', async () => {
     const suspended = await member('suspended', 'suspended');

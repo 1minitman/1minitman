@@ -80,7 +80,7 @@
     "plan": "execution/1MM-EXE-MOD-10-BILLING-PLANS-AND-ENTITLEMENTS.md",
     "state": "API gate passed",
     "since": "23 Dec 2026",
-    "openGaps": 17,
+    "openGaps": 16,
     "lastEntryBefore": "P-0005"
   },
   "MOD-11": {
@@ -111,7 +111,7 @@
     "plan": "execution/1MM-EXE-MOD-14-SUPPORT-AND-HELP.md",
     "state": "API gate passed",
     "since": "18 Dec 2026",
-    "openGaps": 8,
+    "openGaps": 7,
     "lastEntryBefore": "P-0005"
   },
   "MOD-15": {
@@ -119,7 +119,7 @@
     "plan": "execution/1MM-EXE-MOD-15-CMS-AND-PUBLIC-WEBSITE.md",
     "state": "API in progress",
     "since": "16 Dec 2026",
-    "openGaps": 7,
+    "openGaps": 5,
     "lastEntryBefore": "P-0005"
   },
   "MOD-16": {
@@ -135,7 +135,7 @@
     "plan": "execution/1MM-EXE-MOD-17-NETWORK-AND-SECURITY-OPERATIONS.md",
     "state": "API in progress",
     "since": "15 Dec 2026",
-    "openGaps": 4,
+    "openGaps": 3,
     "lastEntryBefore": "P-0005"
   },
   "MOD-18": {
