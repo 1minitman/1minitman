@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import postgres from 'postgres';
-import { runDevJourneyCheck } from './dev-journey-check';
+import { runDevJourneyCheck, type JourneyState } from './dev-journey-check';
 import { runDevMemberSeed } from './dev-member-seed';
 import type { Io } from './local-tools';
 
@@ -30,6 +30,19 @@ const LOCAL_SOURCE = {
 };
 
 describe('dev-journey-check refuses before any connection', () => {
+  test('P-1229: a --text-prefix under 8 characters: exit 2, nothing on stdout', async () => {
+    const { io, out, err } = capture();
+    expect(
+      await runDevJourneyCheck(
+        ['--member', 'someone@example.test', '--text-prefix', 'short'],
+        LOCAL_SOURCE,
+        io,
+      ),
+    ).toBe(2);
+    expect(out).toEqual([]);
+    expect(err.join('\n')).toContain('--text-prefix');
+  });
+
   test('an address outside @example.test, or none: exit 2, nothing on stdout', async () => {
     for (const argv of [['--member', 'someone@gmail.com'], [], ['--other', 'x']]) {
       const { io, out } = capture();
@@ -95,6 +108,7 @@ describe.skipIf(!ready)('dev-journey-check on PostgreSQL', () => {
           await tx<{ id: string }[]>`SELECT id::text AS id FROM users WHERE email = ${email}`
         ).map((row) => row.id);
         if (ids.length === 0) return;
+        await tx`DELETE FROM messages WHERE sender_id = ANY(${ids}::uuid[])`;
         await tx`DELETE FROM profiles WHERE user_id = ANY(${ids}::uuid[])`;
         await tx`DELETE FROM users WHERE id = ANY(${ids}::uuid[])`;
       });
@@ -115,6 +129,45 @@ describe.skipIf(!ready)('dev-journey-check on PostgreSQL', () => {
       reports: 0,
       blocks: 0,
     });
+  });
+
+  test('P-1229: --text-prefix lists the bodies with the marker, oldest first, a second copy too', async () => {
+    const marker = `p1229-${crypto.randomUUID().slice(0, 8)}`;
+    const owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+    try {
+      await owner.begin(async (tx) => {
+        // The conversation is not needed to read bodies: foreign keys are off for these rows.
+        await tx`SET LOCAL session_replication_role = replica`;
+        const conversation = crypto.randomUUID();
+        const rows: [string, number][] = [
+          [`${marker} two`, 2],
+          [`${marker} one`, 1],
+          ['another text altogether', 3],
+          [`${marker} two`, 4],
+        ];
+        for (const [body, second] of rows) {
+          await tx`
+            INSERT INTO messages (conversation_id, sender_id, body, created_at)
+            VALUES (${conversation}::uuid, member_id_by_email(${email}), ${body},
+                    now() - interval '1 minute' + make_interval(secs => ${second}))`;
+        }
+      });
+    } finally {
+      await owner.end();
+    }
+    const { io, out } = capture();
+    expect(await runDevJourneyCheck(['--member', email, '--text-prefix', marker], source, io)).toBe(
+      0,
+    );
+    expect((JSON.parse(out[0]!) as JourneyState).sentTexts).toEqual([
+      `${marker} one`,
+      `${marker} two`,
+      `${marker} two`,
+    ]);
+    // Without the option the list is empty.
+    const plain = capture();
+    expect(await runDevJourneyCheck(['--member', email], source, plain.io)).toBe(0);
+    expect((JSON.parse(plain.out[0]!) as JourneyState).sentTexts).toEqual([]);
   });
 
   test('an unknown member: one JSON line, no status, the live city', async () => {

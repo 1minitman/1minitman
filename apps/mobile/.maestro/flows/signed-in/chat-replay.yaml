@@ -1,0 +1,170 @@
+# P-1229 (TRX-1003; GAP-MOD00-60 (3); parent P-1196): ES6 and the outbox replay on a device. In the
+# seeded D9 thread, with the connection cut, three texts are written: each waits ("Waiting to
+# send") with Delete, and the third is deleted while it waits. Back online, the first two go
+# out in the order written, once each, and the third never: the thread shows TEXT_A, then TEXT_B
+# below it, no second copy of either and no TEXT_C, also after the app is closed and opened again
+# (read from the server, not the screen's own copy). run-journeys.sh then reads the server's rows
+# (dev-journey-check --text-prefix): exactly [TEXT_A, TEXT_B]. Android only: Maestro cannot cut an
+# iOS simulator's network (offline-start.yaml). The texts are the run's own, not catalogue copy.
+appId: ${APP_ID}
+name: D9 · ES6 waiting texts and the outbox replay, in order, once
+tags:
+  - signed-in
+  - android-only
+onFlowComplete:
+  - setAirplaneMode: disabled
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- tapOn:
+    id: 'tabs.chats'
+- extendedWaitUntil:
+    visible:
+      id: 'chats.row.${CONVERSATION_ID}'
+    timeout: 15000
+- tapOn:
+    id: 'chats.row.${CONVERSATION_ID}'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D9'
+    timeout: 15000
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible:
+      id: 'offline.message'
+    timeout: 30000
+# Three texts written offline. Each send is tapped until its waiting row shows (a first tap can be
+# swallowed while the keyboard closes; once the composer is empty Send is disabled).
+- tapOn:
+    id: 'd9-msg'
+- inputText: ${TEXT_A}
+- repeat:
+    times: 3
+    while:
+      notVisible:
+        id: 'chat\.pending\.[0-9a-f-]+'
+        text: '.*${TEXT_A}.*'
+    commands:
+      - tapOn:
+          id: 'chat.send'
+      - waitForAnimationToEnd
+- tapOn:
+    id: 'd9-msg'
+- inputText: ${TEXT_B}
+- repeat:
+    times: 3
+    while:
+      notVisible:
+        id: 'chat\.pending\.[0-9a-f-]+'
+        text: '.*${TEXT_B}.*'
+    commands:
+      - tapOn:
+          id: 'chat.send'
+      - waitForAnimationToEnd
+- tapOn:
+    id: 'd9-msg'
+- inputText: ${TEXT_C}
+- repeat:
+    times: 3
+    while:
+      notVisible:
+        id: 'chat\.pending\.[0-9a-f-]+'
+        text: '.*${TEXT_C}.*'
+    commands:
+      - tapOn:
+          id: 'chat.send'
+      - waitForAnimationToEnd
+- hideKeyboard
+# ES6: each waits, said in words, with Delete; none is in the thread as sent.
+- assertVisible:
+    id: 'chat\.pending\.status\..*'
+    text: 'Waiting to send'
+- assertVisible:
+    id: 'chat\.pending\.status\..*'
+    text: 'Waiting to send'
+    index: 2
+- assertNotVisible:
+    id: 'chat\.msg\..*'
+    text: '.*${TEXT_A}.*'
+- takeScreenshot: chat-replay-waiting
+# The third is deleted while it waits: the first Delete below its text is its own (it is last).
+- tapOn:
+    id: 'chat\.discard\..*'
+    below:
+      text: '${TEXT_C}'
+- extendedWaitUntil:
+    notVisible:
+      text: '.*${TEXT_C}.*'
+    timeout: 10000
+# Back online: the outbox sends what waits.
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible:
+      id: 'chat\.msg\..*'
+      text: '.*${TEXT_B}.*'
+    timeout: 60000
+- extendedWaitUntil:
+    notVisible:
+      id: 'chat\.pending\..*'
+    timeout: 30000
+# In order and once, on this screen.
+- assertVisible:
+    id: 'chat\.msg\..*'
+    text: '.*${TEXT_B}.*'
+    below:
+      id: 'chat\.msg\..*'
+      text: '.*${TEXT_A}.*'
+- assertNotVisible:
+    id: 'chat\.msg\..*'
+    text: '.*${TEXT_A}.*'
+    index: 1
+- assertNotVisible:
+    id: 'chat\.msg\..*'
+    text: '.*${TEXT_B}.*'
+    index: 1
+- assertNotVisible:
+    text: '.*${TEXT_C}.*'
+- takeScreenshot: chat-replay-sent
+# Closed and opened again: the thread is read from the server, still in order, once, no TEXT_C,
+# and nothing waits to be sent again.
+- stopApp
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- tapOn:
+    id: 'tabs.chats'
+- extendedWaitUntil:
+    visible:
+      id: 'chats.row.${CONVERSATION_ID}'
+    timeout: 15000
+- tapOn:
+    id: 'chats.row.${CONVERSATION_ID}'
+- extendedWaitUntil:
+    visible:
+      id: 'chat\.msg\..*'
+      text: '.*${TEXT_B}.*'
+    timeout: 15000
+- assertVisible:
+    id: 'chat\.msg\..*'
+    text: '.*${TEXT_B}.*'
+    below:
+      id: 'chat\.msg\..*'
+      text: '.*${TEXT_A}.*'
+- assertNotVisible:
+    id: 'chat\.msg\..*'
+    text: '.*${TEXT_A}.*'
+    index: 1
+- assertNotVisible:
+    id: 'chat\.msg\..*'
+    text: '.*${TEXT_B}.*'
+    index: 1
+- assertNotVisible:
+    text: '.*${TEXT_C}.*'
+- assertNotVisible:
+    id: 'chat\.pending\..*'
