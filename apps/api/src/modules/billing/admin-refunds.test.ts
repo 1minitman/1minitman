@@ -155,6 +155,37 @@ describe('admin refunds', () => {
     ).toBe(403);
   });
 
+  test('P-1301: confirm_unmatched_renewal reaches the engine only when true; its renewal_unmatched_review is 409', async () => {
+    const asked: { change: Record<string, unknown> }[] = [];
+    const approvals = {
+      request: (_actor: unknown, request: { change: Record<string, unknown> }) => {
+        asked.push(request);
+        return Promise.resolve(
+          request.change.confirm_unmatched_renewal === true
+            ? {
+                ok: true,
+                approvalId: '00000000-0000-7000-8000-0000000000f6',
+                expiresAt: new Date('2026-12-15T10:00:00Z'),
+              }
+            : { ok: false, code: 'renewal_unmatched_review', details: { detail: 'Check first.' } },
+        );
+      },
+    };
+    const app = appWith({ approvals }) as unknown as Router;
+    const refused = await post(app, body);
+    expect([refused.status, ((await refused.json()) as { reason: string }).reason]).toEqual([
+      409,
+      'renewal_unmatched_review',
+    ]);
+    expect((await post(app, { ...body, confirm_unmatched_renewal: true })).status).toBe(202);
+    expect((await post(app, { ...body, confirm_unmatched_renewal: false })).status).toBe(409);
+    expect(asked.map((r) => r.change.confirm_unmatched_renewal)).toEqual([
+      undefined,
+      true,
+      undefined,
+    ]);
+  });
+
   test('reads: the list by transaction or status, one refund, and 404', async () => {
     const filters: unknown[] = [];
     const reads: RefundReads = {

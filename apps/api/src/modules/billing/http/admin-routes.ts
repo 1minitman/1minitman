@@ -90,6 +90,8 @@ export const mountAdminBillingRoutes = (router: Router, deps: AdminBillingRoutes
           amount_usd_cents: body.amount_usd_cents,
           refund_reason: body.refund_reason,
           ...(body.access_action ? { access_action: body.access_action } : {}),
+          // P-1301 (TRX-1075): the executor refuses a `renewal_unmatched` payment without it.
+          ...(body.confirm_unmatched_renewal ? { confirm_unmatched_renewal: true } : {}),
         },
         reason: body.reason,
         ...(body.approver_id ? { approverId: body.approver_id } : {}),

@@ -605,6 +605,8 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
     const user = await member();
     const doubled = await payment(user, { pending: true, failure: 'subscription_exists' });
     const changed = await payment(user, { pending: true, failure: 'subscription_changed' });
+    // P-1301: P-1297's charge on the member's own live plan, maybe a real renewal.
+    const renewal = await payment(user, { pending: true, failure: 'renewal_unmatched' });
     const badge = await payment(user, {
       pending: true,
       product: 'black_badge',
@@ -632,9 +634,20 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
     expect(mine.map((r) => [(r.transaction as Json).id, r.cause, r.refund_path])).toEqual([
       [unknown, 'other', '/admin/v1/billing/refunds'],
       [badge, 'badge_unfulfilled', '/admin/v1/billing/refunds'],
+      [renewal, 'renewal_unmatched', '/admin/v1/billing/refunds'],
       [changed, 'subscription_changed', '/admin/v1/billing/refunds'],
       [doubled, 'subscription_exists', '/admin/v1/billing/refunds'],
     ]);
+    // P-1301 (TRX-1075): a possible renewal is looked into first; every row names its detail route.
+    expect(mine.map((r) => [(r.transaction as Json).id, r.next_step, r.investigate_path])).toEqual(
+      [unknown, badge, renewal, changed, doubled].map((id) => [
+        id,
+        id === renewal ? 'investigate' : 'refund',
+        `/admin/v1/billing/transactions/${id}`,
+      ]),
+    );
+    // The path is the transaction's own detail, which answers it.
+    expect((await get(finance, `/billing/transactions/${renewal}`)).status).toBe(200);
   });
 
   test('A19 receipt link: a rendered receipt is signed; unrendered 409; no bucket 503', async () => {

@@ -450,7 +450,7 @@ export interface paths {
         };
         /**
          * Paid and not fulfilled
-         * @description Every paid row still waiting (`fulfilment_pending_at`), oldest first, with its cause: `subscription_exists` (a web plan paid while one is live), `subscription_changed` (the subscription changed before the payment), `badge_unfulfilled` (a Black Badge paid before its fulfilment adapter). Each is settled through the refund form (`refund_path`, MOD-10-API-08).
+         * @description Every paid row still waiting (`fulfilment_pending_at`), oldest first, with its cause: `subscription_exists` (a web plan paid while one is live), `subscription_changed` (the subscription changed before the payment), `badge_unfulfilled` (a Black Badge paid before its fulfilment adapter), `renewal_unmatched` (a Flutterwave charge on the member's own live plan, P-1297: maybe a real renewal). `next_step` is `investigate` for `renewal_unmatched` (open `investigate_path`, the transaction's detail, before any refund) and `refund` for the rest. Each is settled through the refund form (`refund_path`, MOD-10-API-08).
          */
         get: {
             parameters: {
@@ -2827,7 +2827,7 @@ export interface paths {
         put?: never;
         /**
          * Ask for a refund (sent for approval)
-         * @description Rule 14: every admin refund waits for a second admin's approval (`billing.refund_large`); the requester cannot approve it. Once approved, the refund is asked of the provider and its outcome recorded; Flutterwave pays back over days. Rule 15: never more than was paid less the refunds already asked for or made (422). Rule 13: an App Store purchase is refunded by Apple (409 `store_billed`); Google Play is refunded through RevenueCat. A paid plan kept for a refund (A19: `subscription_exists`, `subscription_changed`) is refunded here.
+         * @description Rule 14: every admin refund waits for a second admin's approval (`billing.refund_large`); the requester cannot approve it. Once approved, the refund is asked of the provider and its outcome recorded; Flutterwave pays back over days. Rule 15: never more than was paid less the refunds already asked for or made (422). Rule 13: an App Store purchase is refunded by Apple (409 `store_billed`); Google Play is refunded through RevenueCat. A paid plan kept for a refund (A19: `subscription_exists`, `subscription_changed`) is refunded here. P-1301: a payment kept as `renewal_unmatched` may be a real renewal; its refund answers 409 `renewal_unmatched_review` unless `confirm_unmatched_renewal` is `true`.
          */
         post: {
             parameters: {
@@ -2889,7 +2889,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `store_billed`: Store billed; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                /** @description `store_billed`: Store billed; `renewal_unmatched_review`: Renewal to review; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
                 409: {
                     headers: {
                         [name: string]: unknown;
