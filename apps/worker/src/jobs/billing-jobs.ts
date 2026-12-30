@@ -3,6 +3,7 @@ import { runBillingReconcile } from '../billing/billing-reconcile';
 import { runBriefingRefresh } from '../billing/briefing-refresh';
 import { runEntitlementsReconcile } from '../billing/entitlements-reconcile';
 import { runBillingGrace, type GraceDeps } from '../billing/grace';
+import { runBillingPeriodEnd } from '../billing/period-end';
 import { runInvoices, type InvoiceStorage } from '../billing/invoices';
 import { runLapsePurge } from '../billing/lapse-purge';
 import { loadEnv } from '../config/env';
@@ -56,6 +57,36 @@ export const createBillingGrace = (options: {
   });
 
 export const billingGrace = createBillingGrace({ redis: signalRedisFromProcess });
+
+/**
+ * `billing.period_end` (P-1285, TRX-1059; GAP-MOD10-52): a web cancel or downgrade ends at its
+ * period end, every five minutes (migration 0350). The signal's Redis is opened and closed per
+ * run, as `billing.grace`'s.
+ */
+export const createBillingPeriodEnd = (options: { redis: () => SignalRedis | null }) =>
+  defineJob({
+    name: 'billing.period_end',
+    expireInSeconds: 240,
+    async handle(_payload, { database, logger, signal }) {
+      const redis = options.redis();
+      try {
+        const entitlements = redis ? createWorkerEntitlementSignal(redis, logger) : null;
+        const outcome = await runBillingPeriodEnd(
+          {
+            database,
+            logger,
+            notify: (memberId) => entitlements?.changed(memberId) ?? Promise.resolve(),
+          },
+          signal ? { signal } : {},
+        );
+        logger.info('billing.period_end finished', { ...outcome });
+      } finally {
+        redis?.close();
+      }
+    },
+  });
+
+export const billingPeriodEnd = createBillingPeriodEnd({ redis: signalRedisFromProcess });
 
 /** `billing.trial_reminder`: N16 once, in the 24 hours before a store trial's charge. */
 export const billingTrialReminder = defineJob({

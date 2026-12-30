@@ -6,6 +6,7 @@ import { adminGrantsExpireAudit } from './admin-grants-expire-audit';
 import { approvalsExpire } from './approvals-expire';
 import {
   billingGrace,
+  billingPeriodEnd,
   billingReconcile,
   billingTrialReminder,
   briefingRefresh,
@@ -264,6 +265,8 @@ export const jobs: JobDefinition[] = [
   billingGrace,
   billingTrialReminder,
   webhooksRetry,
+  // P-1285 (TRX-1059, GAP-MOD10-52): web cancels and downgrades end at the period end (0350).
+  billingPeriodEnd,
   // P-1037 (TRX-813): old and unverified webhook bodies emptied, daily (0305).
   webhooksScrub,
   // MOD-10-API-08b (P-0520): Flutterwave chargebacks, hourly, with the due alerts.
