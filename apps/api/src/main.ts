@@ -1409,6 +1409,14 @@ const discoveryDeck = createDeck({
         : 'served set unavailable, deck page refused',
       { error: error instanceof Error ? error.message : String(error) },
     ),
+  // P-1293 (TRX-1067): a deck cache read builds the list; a write after the page is recorded only logs.
+  onDeckCacheError: (error, step) =>
+    logger.warn(
+      step === 'read'
+        ? 'deck cache unavailable, list built for this request'
+        : 'deck cache not written, page served',
+      { error: error instanceof Error ? error.message : String(error) },
+    ),
 });
 
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
