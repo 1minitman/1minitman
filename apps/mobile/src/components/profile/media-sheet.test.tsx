@@ -171,4 +171,12 @@ describe('PM2 sheet', () => {
     await fireEvent.press(screen.getByTestId('pm2.backdrop'));
     expect(on.onClose).toHaveBeenCalledTimes(2);
   });
+
+  test('P-1274 (G5): the backdrop is a Close button to a screen reader, like the other sheets', async () => {
+    const on = await open(slot());
+    const closers = screen.getAllByRole('button', { name: 'Close' });
+    expect(closers.map((el) => el.props.testID)).toEqual(['pm2.backdrop', 'pm2.close']);
+    await fireEvent.press(closers[0]!);
+    expect(on.onClose).toHaveBeenCalledTimes(1);
+  });
 });
