@@ -156,10 +156,45 @@ export const reviewedItems = (entries: readonly TranslationEntry[]) =>
 export const reviewedCount = (entries: readonly TranslationEntry[]) =>
   reviewedItems(entries).reduce((count, item) => count + item.locales.length, 0);
 
-/** The locales with something reviewed: one publish each, in the catalogue's order. */
-export const localesToPublish = (entries: readonly TranslationEntry[]): AppLocale[] => {
+/**
+ * P-1273 (TRX-1047): per locale, how many keys a publish would change now
+ * (`GET /admin/v1/i18n/pending`); null where the API could not tell.
+ */
+export type PendingCounts = Record<AppLocale, number | null>;
+
+/**
+ * The locales a publish goes to, one publish each, in the catalogue's order: each whose pending
+ * count is above 0, so the first publish after an import (nothing reviewed) is offered too. A
+ * locale whose count is unknown, or every locale while the counts are not read, falls back to
+ * having something reviewed.
+ */
+export const localesToPublish = (
+  entries: readonly TranslationEntry[],
+  pending?: PendingCounts,
+): AppLocale[] => {
   const items = reviewedItems(entries);
-  return APP_LOCALES.filter((locale) => items.some((item) => item.locales.includes(locale)));
+  const reviewed = (locale: AppLocale) => items.some((item) => item.locales.includes(locale));
+  return APP_LOCALES.filter((locale) => {
+    const count = pending?.[locale];
+    return count === null || count === undefined ? reviewed(locale) : count > 0;
+  });
+};
+
+/**
+ * How many changes a publish makes: the pending counts' sum, a locale with an unknown count
+ * taking its reviewed rows; the reviewed rows alone while the counts are not read.
+ */
+export const publishCount = (
+  entries: readonly TranslationEntry[],
+  pending?: PendingCounts,
+): number => {
+  const items = reviewedItems(entries);
+  const reviewedIn = (locale: AppLocale) =>
+    items.filter((item) => item.locales.includes(locale)).length;
+  return APP_LOCALES.reduce((sum, locale) => {
+    const count = pending?.[locale];
+    return sum + (count === null || count === undefined ? reviewedIn(locale) : count);
+  }, 0);
 };
 
 export const PUBLISH_LIST_MAX = 10;

@@ -932,10 +932,10 @@ URL>`, then `pnpm db:migrate` and `pnpm db:roles` (as staging's bootstrap step 3
    a reason; Naija and French only once reviewed. Read back:
    `SELECT locale, version, strings_count, published_at FROM i18n_publishes ORDER BY published_at DESC;`
    shows English version 1 with the step 6 count, and `GET <PUBLIC_API_URL>/v1/i18n/en` answers
-   that version. Until a locale is published the apps show their bundled strings. A fresh import
-   leaves nothing `reviewed`, so the console offers this first publish only with P-1273 (TRX-1047:
-   "Publish" for a locale whose published rows are not in a live snapshot yet); without it, stop
-   here and ask for it rather than reviewing strings to make the button appear.
+   that version. Before a locale's first publish the API serves it as version 0, built from its
+   `published` rows; the publish makes it a versioned snapshot the apps cache. A fresh import
+   leaves nothing `reviewed`: the console's "Publish N changes" counts what a publish would change
+   (`GET /admin/v1/i18n/pending`, P-1273), so it offers this first publish all the same.
 8. **Translations: export check.** `railway run --service api --environment production -- bun apps/api/src/cli/i18n-bundle.ts export --check`
    exits 0: the bundle at that commit equals the published catalogue. Exit 1 lists the
    differences; nothing is written with `--check`.

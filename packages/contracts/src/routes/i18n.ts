@@ -2,6 +2,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import {
   AdminI18nListQuerySchema,
   AdminI18nPageSchema,
+  AdminI18nPendingSchema,
   AdminI18nPublishResultSchema,
   AdminI18nPublishSchema,
   AdminI18nReviewSchema,
@@ -137,6 +138,26 @@ export const adminI18nReviewRoute = createRoute({
     200: {
       description: 'The reviewed row.',
       content: { 'application/json': { schema: AdminI18nStringSchema } },
+    },
+  },
+});
+
+export const adminI18nPendingRoute = createRoute({
+  ...adminBase,
+  method: 'get',
+  path: '/i18n/pending',
+  summary: 'What a publish would change, per locale',
+  description:
+    'P-1273 (TRX-1047): for each locale, the number of keys a publish would change now, as the ' +
+    'publish itself counts them: `reviewed` rows applied, `published` rows the live snapshot ' +
+    'lacks (every one before the first publish, as after a fresh import) and retired keys ' +
+    'dropped. 0 means a publish would be refused as `nothing_to_publish`; null means the live ' +
+    "snapshot cannot be read. The console offers a locale's publish when its count is above 0.",
+  responses: {
+    ...problemResponses(...PERMISSION_PROBLEMS),
+    200: {
+      description: 'The counts.',
+      content: { 'application/json': { schema: AdminI18nPendingSchema } },
     },
   },
 });

@@ -17,7 +17,12 @@ import { Link, createFileRoute } from '@tanstack/react-router';
 import { Search } from 'lucide-react';
 import { useState } from 'react';
 import { LoadFailed, Loading } from '../access/rbac-ui';
-import { translationsQuery, usePublish, type PublishOutcome } from '../comms/translation-queries';
+import {
+  pendingQuery,
+  translationsQuery,
+  usePublish,
+  type PublishOutcome,
+} from '../comms/translation-queries';
 import { LOCALE_HEADER, StateBadge } from '../comms/translation-ui';
 import { lastPage, pageRows, pagerText } from '../lib/catalogues';
 import { t } from '../lib/i18n';
@@ -31,6 +36,8 @@ import {
   cellState,
   englishBadge,
   localesToPublish,
+  publishCount,
+  type PendingCounts,
   matchesFilter,
   matchesSearch,
   pivot,
@@ -60,7 +67,10 @@ function Translations() {
   const wide = useMediaQuery('(min-width: 1024px)');
   const [dialog, setDialog] = useState(false);
   const entries = query.data ? pivot(query.data) : [];
-  const count = reviewedCount(entries);
+  // P-1273 (TRX-1047): what a publish would change per locale, so the first publish after an
+  // import (nothing reviewed) is offered; without the counts, the reviewed rows, as before.
+  const pending = useQuery(pendingQuery);
+  const count = publishCount(entries, pending.data);
 
   return (
     <>
@@ -100,7 +110,12 @@ function Translations() {
         <TranslationList entries={entries} />
       )}
       {!wide ? <Notice className="mt-4" title={t('admin.translations.larger_screen')} /> : null}
-      <PublishDialog open={dialog} entries={entries} onClose={() => setDialog(false)} />
+      <PublishDialog
+        pending={pending.data}
+        open={dialog}
+        entries={entries}
+        onClose={() => setDialog(false)}
+      />
     </>
   );
 }
@@ -295,15 +310,26 @@ const outcomeMessage = (failure: unknown) => {
 function PublishDialog({
   open,
   entries,
+  pending,
   onClose,
 }: {
   open: boolean;
   entries: TranslationEntry[];
+  pending: PendingCounts | undefined;
   onClose: () => void;
 }) {
   const publish = usePublish();
   const toast = useToast();
-  const count = reviewedCount(entries);
+  const count = publishCount(entries, pending);
+  const reviewed = reviewedCount(entries);
+  // Published rows not live yet (an import): the rest of the count, beyond what is reviewed.
+  const unreviewed = Math.max(0, count - reviewed);
+  const description = [
+    reviewed > 0 ? t('admin.translations.publish_body', { list: publishListText(entries) }) : '',
+    unreviewed > 0 ? t('admin.translations.publish_unreviewed', { count: unreviewed }) : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
   const report = (outcome: PublishOutcome) => {
     const changed = outcome.published.reduce((sum, one) => sum + one.changed, 0);
     if (outcome.published.length > 0) {
@@ -329,7 +355,7 @@ function PublishDialog({
         if (!next && !publish.isPending) onClose();
       }}
       title={t('admin.translations.publish_title', { count })}
-      description={t('admin.translations.publish_body', { list: publishListText(entries) })}
+      description={description}
       reason={{
         label: t('admin.sessions.reason'),
         requirement: t('admin.sessions.reason_requirement'),
@@ -350,7 +376,7 @@ function PublishDialog({
       busy={publish.isPending}
       onConfirm={(reason) =>
         publish.mutate(
-          { locales: localesToPublish(entries), reason },
+          { locales: localesToPublish(entries, pending), reason },
           {
             onSuccess: (outcome) => {
               onClose();

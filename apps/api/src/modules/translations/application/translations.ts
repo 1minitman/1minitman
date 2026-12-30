@@ -145,6 +145,15 @@ export interface TranslationsRepository {
     locale: Locale,
     rows: readonly { key: string; value: string; status: 'published' | 'draft' }[],
   ): Promise<number>;
+  /**
+   * P-1273 (TRX-1047): what a publish of the locale would read, without locking or writing: the
+   * newest publish, the `reviewed` and `published` rows, and every key the locale has.
+   */
+  publishInputs(locale: Locale): Promise<{
+    previous: PublishRecord | null;
+    rows: CatalogueRow[];
+    existingKeys: Set<string>;
+  }>;
   /** The newest publish of a locale, or null before the first. */
   latestPublish(locale: Locale): Promise<PublishRecord | null>;
   /** The locale's rows that are `published`: the catalogue before its first publish. */
@@ -255,6 +264,40 @@ export const createTranslations = (deps: {
       });
       if (!row) throw new ProblemError('not_found');
       return row;
+    },
+
+    /**
+     * P-1273 (TRX-1047): per locale, how many keys a publish would change now (the count
+     * `publish` itself computes: reviewed rows applied, published rows the live snapshot lacks,
+     * retired keys dropped), so the console offers a publish exactly when one would not be
+     * refused as `nothing_to_publish`. Before a locale's first publish, every `published` row
+     * counts (a fresh import). Null for a locale whose live snapshot cannot be read.
+     */
+    pending: async (): Promise<Record<Locale, number | null>> => {
+      const counts = await Promise.all(
+        LOCALES.map(async (locale) => {
+          const { previous, rows, existingKeys } = await repository.publishInputs(locale);
+          let base = {};
+          if (previous) {
+            const kept = bodies.get(locale);
+            let body = kept?.storageKey === previous.storageKey ? kept.body : undefined;
+            if (body === undefined) {
+              try {
+                body = await readSnapshot(previous);
+              } catch {
+                return null;
+              }
+              bodies.set(locale, { storageKey: previous.storageKey, body });
+            }
+            base = (JSON.parse(body) as { strings: Strings }).strings;
+          }
+          return nextCatalogue(base, rows, existingKeys).changed;
+        }),
+      );
+      return Object.fromEntries(LOCALES.map((locale, i) => [locale, counts[i]!])) as Record<
+        Locale,
+        number | null
+      >;
     },
 
     publish: (

@@ -6,7 +6,7 @@ import { api } from '../lib/api';
 import { t } from '../lib/i18n';
 import { call } from '../lib/problem';
 import { collectPages } from '../lib/rbac';
-import { APP_LOCALES, type TranslationRow } from '../lib/translations';
+import { APP_LOCALES, type PendingCounts, type TranslationRow } from '../lib/translations';
 import { createKeyedActions } from '../platform/config-queries';
 
 // The `/admin/v1/i18n` reads and the publish for A25d (MOD-02-ADM-04a). Every call needs
@@ -32,6 +32,16 @@ export const translationsQuery = queryOptions({
   queryKey: ['translations', 'all'],
   queryFn: async (): Promise<TranslationRow[]> =>
     (await Promise.all(APP_LOCALES.map(localeRows))).flat(),
+  retry: false,
+});
+
+/**
+ * P-1273 (TRX-1047): what a publish would change per locale, so a first publish after an import,
+ * with nothing reviewed, is offered too. Read again after each publish and review (`translations`).
+ */
+export const pendingQuery = queryOptions({
+  queryKey: ['translations', 'pending'],
+  queryFn: async (): Promise<PendingCounts> => call(api.GET('/admin/v1/i18n/pending')),
   retry: false,
 });
 
@@ -121,6 +131,7 @@ const settle = (queryClient: ReturnType<typeof useQueryClient>, key: string) =>
   Promise.all([
     queryClient.invalidateQueries({ queryKey: ['translations', 'key', key] }),
     queryClient.invalidateQueries({ queryKey: ['translations', 'all'] }),
+    queryClient.invalidateQueries({ queryKey: ['translations', 'pending'] }),
   ]);
 
 /** `PUT /i18n/{key}/{locale}`: the row becomes a draft by this admin (rule 19). */
