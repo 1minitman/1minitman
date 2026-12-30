@@ -34,16 +34,16 @@ States: Not started → API in progress → API gate passed → Admin → Web �
 | [MOD-07 Discovery, reactions, matching and Spotlight](execution/1MM-EXE-MOD-07-DISCOVERY-AND-MATCHING.md)                | API gate passed | 18 Dec 2026 | P-1293     | 4         |
 | [MOD-08 1-Minute Intro, chat, Direct Specs and calls](execution/1MM-EXE-MOD-08-INTRO-CHAT-AND-DIRECT-SPECS.md)           | API gate passed | 21 Dec 2026 | P-1234     | 4         |
 | [MOD-09 Trust and safety](execution/1MM-EXE-MOD-09-TRUST-AND-SAFETY.md)                                                  | API gate passed | 21 Dec 2026 | P-1247     | 10        |
-| [MOD-10 Billing, plans and entitlements](execution/1MM-EXE-MOD-10-BILLING-PLANS-AND-ENTITLEMENTS.md)                     | API gate passed | 23 Dec 2026 | P-1297     | 17        |
+| [MOD-10 Billing, plans and entitlements](execution/1MM-EXE-MOD-10-BILLING-PLANS-AND-ENTITLEMENTS.md)                     | API gate passed | 23 Dec 2026 | P-1302     | 16        |
 | [MOD-11 Notifications and communications](execution/1MM-EXE-MOD-11-NOTIFICATIONS-AND-COMMUNICATIONS.md)                  | API in progress | 6 Dec 2026  | P-1118     | 10        |
-| [MOD-12 Groups](execution/1MM-EXE-MOD-12-GROUPS.md)                                                                      | API gate passed | 22 Dec 2026 | P-1288     | 5         |
-| [MOD-13 Meet-ups and personal safety](execution/1MM-EXE-MOD-13-MEETUPS-AND-PERSONAL-SAFETY.md)                           | API in progress | 16 Dec 2026 | P-1288     | 9         |
-| [MOD-14 Support and help](execution/1MM-EXE-MOD-14-SUPPORT-AND-HELP.md)                                                  | API gate passed | 18 Dec 2026 | P-1217     | 8         |
-| [MOD-15 CMS and public website](execution/1MM-EXE-MOD-15-CMS-AND-PUBLIC-WEBSITE.md)                                      | API in progress | 16 Dec 2026 | P-1187     | 7         |
-| [MOD-16 Legal, privacy and data operations](execution/1MM-EXE-MOD-16-LEGAL-PRIVACY-AND-DATA-OPERATIONS.md)               | API in progress | 15 Dec 2026 | P-1291     | 9         |
-| [MOD-17 Network and security operations](execution/1MM-EXE-MOD-17-NETWORK-AND-SECURITY-OPERATIONS.md)                    | API in progress | 15 Dec 2026 | P-1268     | 4         |
-| [MOD-18 Analytics, overview and research](execution/1MM-EXE-MOD-18-ANALYTICS-OVERVIEW-AND-RESEARCH.md)                   | API in progress | 10 Dec 2026 | P-1118     | 7         |
-| [MOD-19 Hardening, end-to-end verification and launch](execution/1MM-EXE-MOD-19-HARDENING-AND-LAUNCH.md)                 | Not started     | 24 Nov 2026 | P-1268     | 5         |
+| [MOD-12 Groups](execution/1MM-EXE-MOD-12-GROUPS.md)                                                                      | API gate passed | 22 Dec 2026 | P-1302     | 5         |
+| [MOD-13 Meet-ups and personal safety](execution/1MM-EXE-MOD-13-MEETUPS-AND-PERSONAL-SAFETY.md)                           | API in progress | 16 Dec 2026 | P-1302     | 9         |
+| [MOD-14 Support and help](execution/1MM-EXE-MOD-14-SUPPORT-AND-HELP.md)                                                  | API gate passed | 18 Dec 2026 | P-1302     | 7         |
+| [MOD-15 CMS and public website](execution/1MM-EXE-MOD-15-CMS-AND-PUBLIC-WEBSITE.md)                                      | API in progress | 16 Dec 2026 | P-1302     | 5         |
+| [MOD-16 Legal, privacy and data operations](execution/1MM-EXE-MOD-16-LEGAL-PRIVACY-AND-DATA-OPERATIONS.md)               | API in progress | 15 Dec 2026 | P-1302     | 9         |
+| [MOD-17 Network and security operations](execution/1MM-EXE-MOD-17-NETWORK-AND-SECURITY-OPERATIONS.md)                    | API in progress | 15 Dec 2026 | P-1302     | 3         |
+| [MOD-18 Analytics, overview and research](execution/1MM-EXE-MOD-18-ANALYTICS-OVERVIEW-AND-RESEARCH.md)                   | API in progress | 10 Dec 2026 | P-1302     | 7         |
+| [MOD-19 Hardening, end-to-end verification and launch](execution/1MM-EXE-MOD-19-HARDENING-AND-LAUNCH.md)                 | Not started     | 24 Nov 2026 | P-1302     | 5         |
 
 <!-- board:end -->
 
