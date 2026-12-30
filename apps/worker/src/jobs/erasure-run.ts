@@ -271,8 +271,11 @@ export const runErasure = async (
     onlyIds,
     afterArchives,
     notifier,
+    lockAlive,
   }: {
     signal?: AbortSignal;
+    /** P-1286: checked before each deletion; throws once the job's lock is lost. */
+    lockAlive?: () => Promise<void>;
     logger?: Logger;
     onlyIds?: readonly string[];
     /** P-1086: `job.failed` for a stuck deletion; absent, none is written (the job passes it). */
@@ -295,6 +298,7 @@ export const runErasure = async (
   const counts: ErasureRunCounts = { executed: 0, held: 0, failed: 0, media: 0, exports: 0 };
   for (const deletion of due) {
     if (signal?.aborted) break;
+    await lockAlive?.();
     try {
       const outcome = await eraseOne(database, deps, deletion, signal, afterArchives);
       if (outcome.kind === 'held') {
@@ -393,13 +397,16 @@ export const erasureStorage = (
 export const createErasureRun = (deps: ErasureRunDeps) =>
   defineJob({
     name: 'erasure.run',
-    async handle(_payload, { database, logger, signal }) {
+    // P-1286 (GAP-MOD16-48): never at the same time as retention.purge, or as itself.
+    exclusive: 'data-destruction',
+    async handle(_payload, { database, logger, signal, lockAlive }) {
       const appEnv = deps.appEnv() ?? '';
       const refusals = productionRefusals(appEnv);
       if (refusals.length > 0) throw new ErasureRefusedError(refusals);
       const storage = erasureStorage(deps, appEnv, logger);
       const counts = await runErasure(database, storage, {
         ...(signal ? { signal } : {}),
+        ...(lockAlive ? { lockAlive } : {}),
         logger,
         notifier: postgresFailureNotifier(database),
       });
