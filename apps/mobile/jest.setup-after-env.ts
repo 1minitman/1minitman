@@ -1,4 +1,5 @@
 import type * as ReactQuery from '@tanstack/react-query';
+import type * as Timers from 'timers';
 
 // Reanimated runs its animations on a native thread that does not exist under Jest. With the
 // library's resolver (jest.config.js) its JavaScript stand-in runs instead, so an animation can
@@ -27,4 +28,16 @@ afterAll(() => {
     (Object.getPrototypeOf(client) as ReactQuery.QueryClient).clear.call(client);
   }
   mockQueryClients.clear();
+});
+
+// P-1278 (TRX-1052): the last test's own work runs before its file ends. Two libraries post work
+// on a real 0 ms timer: Reanimated's Jest stand-in runs its UI-thread jobs (starting and stopping
+// the mapper behind each `useAnimatedStyle`) on a frame timer, and TanStack Query delivers its
+// batched notifications on the next tick. Testing Library unmounts the last test's screen in its
+// own `afterEach`, after the test's last await, so the mapper stop (and the clear above) posted
+// work that was still queued when the file ended. Waiting one turn of the timer queue, with Node's
+// own timer so a test left on fake timers cannot hold it, lets that work run inside the file.
+afterAll(async () => {
+  const { setTimeout: nodeTimeout } = jest.requireActual<typeof Timers>('timers');
+  await new Promise<void>((resolve) => nodeTimeout(resolve, 0));
 });
