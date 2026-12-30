@@ -12,7 +12,11 @@ import { createPhoneStep } from './application/phone-step';
 import type { PendingPhone, PhoneStepStore, PhoneStepTx } from './application/phone-step-ports';
 import { countryOfNumber, refusedPhoneType } from './domain/phone-step';
 import { placeholderNumberLookup } from './infrastructure/number-lookup';
-import { pendingPhoneKey, redisPendingPhones } from './infrastructure/pending-phones';
+import {
+  PENDING_PHONE_RETRY_AFTER_SECONDS,
+  pendingPhoneKey,
+  redisPendingPhones,
+} from './infrastructure/pending-phones';
 
 // MOD-06-API-03 (P-0413): the badge phone step without a database. Rules 5 and 6 on MOD-03's
 // one-time codes; the PostgreSQL side is phone-step.integration.test.ts.
@@ -69,7 +73,27 @@ interface Options {
   limiterDown?: boolean;
   wrongDestination?: boolean;
   challengeUser?: string;
+  /**
+   * P-1298: the real Redis store over a Redis whose chosen commands never answer (5 ms timeout),
+   * in place of the in-memory one.
+   */
+  stall?: readonly ('set' | 'get' | 'del')[];
 }
+
+/** P-1298: a Redis for the pending store whose chosen commands never answer. */
+const stalledPendingRedis = (stalled: readonly string[]) => {
+  const map = new Map<string, string>();
+  const answer = <T>(command: string, value: () => T): Promise<T> =>
+    stalled.includes(command) ? new Promise(() => undefined) : Promise.resolve(value());
+  return {
+    map,
+    redis: {
+      set: (key: string, value: string) => answer('set', () => (map.set(key, value), 'OK')),
+      get: (key: string) => answer('get', () => map.get(key) ?? null),
+      del: (key: string) => answer('del', () => (map.delete(key) ? 1 : 0)),
+    },
+  };
+};
 
 /** The start's per-member and per-address caps (P-1049), small enough to reach in a test. */
 const LIMITS: RateLimitPolicy[] = [
@@ -83,6 +107,7 @@ const LIMITS: RateLimitPolicy[] = [
 const harness = (options: Options = {}) => {
   const calls: string[] = [];
   const pendingMap = new Map<string, PendingPhone>();
+  const stalled = options.stall ? stalledPendingRedis(options.stall) : null;
   const tx: PhoneStepTx = {
     tx: {} as never,
     locale: () => Promise.resolve('pcm'),
@@ -136,15 +161,19 @@ const harness = (options: Options = {}) => {
     },
     allowedCountries: () => Promise.resolve(options.allowed ?? ['NG']),
     lookup: { lookup: () => Promise.resolve({ type: options.type ?? 'mobile', carrier: 'MTN' }) },
-    pending: {
-      put: (id, pending, seconds) => (
-        calls.push(`pending ${id} ${seconds}`),
-        pendingMap.set(id, pending),
-        Promise.resolve()
-      ),
-      get: (id) => Promise.resolve(pendingMap.get(id) ?? null),
-      drop: (id) => (calls.push(`drop ${id}`), pendingMap.delete(id), Promise.resolve()),
-    },
+    pending: stalled
+      ? redisPendingPhones(stalled.redis, 5)
+      : {
+          put: (id, pending, seconds) => (
+            calls.push(`pending ${id} ${seconds}`),
+            pendingMap.set(id, pending),
+            Promise.resolve()
+          ),
+          get: (id) => Promise.resolve(pendingMap.get(id) ?? null),
+          drop: (id) => (calls.push(`drop ${id}`), pendingMap.delete(id), Promise.resolve()),
+        },
+    onPendingDropError: (error) =>
+      calls.push(`drop error ${(error as ProblemError).code ?? (error as Error).message}`),
     tracking: {
       ensureDraft: (_tx, member, context) => (
         calls.push(`draft ${member} ${JSON.stringify(context ?? null)}`),
@@ -168,7 +197,7 @@ const harness = (options: Options = {}) => {
         }),
     now: () => NOW,
   });
-  return { step, calls, pendingMap };
+  return { step, calls, pendingMap, stalled };
 };
 
 describe('domain', () => {
@@ -345,6 +374,59 @@ describe('confirm (B2)', () => {
   });
 });
 
+// P-1298 (TRX-1072): the pending-number store under a stalled Redis. Verification fails closed:
+// the start and the check are 503 with Retry-After, never a 500; a drop after the phone is
+// verified only reports, and the confirm answers its 200 (the key lapses with the code).
+describe('the pending-number store timing out (P-1298)', () => {
+  test('start: a put that times out is 503 with Retry-After, and no code is sent', async () => {
+    const h = harness({ stall: ['set'] });
+    const error = await h.step.start(MEMBER, { e164: E164, channel: 'sms' }).then(
+      () => null,
+      (problem: unknown) => problem as ProblemError,
+    );
+    expect(error).toMatchObject({
+      code: 'dependency_unavailable',
+      details: { retry_after_seconds: PENDING_PHONE_RETRY_AFTER_SECONDS },
+    });
+    expect(h.calls.some((call) => call.startsWith('send '))).toBe(false);
+  });
+
+  test('confirm: a get that times out is 503 with Retry-After, before the code is checked or anything saved', async () => {
+    const h = harness({ stall: ['get'] });
+    await h.step.start(MEMBER, { e164: E164, channel: 'sms' });
+    h.calls.length = 0;
+    const error = await h.step.confirm(MEMBER, { challengeId: CHALLENGE, code: '123456' }).then(
+      () => null,
+      (problem: unknown) => problem as ProblemError,
+    );
+    expect(error).toMatchObject({
+      code: 'dependency_unavailable',
+      details: { retry_after_seconds: PENDING_PHONE_RETRY_AFTER_SECONDS },
+    });
+    expect(h.calls).toEqual([]);
+  });
+
+  test('confirm: a drop that times out after the phone is verified is reported, and the confirm answers', async () => {
+    const h = harness({ stall: ['del'] });
+    await h.step.start(MEMBER, { e164: E164, channel: 'sms' });
+    h.calls.length = 0;
+    expect(await h.step.confirm(MEMBER, { challengeId: CHALLENGE, code: '123456' })).toEqual({
+      application: APPLICATION,
+    });
+    expect(h.calls).toContain(`save ${E164} NG sms mobile`);
+    expect(h.calls.at(-1)).toBe('drop error dependency_unavailable');
+  });
+
+  test('positive control: with the store answering, start and confirm keep and remove the number', async () => {
+    const h = harness({ stall: [] });
+    await h.step.start(MEMBER, { e164: E164, channel: 'sms' });
+    expect(h.stalled!.map.size).toBe(1);
+    await h.step.confirm(MEMBER, { challengeId: CHALLENGE, code: '123456' });
+    expect(h.stalled!.map.size).toBe(0);
+    expect(h.calls.some((call) => call.startsWith('drop error'))).toBe(false);
+  });
+});
+
 describe('adapters', () => {
   test('the lookup placeholder accepts as unknown, and refuses in production (GAP-MOD06-14)', async () => {
     expect(await placeholderNumberLookup('staging').lookup(E164)).toEqual({
@@ -376,7 +458,7 @@ describe('adapters', () => {
     expect(await pending.get(CHALLENGE)).toBeNull();
   });
 
-  test('a Redis that does not answer times out', async () => {
+  test('P-1298: a Redis that does not answer is 503 dependency_unavailable with Retry-After, for each command', async () => {
     const pending = redisPendingPhones(
       {
         set: () => new Promise(() => undefined),
@@ -385,7 +467,32 @@ describe('adapters', () => {
       },
       5,
     );
-    await expect(pending.get(CHALLENGE)).rejects.toThrow('timed out');
+    for (const work of [
+      pending.put(
+        CHALLENGE,
+        { memberId: MEMBER, e164: E164, channel: 'sms', type: 'mobile', carrier: null },
+        60,
+      ),
+      pending.get(CHALLENGE),
+      pending.drop(CHALLENGE),
+    ]) {
+      const error = await work.then(
+        () => null,
+        (problem: unknown) => problem,
+      );
+      expect(error).toBeInstanceOf(ProblemError);
+      expect(error).toMatchObject({
+        code: 'dependency_unavailable',
+        details: { retry_after_seconds: PENDING_PHONE_RETRY_AFTER_SECONDS },
+      });
+    }
+    // A Redis error is the same 503.
+    const failing = redisPendingPhones({
+      set: () => Promise.reject(new Error('READONLY')),
+      get: () => Promise.reject(new Error('READONLY')),
+      del: () => Promise.reject(new Error('READONLY')),
+    });
+    await expect(failing.get(CHALLENGE)).rejects.toMatchObject({ code: 'dependency_unavailable' });
   });
 });
 
@@ -442,6 +549,17 @@ describe('routes', () => {
       },
       body: JSON.stringify(body),
     });
+
+  test('P-1298: a store that does not answer is 503 with the Retry-After header, never a 500', async () => {
+    const app = appWith(harness({ stall: ['set'] }).step);
+    const res = await post(app, 'start', { e164: E164, channel: 'sms' });
+    expect(res.status).toBe(503);
+    expect(res.headers.get('retry-after')).toBe(String(PENDING_PHONE_RETRY_AFTER_SECONDS));
+    expect(await res.json()).toMatchObject({
+      reason: 'dependency_unavailable',
+      retry_after_seconds: PENDING_PHONE_RETRY_AFTER_SECONDS,
+    });
+  });
 
   test('start then confirm answer 200 with the challenge, then the application', async () => {
     const app = appWith(harness().step);
