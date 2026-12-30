@@ -13,7 +13,7 @@ import { runTrialReminders } from '../billing/trial-reminder';
 import { retryFailedWebhooks } from '../billing/webhooks-retry';
 import { createWorkerEntitlementSignal } from '../entitlements/signal';
 import { postgresFailureNotifier } from '../platform/failure-notifier';
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 import {
   flutterwaveFromProcess,
   revenueCatFromProcess,
@@ -213,9 +213,12 @@ export const entitlementsReconcile = createEntitlementsReconcile({ redis: signal
 export const lapsePurge = defineJob({
   name: 'lapse.purge',
   expireInSeconds: 1800,
-  async handle(_payload, { database, logger, signal }) {
+  async handle(_payload, { database, logger, signal }): Promise<RetentionOutput> {
     const outcome = await runLapsePurge(database, signal ? { signal } : {});
     logger.info('lapse.purge finished', { ...outcome });
+    // P-1336 (GAP-MOD16-56): the lapsed slots deleted, each asset soft-deleted. The BL6 choices
+    // it deletes (`choicesDeleted`) belong to no registry rule.
+    return { rows_affected: { media_soft_deleted: outcome.deleted } };
   },
 });
 

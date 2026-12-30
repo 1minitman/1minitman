@@ -416,10 +416,13 @@ describe.skipIf(!ready)('console exports', () => {
   test('purge without storage settings is skipped in local and fails elsewhere', async () => {
     const none = (): ExportStorage => ({ ok: false, missing: ['R2_ACCESS_KEY_ID'] });
     const logger = recordingLogger();
-    await createExportsAdminPurge({ storage: none, appEnv: 'local' }).handle(
-      {},
-      { database: worker, logger },
-    );
+    // P-1336: skipped, so no rule is counted.
+    expect(
+      await createExportsAdminPurge({ storage: none, appEnv: 'local' }).handle(
+        {},
+        { database: worker, logger },
+      ),
+    ).toEqual({ rows_affected: {} });
     expect(logger.lines.map((line) => line.message)).toContain(
       'exports.admin.purge skipped: not configured',
     );

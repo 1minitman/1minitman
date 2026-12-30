@@ -113,4 +113,11 @@ describe('the message purge loop', () => {
     } as unknown as JobContext);
     expect(quiet.map(([m]) => m)).toEqual(['messages purged']);
   });
+
+  test('the job resolves with its rows by registry rule; the joint client id count is left out (P-1336)', async () => {
+    const logger = { info: () => {}, debug: () => {}, warn: () => {}, error: () => {} };
+    const { database } = fake([row({ o_deleted: 2, o_erased: 1, o_client_ids: 4 })]);
+    const output = await messagesPurge.handle({}, { database, logger } as unknown as JobContext);
+    expect(output).toEqual({ rows_affected: { messages: 3 } });
+  });
 });

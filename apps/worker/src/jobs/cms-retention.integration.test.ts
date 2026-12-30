@@ -290,17 +290,23 @@ describe.skipIf(!ready)('MOD-15-WRK-02b jobs (P-0858)', () => {
     const past = await application(jobId, false, '-1 day');
     const { store } = memoryWebUploadStore();
     const logger = recordingLogger();
-    await createApplicationsPurge({
-      storage: () => ({ ok: true, store }),
-      appEnv: 'local',
-      onlyIds: [past],
-    }).handle({}, { database: worker, logger });
+    // P-1336: the run's output counts the deleted application under the registry rule.
+    expect(
+      await createApplicationsPurge({
+        storage: () => ({ ok: true, store }),
+        appEnv: 'local',
+        onlyIds: [past],
+      }).handle({}, { database: worker, logger }),
+    ).toEqual({ rows_affected: { applications_contacts: 1 } });
     expect((await owner`SELECT 1 FROM job_applications WHERE id = ${past}::uuid`).length).toBe(0);
     const missing = () => ({ ok: false as const, missing: ['R2_BUCKET_WEB_UPLOADS'] });
-    await createApplicationsPurge({ storage: missing, appEnv: 'local', onlyIds: [] }).handle(
-      {},
-      { database: worker, logger },
-    );
+    // Skipped without storage: nothing purged, no rule counted.
+    expect(
+      await createApplicationsPurge({ storage: missing, appEnv: 'local', onlyIds: [] }).handle(
+        {},
+        { database: worker, logger },
+      ),
+    ).toEqual({ rows_affected: {} });
     await expect(
       createApplicationsPurge({ storage: missing, appEnv: 'staging', onlyIds: [] }).handle(
         {},

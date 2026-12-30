@@ -1,7 +1,7 @@
 import type { Database, QuerySql } from '@1minitman/db';
 import { variantKeys } from '../media/purge';
 import { MEDIA_BUCKETS, type MediaObjectStore, type MediaStorage } from '../media/storage';
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 
 // `intro.audio.purge` (MOD-08-WRK-02, P-0473; TRX-269): daily (baseline worker_jobs). Intro
 // messages not kept, past delete_after and not held go, and a voice note's media asset and its
@@ -97,12 +97,13 @@ export interface IntroAudioPurgeDeps {
 export const createIntroAudioPurge = (deps: IntroAudioPurgeDeps) =>
   defineJob({
     name: 'intro.audio.purge',
-    async handle(_payload, { database, logger, signal }) {
+    async handle(_payload, { database, logger, signal }): Promise<RetentionOutput> {
       const storage = deps.storage();
       if (!storage.ok) {
         if (deps.appEnv === 'local') {
           logger.warn('intro.audio.purge skipped: not configured', { missing: storage.missing });
-          return;
+          // Nothing was purged (P-1336).
+          return { rows_affected: {} };
         }
         throw new Error(`intro.audio.purge is not configured: set ${storage.missing.join(', ')}`);
       }
@@ -114,5 +115,7 @@ export const createIntroAudioPurge = (deps: IntroAudioPurgeDeps) =>
         held: outcome.held,
         batches: outcome.batches,
       });
+      // P-1336 (GAP-MOD16-56): the intro messages deleted (each voice note's media with it).
+      return { rows_affected: { intro_voice_notes: outcome.messages } };
     },
   });

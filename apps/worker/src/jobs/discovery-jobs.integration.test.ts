@@ -80,10 +80,13 @@ describe.skipIf(!databaseTestsReady)('the MOD-07 discovery jobs on PostgreSQL (P
         VALUES (${a}::uuid, ${b}::uuid, 'pass', now() - interval '1 hour')`);
       const stopped = new AbortController();
       stopped.abort();
-      await createCooldownsPurge({ onlyUsers: members }).handle(
-        {},
-        { database: worker, logger: recordingLogger(), signal: stopped.signal },
-      );
+      // P-1336: stopped at once, so the rule's count is 0.
+      expect(
+        await createCooldownsPurge({ onlyUsers: members }).handle(
+          {},
+          { database: worker, logger: recordingLogger(), signal: stopped.signal },
+        ),
+      ).toEqual({ rows_affected: { pair_cooldowns: 0 } });
       expect(
         await worker.db.execute(sql`SELECT 1 FROM pair_cooldowns WHERE user_id = ${a}::uuid`),
       ).toHaveLength(1);

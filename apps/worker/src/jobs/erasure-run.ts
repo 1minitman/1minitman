@@ -14,7 +14,7 @@ import {
   postgresFailureNotifier,
   type FailureNotifier,
 } from '../platform/failure-notifier';
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 import type { Logger } from '../platform/logger';
 import { raiseStuckItems } from '../platform/stuck-items';
 
@@ -399,7 +399,7 @@ export const createErasureRun = (deps: ErasureRunDeps) =>
     name: 'erasure.run',
     // P-1286 (GAP-MOD16-48): never at the same time as retention.purge, or as itself.
     exclusive: 'data-destruction',
-    async handle(_payload, { database, logger, signal, lockAlive }) {
+    async handle(_payload, { database, logger, signal, lockAlive }): Promise<RetentionOutput> {
       const appEnv = deps.appEnv() ?? '';
       const refusals = productionRefusals(appEnv);
       if (refusals.length > 0) throw new ErasureRefusedError(refusals);
@@ -412,5 +412,9 @@ export const createErasureRun = (deps: ErasureRunDeps) =>
       });
       if (counts.executed + counts.held + counts.failed > 0)
         logger.info('erasure run', { ...counts });
+      // P-1336 (GAP-MOD16-56): the run counts deletions, not rows: each executed one erased one
+      // member's profile. Its face template and messages are not counted per row here, so those
+      // rules are left out (unknown), never reported as 0.
+      return { rows_affected: { profile: counts.executed } };
     },
   });
