@@ -1,10 +1,18 @@
 import { PHONE_TYPES } from '../domain/phone-step';
 import type { PendingPhone, PendingPhones } from '../application/phone-step-ports';
+import { ProblemError } from '../../../platform/errors';
 import { flooredTimeout } from '../../../platform/redis-timeouts';
 import type { LiveNumber } from '../../../platform/settings';
 
 /** Every Redis command here has a timeout (1MM-STD-16 section 6). */
 export const PENDING_PHONE_TIMEOUT_MS = 500;
+
+/**
+ * P-1298 (TRX-1072): the Retry-After of the 503 when the store does not answer. Verification
+ * fails closed: a number is never sent a code it cannot be confirmed against, nor confirmed
+ * without what the start kept.
+ */
+export const PENDING_PHONE_RETRY_AFTER_SECONDS = 2;
 
 export const pendingPhoneKey = (challengeId: string) => `badge:phone:${challengeId}`;
 
@@ -28,6 +36,11 @@ const timed = async <T>(work: Promise<T>, timeoutMs: LiveNumber): Promise<T> => 
         timer = setTimeout(() => reject(new Error('pending phone store timed out')), ms);
       }),
     ]);
+  } catch {
+    // P-1298: a timeout or a Redis error is 503 with Retry-After, never a 500.
+    throw new ProblemError('dependency_unavailable', {
+      retry_after_seconds: PENDING_PHONE_RETRY_AFTER_SECONDS,
+    });
   } finally {
     clearTimeout(timer);
   }

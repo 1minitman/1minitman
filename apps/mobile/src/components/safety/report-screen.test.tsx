@@ -323,7 +323,11 @@ describe('screenshots (P-0749)', () => {
     for (let n = 1; n <= 5; n += 1) await press('h3.shots.add');
     expect(screen.queryByTestId('h3.shots.add')).toBeNull();
     expect(screen.getByText('Screenshot 5')).toBeOnTheScreen();
-    await press('h3.shots.remove.2');
+    // P-1274 (G4): each Remove says which screenshot, out of how many.
+    expect(screen.getByRole('button', { name: 'Remove screenshot 2 of 5' })).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove screenshot 2 of 5' }));
+    expect(screen.getByRole('button', { name: 'Remove screenshot 4 of 4' })).toBeOnTheScreen();
     expect(screen.getByTestId('h3.shots.add')).toHaveTextContent(/\(4 of 5\)/);
     await press('h3.send');
     expect(calls.report.mock.calls[0]?.[0].screenshotIds).toEqual([

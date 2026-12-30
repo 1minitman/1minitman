@@ -58,6 +58,12 @@ export const messageText = (
  * reactions, the time, and "Seen" under the viewer's newest read message (Gold). A server message
  * (`system`, `intro_recap`) is a centred line. Long press (or the screen reader's action) opens the
  * message actions. The whole row reads as one item with sender and time (plan §7 D9).
+ *
+ * P-1274 (survey P-1264 G1): a voice note's Play button and a photo's load button are controls of
+ * their own, so a bubble with media is not one accessible item (that would hide them from the
+ * screen reader). Its summary (sender, time, text, Seen and the message actions) is a separate
+ * element laid over the bubble, the bubble's own text is hidden from the reader (the summary says
+ * it), and the controls follow it. Long press still opens the actions anywhere on the bubble.
  */
 const MessageRowView = ({
   message,
@@ -101,6 +107,18 @@ const MessageRowView = ({
   const warned = !mine && message.safety_verdict === 'warned' && !message.deleted_at;
   const reactions = reactionCounts(message.reactions, me);
   const label = [senderName, time, text, seen ? t('chat.seen') : null].filter(Boolean).join(', ');
+  const summary = {
+    accessibilityLabel: label,
+    accessibilityHint: message.deleted_at ? undefined : t('chat.actionsHint'),
+    accessibilityActions: message.deleted_at
+      ? undefined
+      : [{ name: 'longpress', label: t('chat.actions') }],
+    onAccessibilityAction: () => onActions(message),
+  };
+  // P-1274: with media, the bubble's text is said by the summary, not read a second time.
+  const hideText = media
+    ? { importantForAccessibility: 'no' as const, accessibilityElementsHidden: true }
+    : {};
   return (
     <View className={`px-4 py-1 ${mine ? 'items-end' : 'items-start'}`}>
       {warned ? (
@@ -110,22 +128,27 @@ const MessageRowView = ({
       ) : null}
       <Pressable
         className={`max-w-[85%] rounded-lg px-3 py-2 ${mine ? 'bg-inverse-bg' : 'bg-surface'}`}
-        accessible
-        accessibilityLabel={label}
-        accessibilityHint={message.deleted_at ? undefined : t('chat.actionsHint')}
-        accessibilityActions={
-          message.deleted_at ? undefined : [{ name: 'longpress', label: t('chat.actions') }]
-        }
-        onAccessibilityAction={() => onActions(message)}
+        accessible={!media}
+        {...(media ? {} : summary)}
         onLongPress={message.deleted_at ? undefined : () => onActions(message)}
         testID={`chat.msg.${message.id}`}
       >
+        {media ? (
+          <View
+            className="absolute inset-0"
+            pointerEvents="none"
+            accessible
+            {...summary}
+            testID={`chat.summary.${message.id}`}
+          />
+        ) : null}
         {quoted !== null ? (
           <Text
             variant="caption"
             muted
             numberOfLines={2}
             className="mb-1 border-l-2 border-border pl-2"
+            {...hideText}
             testID={`chat.quote.${message.id}`}
           >
             {quoted}
@@ -153,6 +176,7 @@ const MessageRowView = ({
           <Text
             muted={Boolean(message.deleted_at)}
             className={mine && !message.deleted_at ? 'text-inverse-fg' : undefined}
+            {...hideText}
           >
             {media ? message.body : text}
           </Text>

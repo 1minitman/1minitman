@@ -65,6 +65,8 @@ const EXEMPT: Record<string, string> = {
   'POST /admin/v1/appeals/{id}/evidence': READ,
   'POST /admin/v1/members/{id}/pii/reveal': READ,
   'POST /admin/v1/members/search': READ,
+  // P-1282 (TRX-1056): global search with its term in the body; a read.
+  'POST /admin/v1/search': READ,
   'POST /admin/v1/abuse-rules/{id}/test': READ,
   'POST /admin/v1/exports/{id}/download-link': SIGNED_LINK,
   'POST /admin/v1/abuse-rules/test': READ,

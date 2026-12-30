@@ -248,6 +248,22 @@ describe('D4 a spec profile', () => {
     expect(mockRouter.back).not.toHaveBeenCalled();
   });
 
+  it('P-1274 (G2): More says whose options they are; it still reads More and opens the sheet', async () => {
+    await open();
+    await screen.findByText('Amaka, 27');
+    const more = screen.getByRole('button', { name: 'Options for Amaka' });
+    expect(more).toHaveTextContent('More');
+    await fireEvent.press(more);
+    expect(screen.getByTestId('spec.actions')).toBeOnTheScreen();
+  });
+
+  it('P-1274 (G3): the header has no empty heading for a screen reader to stop on', async () => {
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(screen.getByRole('button', { name: 'Back' })).toBeOnTheScreen();
+    expect(screen.queryAllByRole('header').filter((el) => !el.props.children)).toEqual([]);
+  });
+
   it('Hide, from the actions sheet: out of the deck, back, the member not told', async () => {
     calls.hide.mockResolvedValue();
     await open();
