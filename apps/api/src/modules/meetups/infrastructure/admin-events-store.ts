@@ -2,6 +2,7 @@ import type { Database, Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import { scopeAllows, withAuditedAdminTx, type Scope } from '../../admin-access';
+import { postgresGroupCardWrites } from '../../groups';
 import type {
   AdminActor,
   AdminEvents,
@@ -23,7 +24,8 @@ import type {
 // event-cancelled notice has none: it is added to GAP-MOD13-06's unseeded notices, as P-0623 did
 // for the expiry notice and the EV6 prompt. The group card cannot carry the cancel:
 // `post_group_system_message()` (0171) refuses a cancelled meet-up and posts one card per meet-up,
-// which shows the meet-up's own state (P-0849 finding).
+// which shows the meet-up's own state (P-0849 finding). The cancel unpins that card in the same
+// transaction (P-1288, GAP-MOD12-42); no frame goes from the admin login (clients refetch).
 
 const PAGE = 20;
 /** P-1007 (TRX-783): the events and venues lists' default page, within the contract's 1..100. */
@@ -370,6 +372,7 @@ export const postgresAdminEventsStore = (
       await tx.execute(sql`
         UPDATE meetup_shares SET revoked_at = now()
          WHERE meetup_id = ${id}::uuid AND revoked_at IS NULL`);
+      await postgresGroupCardWrites.unpinAsStaff(tx, row.group_id, id);
       const after = await loadEvent(tx, actor, id, false);
       await audit({
         action: 'event.cancel',

@@ -353,6 +353,33 @@ describe.skipIf(!url)('A18 group events and venues on PostgreSQL', () => {
     ).toBe(422);
   });
 
+  // P-1288 (TRX-1062; GAP-MOD12-42): the staff cancel path unpins the group card in its own
+  // transaction; another event's pinned card is untouched.
+  test('rule 26: an admin cancel unpins the event’s group card; another event’s card stays pinned (P-1288)', async () => {
+    const event = await groupEvent(lagos);
+    const other = await groupEvent(lagos);
+    const card = async (groupId: string, meetupId: string) => {
+      const [row] = await database.db.execute<{ id: string }>(sql`
+        INSERT INTO group_messages (group_id, kind, meetup_id, is_pinned)
+        VALUES (${groupId}::uuid, 'system', ${meetupId}::uuid, true) RETURNING id::text AS id`);
+      return row!.id;
+    };
+    const mine = await card(event.groupId, event.meetupId);
+    const theirs = await card(other.groupId, other.meetupId);
+    const res = await call(global, 'POST', `/events/${event.meetupId}/cancel`, {
+      reason_code: 'venue_unavailable',
+      reason,
+    });
+    expect(res.status).toBe(200);
+    const rows = await database.db.execute<{ id: string; is_pinned: boolean }>(sql`
+      SELECT id::text AS id, is_pinned FROM group_messages
+       WHERE id = ANY(${`{${mine},${theirs}}`}::uuid[])`);
+    expect(Object.fromEntries(rows.map((r) => [r.id, r.is_pinned]))).toEqual({
+      [mine]: false,
+      [theirs]: true,
+    });
+  });
+
   test('rule 26: an event that has ended cannot be cancelled: 409, the row untouched, nothing audited', async () => {
     const event = await groupEvent(lagos);
     // Ended an hour ago, but nothing has marked it completed yet.

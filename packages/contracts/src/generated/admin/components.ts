@@ -10210,6 +10210,12 @@ export interface components {
             subtitle?: string;
             link: string;
         };
+        AdminSearchRequest: {
+            /** @description What to look for, 2 to 100 characters after trimming. */
+            q: string;
+            /** @description Comma-separated result types to search; all the admin may read when absent. An unknown type is 422. */
+            types?: string;
+        };
         AdminRateLimitPage: {
             items: components["schemas"]["AdminRateLimit"][];
             next_cursor: string | null;

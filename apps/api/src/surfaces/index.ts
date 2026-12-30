@@ -119,6 +119,7 @@ import {
   type MemberReveals,
 } from '../modules/member-administration';
 import {
+  isContactShaped,
   mountMember360Routes,
   type Member360Reads,
   type RowReveals,
@@ -1315,6 +1316,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       rateLimits: deps.rateLimits,
       search: deps.adminSearch ?? emptyAdminSearch,
+      refuseInUrl: isContactShaped,
     });
     mountConsoleRoutes(router, {
       guards: deps.auth.admin,

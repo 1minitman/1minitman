@@ -67,7 +67,9 @@ export const waitingApprovalsQuery = queryOptions({
 export const searchQuery = (q: string) =>
   queryOptions({
     queryKey: ['search', q],
-    queryFn: () => call(api.GET('/admin/v1/search', { params: { query: { q } } })),
+    // P-1282 (TRX-1056, GAP-MOD05-20): the term goes in the body, never the URL, so an e-mail or
+    // phone typed in the box never reaches a log.
+    queryFn: () => call(api.POST('/admin/v1/search', { body: { q } })),
     staleTime: SHELL_POLL_MS,
     retry: false,
   });

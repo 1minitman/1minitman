@@ -13,7 +13,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Global search: grouped results, at most 5 per type */
+        /**
+         * Global search: grouped results, at most 5 per type (deprecated: use the POST)
+         * @deprecated
+         * @description Deprecated by P-1282 (TRX-1056, GAP-MOD05-20): the console searches with `POST /admin/v1/search`, so the term stays out of URLs and logs. A contact-shaped `q` (any `@`, a leading `+`, nine digits in a row, or a full e-mail or E.164 phone; never a member id) is refused with 422 and never echoed. Removed in a later release.
+         */
         get: {
             parameters: {
                 query: {
@@ -103,7 +107,106 @@ export interface paths {
             };
         };
         put?: never;
-        post?: never;
+        /**
+         * Global search, the term in the body: grouped results, at most 5 per type
+         * @description The term and the types go in the body, so neither travels in a URL or reaches a log. Each type checks its own permission; a type the admin may not read is left out. Answered with `Cache-Control: no-store`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AdminSearchRequest"];
+                };
+            };
+            responses: {
+                /** @description The groups with results, in registry order. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminSearchResult"];
+                    };
+                };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;

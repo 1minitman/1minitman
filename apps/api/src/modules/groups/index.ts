@@ -62,6 +62,7 @@ export {
 } from './application/groups-manage';
 export { mountGroupsManageRoutes, type GroupsManageRoutesDeps } from './http/groups-manage-routes';
 export { postgresGroupsManageStore } from './infrastructure/groups-manage-store';
+export { postgresGroupCardWrites, type GroupCardWrites } from './infrastructure/group-cards-store';
 export {
   createGroupsAdmin,
   type GroupsAdmin,
