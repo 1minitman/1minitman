@@ -199,10 +199,9 @@ describe('the group message routes', () => {
         Promise.resolve({ ok: true, value: { messageId: M, createdAt: AT, replayed: true } }),
     });
     const [replayStatus, replayed] = await call(replay.app, 'POST', `/groups/${G}/messages`, post);
-    const manager = appWith(
-      { context: () => Promise.resolve({ postRule: 'admins', role: 'admin' }) },
-      { entitled: false },
-    );
+    const manager = appWith({
+      context: () => Promise.resolve({ postRule: 'admins', role: 'admin' }),
+    });
     const [managerStatus] = await call(manager.app, 'POST', `/groups/${G}/messages`, post);
     // No active membership the caller can see: the definer answers.
     const outsider = appWith(
@@ -294,6 +293,39 @@ describe('the group message routes', () => {
         [403, 'restricted', null],
         [422, 'validation', null],
       ],
+    });
+  });
+
+  test('DEC-031 (GAP-MOD12-12, P-1304): posting needs groups.post in every group; an owner or admin whose plan lapsed is refused in an admins-only group, before the definer', async () => {
+    const as = async (postRule: 'admins' | 'premium_plus', role: string, entitled: boolean) => {
+      const made = appWith({ context: () => Promise.resolve({ postRule, role }) }, { entitled });
+      const [status, body] = await call(made.app, 'POST', `/groups/${G}/messages`, post);
+      return [status, body.reason ?? null, body.upsell ?? null, made.sentWith.length] as const;
+    };
+    expect({
+      lapsedOwnerAdminsOnly: await as('admins', 'owner', false),
+      lapsedAdminAdminsOnly: await as('admins', 'admin', false),
+      lapsedMemberAdminsOnly: await as('admins', 'member', false),
+      entitledOwnerAdminsOnly: await as('admins', 'owner', true),
+      entitledAdminAdminsOnly: await as('admins', 'admin', true),
+      entitledMemberAdminsOnly: await as('admins', 'member', true),
+      lapsedOwnerEveryone: await as('premium_plus', 'owner', false),
+      lapsedAdminEveryone: await as('premium_plus', 'admin', false),
+      lapsedMemberEveryone: await as('premium_plus', 'member', false),
+      entitledOwnerEveryone: await as('premium_plus', 'owner', true),
+      entitledMemberEveryone: await as('premium_plus', 'member', true),
+    }).toEqual({
+      lapsedOwnerAdminsOnly: [403, 'entitlement', 'D15', 0],
+      lapsedAdminAdminsOnly: [403, 'entitlement', 'D15', 0],
+      lapsedMemberAdminsOnly: [403, 'group_role_required', null, 0],
+      entitledOwnerAdminsOnly: [201, null, null, 1],
+      entitledAdminAdminsOnly: [201, null, null, 1],
+      entitledMemberAdminsOnly: [403, 'group_role_required', null, 0],
+      lapsedOwnerEveryone: [403, 'entitlement', 'D15', 0],
+      lapsedAdminEveryone: [403, 'entitlement', 'D15', 0],
+      lapsedMemberEveryone: [403, 'entitlement', 'D15', 0],
+      entitledOwnerEveryone: [201, null, null, 1],
+      entitledMemberEveryone: [201, null, null, 1],
     });
   });
 
