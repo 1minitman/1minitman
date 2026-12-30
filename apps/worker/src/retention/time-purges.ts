@@ -23,6 +23,9 @@ export const INBOX_DAYS = 180;
 export const SUPPORT_MONTHS_AFTER_CLOSE = 24;
 // DB-06 §5 row 10: meetup_shares links expire 24 h after the meet-up; rows purged at 30 days.
 export const SHARE_ROW_DAYS_AFTER_EXPIRY = 30;
+// Not a DB-06 §5 row: vendor probe results, "Retention 30 days" in the table's comment
+// (0001_baseline_v3_4.sql) and [DD §13]'s row (P-1289, TRX-1063; GAP-MOD02-38).
+export const VENDOR_HEALTH_CHECK_DAYS = 30;
 
 const days = (n: number) => sql`make_interval(days => ${n}::int)`;
 const months = (n: number) => sql`make_interval(months => ${n}::int)`;
@@ -32,11 +35,18 @@ const notHeld = (member: SQL) => sql`(${member} IS NULL OR NOT has_legal_hold('u
 
 /**
  * Deletes `table` rows matching `due` (and not held), batch by batch, each batch in its own
- * transaction; answers how many went. `key` is the table's primary key column.
+ * transaction; answers how many went. `key` is the table's primary key column. `batchSize` (rows
+ * per statement, `TIME_PURGE_BATCH` unless a test sets it) bounds every delete.
  */
 export const purgeInBatches = async (
   database: Database,
-  { table, key, due, signal }: { table: string; key: string; due: SQL; signal?: AbortSignal },
+  {
+    table,
+    key,
+    due,
+    signal,
+    batchSize = TIME_PURGE_BATCH,
+  }: { table: string; key: string; due: SQL; signal?: AbortSignal; batchSize?: number },
 ): Promise<number> => {
   let deleted = 0;
   for (;;) {
@@ -47,12 +57,12 @@ export const purgeInBatches = async (
          WHERE ${sql.identifier(key)} IN (
            SELECT ${sql.identifier(key)} FROM ${sql.identifier(table)} t
             WHERE ${due}
-            LIMIT ${TIME_PURGE_BATCH})
+            LIMIT ${batchSize})
         RETURNING 1`)) as unknown as unknown[];
       return rows.length;
     });
     deleted += removed;
-    if (removed < TIME_PURGE_BATCH) break;
+    if (removed < batchSize) break;
   }
   return deleted;
 };
@@ -163,6 +173,30 @@ export const meetupSharesRetentionPart = (): RetentionPart => ({
         key: 'id',
         due: sql`t.expires_at < now() - ${days(SHARE_ROW_DAYS_AFTER_EXPIRY)} AND ${notHeld(sql`t.user_id`)}`,
         ...(signal ? { signal } : {}),
+      }),
+    };
+  },
+});
+
+/**
+ * MOD-02's vendor probe results (P-1289, TRX-1063; GAP-MOD02-38): `vendor.health` writes one row
+ * per probe every minute and nothing else deletes them, so rows go 30 days after `checked_at`. The
+ * table names no member (PII: none), so no legal hold applies. `batchSize` is for tests only.
+ */
+export const vendorHealthChecksRetentionPart = ({
+  batchSize,
+}: { batchSize?: number } = {}): RetentionPart => ({
+  name: 'vendor_health.checks',
+  owner: 'MOD-02',
+  rules: ['vendor_health_checks'],
+  async run({ database, signal }) {
+    return {
+      checks: await purgeInBatches(database, {
+        table: 'vendor_health_checks',
+        key: 'id',
+        due: sql`t.checked_at < now() - ${days(VENDOR_HEALTH_CHECK_DAYS)}`,
+        ...(signal ? { signal } : {}),
+        ...(batchSize ? { batchSize } : {}),
       }),
     };
   },

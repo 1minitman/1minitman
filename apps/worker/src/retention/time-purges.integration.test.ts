@@ -8,11 +8,13 @@ import {
   meetupSharesRetentionPart,
   notificationHistoryRetentionPart,
   supportRetentionPart,
+  vendorHealthChecksRetentionPart,
 } from './time-purges';
 
 // The time-based parts of retention.purge on PostgreSQL as app_worker (MOD-16-WRK-03 part B,
 // P-0736; TRX-514; 1MM-DB-06 §5 rows 10, 15, 16, 19 and §7; coordinator ruling of 21 Dec 2026):
 // for each table, a row past its period goes, a recent one stays, and a held member's old row stays.
+// Vendor probe results (P-1289, TRX-1063; GAP-MOD02-38) name no member: the period alone decides.
 // Fixtures are written by the owner with foreign-key triggers off (replica mode) and removed after.
 
 const DAY = 86_400_000;
@@ -232,6 +234,64 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge time-base
     await run(meetupSharesRetentionPart());
     for (const [table, id, kept] of cases) {
       expect({ table, kept: await exists(table, 'id', id) }).toEqual({ table, kept });
+    }
+  });
+
+  test('vendor probe results (GAP-MOD02-38): rows probed over 30 days ago go, newer ones stay, never more than the batch per statement', async () => {
+    const probe = (age: number) =>
+      row('vendor_health_checks', 'id', async (tx) => {
+        const [r] = await tx<{ id: string }[]>`
+          INSERT INTO vendor_health_checks (vendor, ok, latency_ms, detail, checked_at)
+          VALUES ('resend', true, 12, 'Synthetic probe', ${ago(age)}::timestamptz)
+          RETURNING id::text AS id`;
+        return r!.id;
+      });
+    const old = [
+      await probe(31),
+      await probe(31),
+      await probe(32),
+      await probe(45),
+      await probe(400),
+    ];
+    const recent = [await probe(29), await probe(1), await probe(0)];
+    const remaining = async (ids: string[]) => {
+      let n = 0;
+      for (const id of ids) if (await exists('vendor_health_checks', 'id', id)) n += 1;
+      return n;
+    };
+
+    // One statement only (the signal reads as aborted from its second check on): with batches of
+    // 2 and at least five rows due, exactly 2 go and the rest wait for the next statement.
+    let checks = 0;
+    const afterOne = {
+      get aborted() {
+        checks += 1;
+        return checks > 1;
+      },
+    } as unknown as AbortSignal;
+    const first = await vendorHealthChecksRetentionPart({ batchSize: 2 }).run({
+      database: worker,
+      logger: recordingLogger(),
+      signal: afterOne,
+    } as never);
+    expect(first).toEqual({ checks: 2 });
+    expect(await remaining(recent)).toBe(3);
+    expect(await remaining(old)).toBeGreaterThanOrEqual(3);
+
+    // The registered part (batches of 2,000) takes the rest and keeps every row under 30 days.
+    const rest = await run(vendorHealthChecksRetentionPart());
+    expect((rest as { checks: number }).checks).toBeGreaterThanOrEqual(3);
+    for (const id of old) {
+      expect({ id, kept: await exists('vendor_health_checks', 'id', id) }).toEqual({
+        id,
+        kept: false,
+      });
+    }
+    for (const id of recent) {
+      expect({ id, kept: await exists('vendor_health_checks', 'id', id) }).toEqual({
+        id,
+        kept: true,
+      });
     }
   });
 });
