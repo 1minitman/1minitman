@@ -588,6 +588,8 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'is_group_manager(p_group uuid)': 'definer',
   'join_group(p_member uuid, p_group uuid)': 'definer',
   'jsonb_has_secret_keys(p jsonb)': 'invoker',
+  // P-1291 (0349, GAP-MOD16-69): the LH-nnn formatter, the default of legal_holds.public_ref.
+  'legal_hold_ref(n bigint)': 'invoker',
   'leave_group(p_member uuid, p_group uuid)': 'definer',
   'list_group_members(p_member uuid, p_group uuid, p_status group_member_status_t, p_after_rank integer, p_after_at timestamp with time zone, p_after_id uuid, p_limit integer)':
     'definer',
