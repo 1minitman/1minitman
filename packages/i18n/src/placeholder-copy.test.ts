@@ -20,7 +20,7 @@ import { PLACEHOLDER_COPY } from './placeholder-copy';
 // adds A19's unmatched-renewal refund refusal to GAP-MOD02-10; P-1311 adds A19's waiting payments
 // and the refund's renewal check to it; P-1305 adds A19's purchases flagged for review to it;
 // P-1316 adds the job.failed notice's title and body to it; P-1323 adds A27's ticket from feedback
-// to it; P-1335 adds GAP-MOD00-100, a refusal's words with no reference or no wait).
+// to it; P-1335 adds GAP-MOD00-101, a refusal's words with no reference or no wait).
 describe('the placeholder copy register (P-0951)', () => {
   const keys = Object.keys(PLACEHOLDER_COPY);
   const catalogue = en as Record<string, string>;
@@ -58,7 +58,7 @@ describe('the placeholder copy register (P-0951)', () => {
       'GAP-MOD08-70': 4,
       'GAP-STD03-08': 1,
       'GAP-MOD03-121': 6,
-      'GAP-MOD00-100': 3,
+      'GAP-MOD00-101': 3,
     });
   });
 });
