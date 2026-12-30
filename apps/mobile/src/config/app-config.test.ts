@@ -89,3 +89,23 @@ describe('app.config: no Android backups (P-1044)', () => {
     expect(load(env).config.android?.allowBackup).toBe(false);
   });
 });
+
+// P-1265 (TRX-1039): the app-level privacy manifest. expo-updates keeps its configuration
+// override in UserDefaults and ships no manifest of its own; every other native library that uses
+// a required-reason API ships one. Tracking and collected data types are the owner's declarations.
+describe('app.config: the iOS privacy manifest (P-1265)', () => {
+  test.each(['local', 'dev', 'staging', 'production'])(
+    '%s: UserDefaults declared with CA92.1, and nothing else claimed',
+    (env) => {
+      const manifest = load(env).config.ios?.privacyManifests;
+      expect(manifest?.NSPrivacyAccessedAPITypes).toEqual([
+        {
+          NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryUserDefaults',
+          NSPrivacyAccessedAPITypeReasons: ['CA92.1'],
+        },
+      ]);
+      expect(manifest).not.toHaveProperty('NSPrivacyTracking');
+      expect(manifest).not.toHaveProperty('NSPrivacyCollectedDataTypes');
+    },
+  );
+});

@@ -142,6 +142,19 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
       // the export-compliance questions on every upload.
       ITSAppUsesNonExemptEncryption: false,
     },
+    // P-1265 (TRX-1039): the app-level privacy manifest (PrivacyInfo.xcprivacy). Every native
+    // library that uses a required-reason API ships its own manifest except expo-updates, which
+    // keeps its configuration override in UserDefaults (UpdatesConfigOverride.swift): declared
+    // here, CA92.1 (the app's own data). Tracking and collected data types are the owner's
+    // declarations (App Store privacy labels) and are not set here.
+    privacyManifests: {
+      NSPrivacyAccessedAPITypes: [
+        {
+          NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryUserDefaults',
+          NSPrivacyAccessedAPITypeReasons: ['CA92.1'],
+        },
+      ],
+    },
   },
   android: {
     adaptiveIcon: {
