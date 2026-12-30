@@ -36,7 +36,7 @@ States: Not started → API in progress → API gate passed → Admin → Web �
 | [MOD-09 Trust and safety](execution/1MM-EXE-MOD-09-TRUST-AND-SAFETY.md)                                                  | API gate passed | 21 Dec 2026 | P-1309     | 9         |
 | [MOD-10 Billing, plans and entitlements](execution/1MM-EXE-MOD-10-BILLING-PLANS-AND-ENTITLEMENTS.md)                     | API gate passed | 23 Dec 2026 | P-1302     | 16        |
 | [MOD-11 Notifications and communications](execution/1MM-EXE-MOD-11-NOTIFICATIONS-AND-COMMUNICATIONS.md)                  | API in progress | 6 Dec 2026  | P-1118     | 10        |
-| [MOD-12 Groups](execution/1MM-EXE-MOD-12-GROUPS.md)                                                                      | API gate passed | 22 Dec 2026 | P-1302     | 5         |
+| [MOD-12 Groups](execution/1MM-EXE-MOD-12-GROUPS.md)                                                                      | API gate passed | 22 Dec 2026 | P-1304     | 5         |
 | [MOD-13 Meet-ups and personal safety](execution/1MM-EXE-MOD-13-MEETUPS-AND-PERSONAL-SAFETY.md)                           | API in progress | 16 Dec 2026 | P-1302     | 9         |
 | [MOD-14 Support and help](execution/1MM-EXE-MOD-14-SUPPORT-AND-HELP.md)                                                  | API gate passed | 18 Dec 2026 | P-1302     | 7         |
 | [MOD-15 CMS and public website](execution/1MM-EXE-MOD-15-CMS-AND-PUBLIC-WEBSITE.md)                                      | API in progress | 16 Dec 2026 | P-1302     | 5         |
