@@ -102,7 +102,7 @@ export interface CaseRestrictionDeps {
   denyList: SessionDenyList;
   /** MOD-05's account signal: `ent:{id}` cleared, then the member's sockets told. */
   signal: AccountSignal;
-  /** The web subscription paused on a suspension (GAP-MOD05-10: a no-op until MOD-10's adapter). */
+  /** The web subscription paused on a suspension (MOD-10's adapter since P-1284; GAP-MOD05-10). */
   billing: Pick<BillingPort, 'pauseWebSubscription'>;
   /** `safety.sanction_durations`, read per decision. */
   durations: () => Promise<unknown>;

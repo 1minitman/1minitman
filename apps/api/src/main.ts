@@ -182,7 +182,7 @@ import {
   registerBillingExecutors,
   registerBillingWebhooks,
 } from './modules/billing';
-import { billingCreditPort } from './modules/billing-adapters';
+import { billingCreditPort, billingPort } from './modules/billing-adapters';
 import { createTrials } from './modules/billing-trials';
 import {
   createSpotlightMember,
@@ -428,7 +428,6 @@ import {
   createMemberActions,
   createSanctions,
   createStandingService,
-  noopBillingPort,
   postgresMemberActionStore,
   postgresMemberScope,
   registerMemberAdminExecutors,
@@ -1030,16 +1029,23 @@ const accountSignal = createAccountSignal({
   logger,
   timeoutMs: redisCommandTimeout,
 });
+// P-1284 (TRX-1058; GAP-MOD05-10, GAP-MOD10-71): MOD-10's BillingPort behind MOD-05's and
+// MOD-09's sanctions, in place of the no-op. A suspension pauses the member's web (Flutterwave)
+// plan, a lift resumes it and credits the paid days lost, a ban cancels it at its period end and an
+// A11 credit is applied (MOD-05 rules 11–13, 17). Each call runs after the caller's commit and only
+// writes a billing.sync hand-off or a credit through 0127's definers on the admin login: no vendor
+// is called in the admin's request. Store plans keep billing (AD-25): no hand-off is written.
+const memberAdminBilling = billingPort(adminDatabase, { requestedBy: 'MOD-05' });
+const safetyBilling = billingPort(adminDatabase, { requestedBy: 'MOD-09' });
 // MOD-05-API-05: A11 restrict, suspend and lift. A suspension ends the member's sessions through
-// MOD-03's session tokens, so without the token key pair the routes answer 503. Web billing is not
-// paused until MOD-10 (GAP-MOD05-10).
+// MOD-03's session tokens, so without the token key pair the routes answer 503.
 const memberSanctions = sessionTokens
   ? createSanctions({
       store: postgresSanctionStore({ database: adminDatabase, revoker: sessionTokens }),
       scope: postgresMemberScope(adminDatabase),
       durations: () => platformConfig.remoteConfig.getOr('safety.sanction_durations', {}),
       denyList: sessionTokens,
-      billing: noopBillingPort,
+      billing: memberAdminBilling,
       signal: accountSignal,
       warn: (message, fields) => logger.warn(message, fields),
     })
@@ -1055,7 +1061,7 @@ if (sessionTokens) {
     sessions: sessionTokens,
     deny: sessionTokens,
     signal: accountSignal,
-    billing: noopBillingPort,
+    billing: memberAdminBilling,
     logger,
     appEnv: env.APP_ENV,
     caseLink: {
@@ -1203,7 +1209,7 @@ const safetyAppeals = createSafetyAppealsModule({
   ...(evidenceStorage ? { evidenceStorage } : {}),
   lift: mod05Lift({
     signal: accountSignal,
-    billing: noopBillingPort,
+    billing: safetyBilling,
     warn: (message, fields) => logger.warn(message, fields),
     // The unban executes only where MOD-05's executors are registered (session tokens).
     ...(sessionTokens ? { approvals: adminAccess.approvals } : {}),
@@ -1216,7 +1222,7 @@ const caseRestrictions = sessionTokens
       revoker: sessionTokens,
       denyList: sessionTokens,
       signal: accountSignal,
-      billing: noopBillingPort,
+      billing: safetyBilling,
       durations: () => platformConfig.remoteConfig.getOr('safety.sanction_durations', {}),
       warn: (message, fields) => logger.warn(message, fields),
       approvals: adminAccess.approvals,
@@ -2131,7 +2137,7 @@ const app = createApp({
             scope: postgresMemberScope(adminDatabase),
             sessions: sessionTokens,
             signal: accountSignal,
-            billing: noopBillingPort,
+            billing: memberAdminBilling,
             logger,
           }),
         }

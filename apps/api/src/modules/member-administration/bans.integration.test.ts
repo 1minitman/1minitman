@@ -10,14 +10,15 @@ import {
   adminUsers,
 } from '@1minitman/db/schema';
 import { eq, inArray, sql } from 'drizzle-orm';
+import postgres from 'postgres';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
+import { billingPort } from '../billing-adapters';
 import { createSessionTokens } from '../member-identity';
 import {
   memberDuplicateExecutor,
   registerMemberAdminExecutors,
   type BanExecutorDeps,
 } from './infrastructure/ban-executors';
-import { noopBillingPort } from './infrastructure/billing-port';
 import { postgresMemberActionStore } from './infrastructure/member-actions-store';
 import { ProblemError } from '../../platform/errors';
 
@@ -27,6 +28,9 @@ import { ProblemError } from '../../platform/errors';
 // production, GAP-MOD05-13) and rule 18 (a banned record takes no other action).
 
 const url = process.env.ADMIN_DATABASE_URL;
+/** P-1284: the owner, for the web plan the billing test needs (fixtures and clean-up only). */
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
+const ready = Boolean(url && ownerUrl);
 const run = crypto.randomUUID().slice(0, 8);
 const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
 const REASON = 'Synthetic reason for the ban test';
@@ -36,8 +40,9 @@ interface Who {
   sessionId: string;
 }
 
-describe.skipIf(!url)('ban, unban and duplicates on PostgreSQL (MOD-05-API-06)', () => {
+describe.skipIf(!ready)('ban, unban and duplicates on PostgreSQL (MOD-05-API-06)', () => {
   let database: Database;
+  let owner: postgres.Sql;
   let access: AdminAccess;
   let requester: Who;
   let decider: Who;
@@ -98,6 +103,7 @@ describe.skipIf(!url)('ban, unban and duplicates on PostgreSQL (MOD-05-API-06)',
 
   beforeAll(async () => {
     database = createDatabase({ url: url!, surface: 'admin', appEnv: 'local' });
+    owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
     access = createAdminAccess({ appEnv: 'local', database });
     deps = {
       sessions: createSessionTokens({ database, redis: {} as never, access: {} as never }),
@@ -106,10 +112,17 @@ describe.skipIf(!url)('ban, unban and duplicates on PostgreSQL (MOD-05-API-06)',
         changed: (id, status) => (after.push(`signal ${id} ${status}`), Promise.resolve()),
         entitlementsChanged: () => Promise.resolve(),
       },
-      billing: {
-        ...noopBillingPort,
-        cancelWebSubscriptionAtPeriodEnd: (id) => (after.push(`cancel ${id}`), Promise.resolve()),
-      },
+      // P-1284: MOD-10's BillingPort, as main.ts wires it, with the cancel recorded too.
+      billing: (() => {
+        const real = billingPort(database, { requestedBy: 'MOD-05' });
+        return {
+          ...real,
+          cancelWebSubscriptionAtPeriodEnd: async (id: string) => {
+            after.push(`cancel ${id}`);
+            await real.cancelWebSubscriptionAtPeriodEnd(id);
+          },
+        };
+      })(),
       logger: { warn: () => undefined },
       appEnv: 'local',
     };
@@ -141,6 +154,10 @@ describe.skipIf(!url)('ban, unban and duplicates on PostgreSQL (MOD-05-API-06)',
     mergeDecider = await makeAdmin('mergedecider', mergeRoleId);
   });
   afterAll(async () => {
+    // P-1284's web plan and its hand-off (the owner's rows), before the members.
+    await owner`DELETE FROM webhook_events WHERE payload -> 'data' ->> 'member_id' = ANY(${members}::text[])`;
+    await owner`DELETE FROM subscriptions WHERE user_id = ANY(${members}::uuid[])`;
+    await owner.end();
     await withSharedTablesLock(
       () =>
         withAdminTx(database, async (tx) => {
@@ -265,6 +282,28 @@ describe.skipIf(!url)('ban, unban and duplicates on PostgreSQL (MOD-05-API-06)',
     expect(audits.map((row) => row.action)).toEqual(
       expect.arrayContaining(['member.ban.request', 'member.ban']),
     );
+  });
+
+  test('P-1284 (GAP-MOD05-10, rule 13): with MOD-10’s port an approved ban cancels the member’s web plan at its period end through billing.sync', async () => {
+    const id = await newMember();
+    const [price] = await owner<{ id: string }[]>`
+      SELECT pr.id::text AS id FROM prices pr JOIN products p ON p.id = pr.product_id
+       WHERE p.code = 'premium_monthly' AND pr.provider = 'flutterwave'
+       ORDER BY pr.version DESC LIMIT 1`;
+    const [sub] = await owner<{ id: string }[]>`
+      INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                 status, current_period_start, current_period_end)
+      VALUES (${id}, 'premium', ${price!.id}, 'flutterwave', ${`p1284.${crypto.randomUUID()}`},
+              'active', now() - interval '5 days', now() + interval '25 days')
+      RETURNING id::text AS id`;
+    await approve(await ask('member.ban', id, { reason_code: 'harassment' }));
+    const handOffs = await owner<{ event: string; source: string; by: string }[]>`
+      SELECT event_id AS event, payload ->> 'source' AS source,
+             payload -> 'data' ->> 'requested_by' AS by
+        FROM webhook_events WHERE payload -> 'data' ->> 'member_id' = ${id}`;
+    expect(handOffs.map((h) => ({ ...h }))).toEqual([
+      { event: `cancel:${sub!.id}`, source: 'cancel', by: 'MOD-05' },
+    ]);
   });
 
   test('rule 15: an under-18 finding is a ban: the minor reason is accepted and runs as a ban', async () => {

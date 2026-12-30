@@ -7,6 +7,7 @@ import {
   type SanctionAccountStatus,
 } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
+import { billingWorkerPort } from '../billing/port-adapters';
 import { defineJob } from '../platform/job';
 import type { Logger } from '../platform/logger';
 import { accountSignalFromProcess, type WorkerAccountSignal } from '../realtime/account-signal';
@@ -32,7 +33,9 @@ export const EXPIRY_CREDIT_REASON = 'restriction_cleared';
 
 /**
  * The member's web subscription around a suspension (shared shape with the API's `BillingPort`).
- * No adapter until MOD-10 (GAP-MOD05-10, PLACEHOLDER): nothing resumes and no days are lost.
+ * The job runs with MOD-10's `billingWorkerPort` (P-1284, TRX-1058; GAP-MOD05-10): an expired
+ * suspension resumes the web plan through billing.sync's hand-off and credits the paid days lost
+ * (rule 12). `noExpiryBilling` is the tests' stand-in.
  */
 export interface ExpiryBilling {
   resumeWebSubscription(memberId: string): Promise<void>;
@@ -211,18 +214,20 @@ export const expireRestrictions = async (
  */
 export const createRestrictionsExpire = (deps: {
   accountSignal: () => WorkerAccountSignal | null;
-  billing?: ExpiryBilling;
+  /** The billing port, or how to make it from the run's database (production's). */
+  billing?: ExpiryBilling | ((database: Database) => ExpiryBilling);
 }) =>
   defineJob({
     name: 'restrictions.expire',
     async handle(_payload, { database, logger, signal }) {
       const accountSignal = deps.accountSignal();
+      const billing = typeof deps.billing === 'function' ? deps.billing(database) : deps.billing;
       try {
         const outcome = await expireRestrictions(database, {
           signal,
           accountSignal,
           logger,
-          ...(deps.billing ? { billing: deps.billing } : {}),
+          ...(billing ? { billing } : {}),
         });
         logger.info('restrictions expired', {
           expired: outcome.expired.length,
@@ -234,6 +239,14 @@ export const createRestrictionsExpire = (deps: {
     },
   });
 
+/**
+ * P-1284 (TRX-1058; GAP-MOD05-10): the job's billing, MOD-10's port in place of `noExpiryBilling`.
+ * It only writes a billing.sync hand-off (no vendor call here) and reads paid days.
+ */
+export const restrictionsExpireBilling = (database: Database): ExpiryBilling =>
+  billingWorkerPort(database, { requestedBy: 'restrictions.expire' });
+
 export const restrictionsExpire = createRestrictionsExpire({
   accountSignal: accountSignalFromProcess,
+  billing: restrictionsExpireBilling,
 });
