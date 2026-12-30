@@ -71,7 +71,7 @@ describe('errorMessage', () => {
   });
 });
 
-describe('announcing (review of #358)', () => {
+describe('announcing (review of pull request 358)', () => {
   const os = Platform.OS;
   let announce: jest.SpyInstance;
   beforeEach(() => {
