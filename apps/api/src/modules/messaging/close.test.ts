@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import type { CloseConversationInput, CloseConversationResult } from '@1minitman/db';
+import {
+  closedFrames as sharedClosedFrames,
+  type CloseConversationInput,
+  type CloseConversationResult,
+} from '@1minitman/db';
 import { CLOSED_FRAME_CASES } from '@1minitman/db/test-support';
 import { createMiddleware } from 'hono/factory';
 import type { MemberGuards } from '../../platform/auth/member';
@@ -84,7 +88,11 @@ describe('closedFrames', () => {
       { userId: ADA, reason: 'blocked' },
     ]);
   });
-  // The shared cases (P-0497): the worker's copy of this rule runs the same table (GAP-MOD09-52).
+  // GAP-MOD09-52 (P-1371): the API's rule is the shared one in @1minitman/db, the function the
+  // worker uses too, and it still runs every shared case (P-0497).
+  test('is the shared rule itself, not a copy (parity with the worker)', () => {
+    expect(closedFrames).toBe(sharedClosedFrames);
+  });
   test.each(CLOSED_FRAME_CASES.map((c) => [c.name, c] as const))('shared case: %s', (_name, c) => {
     const ids = { a: ME, b: ADA } as const;
     expect(closedFrames({ userA: ME, userB: ADA }, c.reason, ids[c.actor])).toEqual(
