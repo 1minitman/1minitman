@@ -163,7 +163,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // 0348 (TRX-1040, P-1266) adds groups.icon_keys, public, not set (GAP-MOD12-26).
     // 0351 (TRX-1066, P-1292) adds billing.web_renewal_buffer_hours (24), not public, set.
     // 0352 (TRX-1050, P-1276) adds intro.extended_seconds, not public, set (120).
-    // 0360 (TRX-1120, P-1345) adds verification.liveness_pass_confidence and
+    // 0361 (TRX-1120, P-1345) adds verification.liveness_pass_confidence and
     // media.face_match_threshold, not public, not set (GAP-MOD06-35).
     expect(row).toEqual({ all: 310, public: 66, notSet: 23 });
     const [snooze] = await admin.db

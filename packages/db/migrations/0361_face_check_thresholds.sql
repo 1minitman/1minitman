@@ -1,4 +1,4 @@
--- 0360 · MOD-06 (P-1345; TRX-1120; GAP-MOD06-19, GAP-MOD06-35): the two pass marks of the AWS face
+-- 0361 · MOD-06 (P-1345; TRX-1120; GAP-MOD06-19, GAP-MOD06-35): the two pass marks of the AWS face
 -- check, admin-managed and not set. Phase: expand; data only.
 --
 -- AWS gives no number for either. Face Liveness: "Customers should make this decision after

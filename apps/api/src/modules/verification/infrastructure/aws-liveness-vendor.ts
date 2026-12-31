@@ -15,7 +15,7 @@ import type { LivenessVendor, LivenessVendorResult } from '../application/livene
 export const AWS_LIVENESS_VENDOR = 'aws_rekognition';
 
 /**
- * `verification.liveness_pass_confidence` (migration 0360): null while the owner has not set it
+ * `verification.liveness_pass_confidence` (migration 0361): null while the owner has not set it
  * (GAP-MOD06-35).
  */
 export const LIVENESS_PASS_CONFIDENCE_KEY = 'verification.liveness_pass_confidence';
