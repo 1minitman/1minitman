@@ -201,6 +201,16 @@ GRANT INSERT (user_id, trigger_surface) ON badge_applications TO app_api;
 -- also takes back the column grants of earlier runs.
 GRANT UPDATE (status, steps_done, current_step, submitted_at, payment_transaction_id, reminder_sent_at,
               updated_at) ON badge_applications TO app_api;
+-- P-1362 (migration 0364, TRX-1137): the sealed FaceId of a passed face check, and a FaceId never
+-- recorded (orphan_face_id), are read by the worker alone, as face_templates' reference (TRX-199).
+-- The two API roles read every other column; the table's SELECT is taken back and the columns
+-- granted by name, as for face_templates above.
+REVOKE SELECT ON liveness_sessions FROM app_api, app_admin_api;
+REVOKE SELECT (vendor_face_ref_enc, orphan_face_id) ON liveness_sessions FROM app_api, app_admin_api;
+GRANT SELECT (id, user_id, vendor, vendor_session_id, attempt_no, status, sent_to_manual_review,
+              video_deleted_at, created_at, completed_at, badge_application_id, face_index_failed_at,
+              face_index_claimed_at)
+  ON liveness_sessions TO app_api, app_admin_api;
 REVOKE INSERT, UPDATE, DELETE ON liveness_sessions FROM app_api;
 GRANT INSERT (user_id, vendor, vendor_session_id, attempt_no, badge_application_id)
   ON liveness_sessions TO app_api;
@@ -591,6 +601,12 @@ GRANT EXECUTE ON FUNCTION remove_profile_media(uuid, uuid) TO app_api;
 -- tables directly (BYPASSRLS, table grants unchanged).
 GRANT EXECUTE ON FUNCTION record_liveness_result(uuid, uuid, verification_result_t) TO app_api;
 GRANT EXECUTE ON FUNCTION request_liveness_manual_review(uuid, uuid) TO app_api;
+-- P-1362 (migration 0364, TRX-1137): the AWS face template's sealed FaceId, or the failure stamp,
+-- written by the member API when it reads a passed face check.
+GRANT EXECUTE ON FUNCTION record_liveness_face(uuid, uuid, bytea) TO app_api;
+GRANT EXECUTE ON FUNCTION record_liveness_face_failed(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION claim_liveness_face(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION record_liveness_face_orphan(uuid, uuid, text) TO app_api;
 GRANT EXECUTE ON FUNCTION record_verification(uuid, verification_kind_t, text, text, integer,
                                               verification_result_t, numeric, uuid) TO app_api;
 -- Direct Specs and their answers (migration 0089, P-0452, TRX-264): the only writers of dm_requests'

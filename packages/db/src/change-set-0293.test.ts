@@ -54,6 +54,12 @@ describe.skipIf(!ready)('0293 · vendor timeout keys (P-1005)', () => {
       Object.fromEntries(
         expected.map((e) => [e.key, { fallback: e.value, min: e.min, max: e.max }]),
       ),
-    ).toEqual({ ...VENDOR_TIMEOUTS });
+    ).toEqual(
+      // Keys a later migration seeds (0364's IndexFaces timeout) are proved by their own test.
+      Object.fromEntries(
+        Object.entries(VENDOR_TIMEOUTS).filter(([key]) => expected.some((e) => e.key === key)),
+      ),
+    );
+    expect(Object.keys(VENDOR_TIMEOUTS)).toHaveLength(expected.length + 1);
   });
 });

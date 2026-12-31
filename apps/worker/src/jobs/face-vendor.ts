@@ -30,7 +30,12 @@ export const livenessTemplateSettingsForRun = (
 ): LivenessTemplateSettings => {
   const settings = livenessTemplateSettingsFromEnv(env);
   const client = rekognitionFromEnv(database, env);
-  return client ? { ...settings, source: awsTemplateSource(client, appEnvOf(env)) } : settings;
+  return client
+    ? {
+        ...settings,
+        source: awsTemplateSource({ database, cipher: settings.cipher, appEnv: appEnvOf(env) }),
+      }
+    : settings;
 };
 
 /** liveness.purge: the session video's deletion. */

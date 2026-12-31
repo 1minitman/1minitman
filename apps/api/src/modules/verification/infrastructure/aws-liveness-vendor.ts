@@ -27,6 +27,11 @@ export const passConfidenceOf = (value: unknown): number | null =>
 interface SessionResults {
   Status?: string;
   Confidence?: number;
+  ReferenceImage?: { Bytes?: string };
+}
+
+interface IndexFacesResult {
+  FaceRecords?: { Face?: { FaceId?: string } }[];
 }
 
 /**
@@ -68,10 +73,45 @@ const asProblem = (error: unknown): never => {
   throw error;
 };
 
+/**
+ * P-1362 (TRX-1137): the face template of a passed session, made while AWS still has its image.
+ * AWS keeps a session's data for three minutes ("a SessionId expires 3 minutes after it's sent,
+ * making all Liveness data associated with the session (e.g., sessionID, reference image, audit
+ * images, etc.) unavailable", API reference, CreateFaceLivenessSession), so the reference image of
+ * the result just read is indexed into the face collection now (one face, quality filter AUTO, no
+ * `ExternalImageId`: no member id goes to AWS) and only its FaceId is kept. Any failure (no image,
+ * no face, a refusal, the timeout) answers null: the caller sends the check to manual review.
+ */
+const indexFace = async (
+  client: RekognitionClient,
+  image: string | undefined,
+  timeoutMs: number,
+): Promise<string | null> => {
+  if (!image) return null;
+  try {
+    const indexed = await client.call<IndexFacesResult>(
+      'IndexFaces',
+      {
+        CollectionId: client.collectionId,
+        Image: { Bytes: image },
+        MaxFaces: 1,
+        QualityFilter: 'AUTO',
+        DetectionAttributes: [],
+      },
+      { timeoutMs },
+    );
+    return indexed.FaceRecords?.[0]?.Face?.FaceId ?? null;
+  } catch {
+    return null;
+  }
+};
+
 export const awsLivenessVendor = (deps: {
   client: RekognitionClient;
   /** The owner's pass mark, read on every result (`verification.liveness_pass_confidence`). */
   passConfidence: () => Promise<number | null>;
+  /** IndexFaces' own timeout (`vendors.aws.index_faces_timeout_ms`, migration 0364). */
+  indexTimeoutMs: () => Promise<number>;
 }): LivenessVendor => ({
   name: AWS_LIVENESS_VENDOR,
   async createSession() {
@@ -90,12 +130,26 @@ export const awsLivenessVendor = (deps: {
       return asProblem(error);
     }
   },
+  /** P-1362: a FaceId indexed but never recorded is removed from the face collection. */
+  async discardFace(faceId) {
+    await deps.client.call('DeleteFaces', {
+      CollectionId: deps.client.collectionId,
+      FaceIds: [faceId],
+    });
+  },
   async fetchResult({ vendorSessionId }) {
     try {
       const results = await deps.client.call<SessionResults>('GetFaceLivenessSessionResults', {
         SessionId: vendorSessionId,
       });
-      return livenessResultOf(results, await deps.passConfidence());
+      const outcome = livenessResultOf(results, await deps.passConfidence());
+      if (outcome.result !== 'pass') return outcome;
+      // P-1362: indexed only by the request that claims the session (liveness-step.ts).
+      const image = results.ReferenceImage?.Bytes;
+      return {
+        ...outcome,
+        indexFace: async () => indexFace(deps.client, image, await deps.indexTimeoutMs()),
+      };
     } catch (error) {
       return asProblem(error);
     }
