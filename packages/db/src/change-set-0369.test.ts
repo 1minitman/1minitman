@@ -38,6 +38,11 @@ describe.skipIf(!ready)('0369 · safety_briefing_acks.expires_at has no default'
        WHERE table_schema = 'public' AND table_name = 'safety_briefing_acks'
          AND column_name = 'expires_at'`;
     expect({ ...column }).toEqual({ nullable: 'NO', fallback: null });
+    // The table's dictionary text names the key, not a coded period (review of #1311).
+    const [table] = await owner<{ comment: string }[]>`
+      SELECT obj_description('safety_briefing_acks'::regclass, 'pg_class') AS comment`;
+    expect(table!.comment).toContain('gold.briefing_refresh_months');
+    expect(table!.comment).not.toContain('6 months');
   });
 
   test('an insert without the expiry fails (23502); one that names it is stored as given', async () => {

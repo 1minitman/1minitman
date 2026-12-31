@@ -14,5 +14,7 @@
 --           SET DEFAULT now() + interval '6 months'.
 
 ALTER TABLE safety_briefing_acks ALTER COLUMN expires_at DROP DEFAULT;
+-- The table's comment said "refreshed every 6 months": the period is the key's (review of #1311).
+COMMENT ON TABLE safety_briefing_acks IS 'GD3 cross-border safety briefing: all 4 cards viewed before the confirm tick; mandatory once, refreshed every gold.briefing_refresh_months months (expires_at). PII: none.';
 COMMENT ON COLUMN safety_briefing_acks.expires_at IS
   'When the GD3 briefing must be refreshed: written by the member API from gold.briefing_refresh_months; no default, so a writer must name it. Migration 0369 (TRX-1152).';
