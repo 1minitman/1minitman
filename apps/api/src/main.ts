@@ -360,6 +360,8 @@ import {
   postgresEscalationsStore,
   postgresAdminEventsStore,
   escalationReassigner,
+  createMeetupEvents,
+  postgresMeetupEventsStore,
 } from './modules/meetups';
 import {
   createCheckReadiness,
@@ -739,6 +741,14 @@ const gateway = createWebSocketGateway({
   maxFrameBytes: wsSetting['realtime.ws_max_frame_bytes'],
   slowConsumerBytes: wsSetting['realtime.ws_slow_consumer_bytes'],
   maxPendingFrames: wsSetting['realtime.ws_max_pending_frames'],
+  logger,
+});
+
+// P-1365 (GAP-MOD13-11): MOD-13's member frames (`meetup.updated`, `trusted_contact.updated`),
+// after the commit, to the audience 0366's definers allow.
+const meetupEvents = createMeetupEvents({
+  store: postgresMeetupEventsStore(database, adminDatabase),
+  publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
   logger,
 });
 
@@ -1849,6 +1859,7 @@ const app = createApp({
     adminEvents: {
       events: postgresAdminEventsStore(adminDatabase, listSetting['meetup.admin_page_size']),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+      cancelled: (meetupId) => meetupEvents.meetupUpdated(null, meetupId, 'cancelled'),
     },
     research,
     // MOD-18-API-05 (P-0955): A34 saved reports and schedules on the admin pool.
@@ -2026,6 +2037,7 @@ const app = createApp({
       smsGate,
       // P-1283: the consent record carries the Privacy Policy version served (GAP-MOD16-25).
       privacyVersion: privacyVersionFrom((kind, locale) => memberSetup.readLegal(kind, locale)),
+      updated: meetupEvents.trustedContactUpdated,
     }),
     // MOD-13-API-03 (TRX-340): meet-ups through migration 0154's definers.
     memberMeetups: createMeetups({
@@ -2038,6 +2050,7 @@ const app = createApp({
           groupSystemMessages.announcePosted(actorId, groupId, messageId),
         unpinned: (actorId, groupId) => groupsManage.announceUpdated(actorId, groupId),
       },
+      updated: meetupEvents.meetupUpdated,
       entitlements: createEntitlementResolver({
         source: postgresEntitlementSource(database),
         cache: redisEntitlementCache(redis, redisCommandTimeout),
@@ -2081,6 +2094,8 @@ const app = createApp({
     memberBlocks: createBlockService({
       store: postgresBlockStore(database),
       announce: conversationCloser.announceClosed,
+      meetupCancelled: (actorId, meetupId) =>
+        meetupEvents.meetupUpdated(actorId, meetupId, 'cancelled'),
       config: {
         undoSeconds: () => platformConfig.remoteConfig.getOr('block.undo_seconds', 6),
         rematchHours: () => platformConfig.remoteConfig.getOr('block.rematch_hours', 48),

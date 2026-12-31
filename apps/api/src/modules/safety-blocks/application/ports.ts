@@ -27,6 +27,11 @@ export type UnblockOutcome =
       via: UnblockVia;
       /** Conversations the unblock's finalize closed (an unblock from the list after the window). */
       closed: ClosedConversation[];
+      /**
+       * P-1365: the pair's dates that finalize cancelled (0366's `meetup_pair_cancelled_now()`, in
+       * the same transaction); none for an Undo.
+       */
+      cancelledMeetups: string[];
     }
   | { ok: false; refusal: 'not_found' | 'invalid' };
 

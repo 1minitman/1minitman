@@ -96,7 +96,7 @@ const fake = (over: Partial<MeetupsStore> = {}) => {
     respond: () => Promise.resolve(ok({ rsvpStatus: 'going', meetupStatus: 'accepted' })),
     propose: () => Promise.resolve(ok(PROPOSAL)),
     cancel: () => Promise.resolve(ok({ groupId: null, cardUnpinned: false })),
-    cancelForPair: () => Promise.resolve(ok(1)),
+    cancelForPair: () => Promise.resolve(ok({ count: 1, cancelled: [ID] })),
     rsvp: () => Promise.resolve(rsvp(ME)),
     proposal: () =>
       Promise.resolve({
@@ -746,5 +746,92 @@ describe('EV5: the check-in and "I need help" (MOD-13-API-04)', () => {
     await expect(refused.help(ME, { kind: 'need_help', client_id: ID })).rejects.toMatchObject({
       code: 'not_found',
     });
+  });
+});
+
+describe('meetup.updated (P-1365, GAP-MOD13-11)', () => {
+  const sentBy = (store: MeetupsStore) => {
+    const sent: unknown[] = [];
+    const meetups = createMeetups({
+      store,
+      entitlements: slots(3) as never,
+      updated: (actorId, meetupId, status) => {
+        sent.push({ actorId, meetupId, status });
+        return Promise.resolve();
+      },
+    });
+    return { meetups, sent };
+  };
+
+  test('an answer that moves the date’s status sends once; one that leaves it sends nothing', async () => {
+    const moved = sentBy(
+      fake({ read: () => Promise.resolve(meetup({ status: 'proposed' })) }).store,
+    );
+    await moved.meetups.respond(ME, ID, { status: 'going', added_to_calendar: false });
+    expect(moved.sent).toEqual([{ actorId: ME, meetupId: ID, status: 'accepted' }]);
+    const same = sentBy(
+      fake({ read: () => Promise.resolve(meetup({ status: 'accepted' })) }).store,
+    );
+    await same.meetups.respond(ME, ID, { status: 'going', added_to_calendar: false });
+    expect(same.sent).toEqual([]);
+  });
+
+  test('a cancel sends `cancelled` once; repeating it sends nothing', async () => {
+    let status = 'scheduled';
+    const { meetups, sent } = sentBy(
+      fake({
+        read: () => Promise.resolve(meetup({ status })),
+        cancel: () => {
+          status = 'cancelled';
+          return Promise.resolve({ ok: true, value: { groupId: null, cardUnpinned: false } });
+        },
+      }).store,
+    );
+    await meetups.cancel(ME, ID, {});
+    await meetups.cancel(ME, ID, {});
+    expect(sent).toEqual([{ actorId: ME, meetupId: ID, status: 'cancelled' }]);
+  });
+
+  test('a new time sends `new_time_suggested` once', async () => {
+    let status = 'proposed';
+    const { meetups, sent } = sentBy(
+      fake({
+        read: () => Promise.resolve(meetup({ status })),
+        propose: () => {
+          status = 'new_time_suggested';
+          return Promise.resolve({ ok: true, value: PROPOSAL });
+        },
+      }).store,
+    );
+    await meetups.propose(ME, ID, { starts_at: '2027-01-02T09:00:00.000Z' });
+    expect(sent).toEqual([{ actorId: ME, meetupId: ID, status: 'new_time_suggested' }]);
+  });
+
+  test('rule 29: each date a pair cancel ended, once; the ids never reach the caller', async () => {
+    const { meetups, sent } = sentBy(
+      fake({
+        cancelForPair: () =>
+          Promise.resolve({ ok: true, value: { count: 2, cancelled: [ID, CHAT] } }),
+      }).store,
+    );
+    expect(await meetups.cancelMeetupsForPair(ME, OTHER)).toBe(2);
+    expect(sent).toEqual([
+      { actorId: ME, meetupId: ID, status: 'cancelled' },
+      { actorId: ME, meetupId: CHAT, status: 'cancelled' },
+    ]);
+  });
+
+  test('a refused write sends nothing, and a failing frame never fails the request', async () => {
+    const refused = sentBy(fake({ cancel: () => Promise.resolve(no('not_found')) }).store);
+    await expect(refused.meetups.cancel(ME, ID, {})).rejects.toMatchObject({ code: 'not_found' });
+    expect(refused.sent).toEqual([]);
+    const failing = createMeetups({
+      store: fake({ read: () => Promise.resolve(meetup({ status: 'proposed' })) }).store,
+      entitlements: slots(3) as never,
+      updated: () => Promise.reject(new Error('redis down')),
+    });
+    await expect(
+      failing.respond(ME, ID, { status: 'going', added_to_calendar: false }),
+    ).resolves.toBeDefined();
   });
 });
