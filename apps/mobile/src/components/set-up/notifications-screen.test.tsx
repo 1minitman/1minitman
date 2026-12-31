@@ -45,11 +45,8 @@ describe('C7 · Notifications (outside sign-up, MOD-11 rule 11)', () => {
   it('shows the board’s words and samples, with no sign-up progress', async () => {
     await render(<NotificationsScreen platform="ios" />);
     expect(screen.getByRole('header')).toHaveTextContent('Know the moment someone likes you');
-    expect(
-      screen.getByText(
-        'Only likes, matches and messages. Never ads. Choose exactly which ones in Settings.',
-      ),
-    ).toBeOnTheScreen();
+    // P-1372: the owner dropped "Choose exactly which ones in Settings." until NT1 ships (GAP-MOD11-86).
+    expect(screen.getByText('Only likes, matches and messages. Never ads.')).toBeOnTheScreen();
     // Decorative: hidden from screen readers, but drawn.
     expect(
       screen.getByText('Someone in Lagos liked your spec', { includeHiddenElements: true }),
