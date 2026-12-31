@@ -1,4 +1,5 @@
 import type { Database } from '@1minitman/db';
+import type { FieldCipher } from '@1minitman/storage';
 import { readWholeSetting } from '../config/settings';
 import {
   jobFailedKey,
@@ -8,6 +9,7 @@ import {
 import { defineJob, type RetentionOutput } from '../platform/job';
 import type { Logger } from '../platform/logger';
 import { raiseStuckItems, STUCK_ITEM_HOURS } from '../platform/stuck-items';
+import { LIVENESS_FACE_REF_COLUMN } from '../verification/aws-face';
 import {
   placeholderLivenessVendor,
   type LivenessVendorDeletion,
@@ -37,6 +39,8 @@ interface DueSession {
   vendor: string;
   vendor_session_id: string;
   created_at: string;
+  /** P-1362: a FaceId the API kept and the template job never moved (migration 0364). */
+  face_ref: Uint8Array | null;
 }
 
 /**
@@ -55,6 +59,12 @@ export interface LivenessPurgeOptions {
   onlyUsers?: readonly string[];
   /** P-1086: `job.failed` for a stuck video; absent, none is written (the job passes it). */
   notifier?: FailureNotifier;
+  /**
+   * P-1362 (TRX-1137): opens a FaceId kept on a session (`vendor_face_ref_enc`) that never became a
+   * template (consent withdrawn first, say), so it is deleted at AWS with the video. Without it,
+   * such a session waits (counted failed) and its stuck alert follows.
+   */
+  cipher?: FieldCipher | null;
 }
 
 export const purgeLivenessVideos = async (
@@ -107,14 +117,14 @@ const purgePass = async (
   database: Database,
   vendor: LivenessVendorDeletion,
   logger: Logger,
-  { signal, onlyUsers }: LivenessPurgeOptions,
+  { signal, onlyUsers, cipher }: LivenessPurgeOptions,
 ): Promise<LivenessPurgeOutcome> => {
   const scope = onlyUsers ? [...onlyUsers] : null;
   const outcome: LivenessPurgeOutcome = { deleted: 0, failed: 0, stopped: null };
   let after: { at: string; id: string } | null = null;
   for (;;) {
     const page: DueSession[] = await database.sql<DueSession[]>`
-      SELECT s.id::text AS id, s.vendor, s.vendor_session_id,
+      SELECT s.id::text AS id, s.vendor, s.vendor_session_id, s.vendor_face_ref_enc AS face_ref,
              to_char(s.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
         FROM liveness_sessions s
         LEFT JOIN badge_applications a ON a.id = s.badge_application_id
@@ -135,6 +145,19 @@ const purgePass = async (
     for (const session of page) {
       if (signal?.aborted) return { ...outcome, stopped: 'aborted' };
       try {
+        if (session.face_ref && session.face_ref.length > 0) {
+          if (!cipher) throw new Error('field encryption is not configured');
+          // P-1362: the face first, at AWS; a FaceId that will not open stays, and so does the row.
+          await vendor.deleteTemplate({
+            vendor: session.vendor,
+            templateRef: await cipher.decrypt(
+              LIVENESS_FACE_REF_COLUMN,
+              session.id,
+              session.face_ref,
+            ),
+            ...(signal ? { signal } : {}),
+          });
+        }
         await vendor.deleteSessionVideo({
           vendor: session.vendor,
           vendorSessionId: session.vendor_session_id,
@@ -149,7 +172,7 @@ const purgePass = async (
         continue;
       }
       const done = await database.sql`
-        UPDATE liveness_sessions SET video_deleted_at = now()
+        UPDATE liveness_sessions SET video_deleted_at = now(), vendor_face_ref_enc = NULL
          WHERE id = ${session.id}::uuid AND video_deleted_at IS NULL`;
       if (done.count > 0) outcome.deleted += 1;
     }
@@ -160,6 +183,8 @@ const purgePass = async (
 
 export const createLivenessPurge = (options: {
   vendor: (database: Database) => LivenessVendorDeletion;
+  /** P-1362: the field cipher, read when each run starts; absent, kept FaceIds wait. */
+  cipher?: () => FieldCipher | null;
 }) =>
   defineJob({
     name: LIVENESS_PURGE_JOB,
@@ -167,6 +192,7 @@ export const createLivenessPurge = (options: {
       const outcome = await purgeLivenessVideos(database, options.vendor(database), logger, {
         ...(signal ? { signal } : {}),
         notifier: postgresFailureNotifier(database),
+        cipher: options.cipher?.() ?? null,
       });
       logger.info('liveness.purge finished', { ...outcome });
       // P-1336 (GAP-MOD16-56): the session videos deleted at the vendor and marked with us.
