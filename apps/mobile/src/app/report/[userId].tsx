@@ -161,7 +161,7 @@ export default function Report() {
   if (!userId || !context) {
     return (
       <SafeAreaView className="flex-1 bg-bg px-4 pt-6" testID="screen.H3">
-        <ErrorText testID="h3.invalid">{t('error.internal')}</ErrorText>
+        <ErrorText testID="h3.invalid">{t('common.problemNoRef')}</ErrorText>
         <Button
           label={t('h3.done')}
           variant="ghost"
