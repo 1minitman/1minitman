@@ -376,3 +376,22 @@ describe('database pool sizes (P-1271)', () => {
     }
   });
 });
+
+describe('AWS_REKOGNITION_COLLECTION_ID (P-1345; GAP-MOD06-19)', () => {
+  const hosted = { ...base, ORIGIN_SHARED_SECRET: 'a'.repeat(64), APP_ENV: 'production' };
+  const keys = { AWS_ACCESS_KEY_ID: 'AKIDEXAMPLE', AWS_SECRET_ACCESS_KEY: 'secret' };
+
+  test('is empty by default, so the face check keeps its stand-in', () => {
+    expect(loadEnv(base).AWS_REKOGNITION_COLLECTION_ID).toBe('');
+  });
+
+  test('production refuses a collection without a complete access key', () => {
+    expect(() =>
+      loadEnv({ ...hosted, AWS_REKOGNITION_COLLECTION_ID: 'faces', AWS_ACCESS_KEY_ID: 'AKID' }),
+    ).toThrow(/AWS_REKOGNITION_COLLECTION_ID: refused in production/);
+    expect(
+      loadEnv({ ...hosted, ...keys, AWS_REKOGNITION_COLLECTION_ID: 'faces' })
+        .AWS_REKOGNITION_COLLECTION_ID,
+    ).toBe('faces');
+  });
+});

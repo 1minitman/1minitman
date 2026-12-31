@@ -155,6 +155,7 @@ import {
   defaultHashPermits,
   dummyPasswordHash,
 } from './platform/passwords';
+import { createRekognitionClient, rekognitionConfigFromEnv } from '@1minitman/storage';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { postgresApplicationsStore, postgresApplyStore } from './modules/careers';
 import { postgresGrantsStore, postgresOpenStore } from './modules/investor-grants';
@@ -444,6 +445,9 @@ import {
   ensureDraft,
   mainPhotoAccepted,
   markStepDone,
+  awsLivenessVendor,
+  LIVENESS_PASS_CONFIDENCE_KEY,
+  passConfidenceOf,
   placeholderLivenessVendor,
   placeholderNumberLookup,
   postgresBadgeStore,
@@ -648,6 +652,11 @@ const credentialCore = createCredentialCore({
 // Field encryption of `_enc` columns (TRX-057, 1MM-ADR-0083): KMS in production, the local
 // master key before it. Without a key every `_enc` read and write refuses (503).
 const fieldKeys = fieldKeySourceFromEnv(env, {
+  timeoutMs: vendorTimeout('vendors.aws.timeout_ms'),
+});
+// P-1345 (TRX-1120; GAP-MOD06-19): Rekognition for the face check, null until the owner creates
+// the face collection (env.ts refuses a collection without a complete key in production).
+const rekognition = rekognitionConfigFromEnv(env, {
   timeoutMs: vendorTimeout('vendors.aws.timeout_ms'),
 });
 if (!fieldKeys) {
@@ -2105,7 +2114,14 @@ const app = createApp({
     // placeholder vendor refuses in production (GAP-MOD06-19).
     badgeLiveness: createLivenessStep({
       store: postgresLivenessStore(database),
-      vendor: placeholderLivenessVendor(env.APP_ENV),
+      // P-1345 (TRX-1120): AWS once the face collection and the access key are set.
+      vendor: rekognition
+        ? awsLivenessVendor({
+            client: createRekognitionClient(rekognition),
+            passConfidence: async () =>
+              passConfidenceOf(await platformConfig.remoteConfig.get(LIVENESS_PASS_CONFIDENCE_KEY)),
+          })
+        : placeholderLivenessVendor(env.APP_ENV),
       tracking: { ensureDraft, markStepDone, readApplicationView, mainPhotoAccepted },
     }),
     badgePhone: createPhoneStep({
