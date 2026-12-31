@@ -103,6 +103,7 @@ export { mountPhoneStepRoutes, type PhoneStepRoutesDeps } from './http/phone-ste
 // MOD-06-API-04: the face check (B5).
 export {
   createLivenessStep,
+  LIVENESS_FACE_REF_COLUMN,
   type LivenessStep,
   type LivenessStepDeps,
 } from './application/liveness-step';

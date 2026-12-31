@@ -21,9 +21,18 @@ export interface LivenessStepDeps {
   store: LivenessStore;
   vendor: LivenessVendor;
   tracking: LivenessTracking;
+  /**
+   * P-1362 (TRX-1137): seals a passed session's FaceId for `liveness_sessions.vendor_face_ref_enc`
+   * (field cipher, bound to that column and the session id). Absent (no field key) or failing, the
+   * face counts as not indexed: the check goes to manual review, never passes.
+   */
+  sealFace?: (sessionId: string, faceId: string) => Promise<Uint8Array>;
 }
 
-export const createLivenessStep = ({ store, vendor, tracking }: LivenessStepDeps) => {
+/** The sealed column's label for the field cipher; the worker opens it with the same label. */
+export const LIVENESS_FACE_REF_COLUMN = 'liveness_sessions.vendor_face_ref_enc';
+
+export const createLivenessStep = ({ store, vendor, tracking, sealFace }: LivenessStepDeps) => {
   /** The checks of a new session, inside the member's transaction. */
   const gate = async (
     memberId: string,
@@ -95,10 +104,18 @@ export const createLivenessStep = ({ store, vendor, tracking }: LivenessStepDeps
       // The session must be the member's own before the vendor is asked anything.
       const known = await store.inTransaction(memberId, (tx) => tx.session(input.sessionId));
       if (!known) throw new ProblemError('not_found');
-      const fetched =
+      let fetched =
         known.status === 'pending'
           ? await vendor.fetchResult({ vendorSessionId: input.sessionId })
           : null;
+      // P-1362: the FaceId is sealed before the transaction (sealing may call KMS). A face that
+      // cannot be kept turns the pass into a review (coordinator, 31 Dec 2026).
+      let sealed: Uint8Array | null = null;
+      if (fetched?.face?.faceId) {
+        sealed = sealFace ? await sealFace(known.id, fetched.face.faceId).catch(() => null) : null;
+        if (!sealed) fetched = { ...fetched, result: 'review', face: { faceId: null } };
+      }
+      const faceFailed = fetched?.face?.faceId === null;
       // Still running at the vendor: retry shortly (TRX-232; 502 stays for a vendor failure).
       if (fetched?.result === 'pending') {
         throw new ProblemError('illegal_state', { cause: 'vendor_pending' });
@@ -122,6 +139,11 @@ export const createLivenessStep = ({ store, vendor, tracking }: LivenessStepDeps
             score: fetched.confidence,
             applicationId: application?.id ?? null,
           });
+          if (sealed && fetched.result === 'pass') await tx.recordFace(session.id, sealed);
+          if (faceFailed) {
+            await tx.recordFaceFailed(session.id);
+            await tx.sendToManualReview(session.id);
+          }
           if (fetched.result === 'pass') await tracking.markStepDone(tx.tx, memberId, 'face_check');
         }
         if (result === 'pending' || result === 'expired') throw new ProblemError('illegal_state');

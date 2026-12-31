@@ -636,6 +636,9 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
     'definer',
   'read_watermark(p_conversation uuid)': 'definer',
   'record_export_download(p_user uuid, p_export uuid)': 'definer',
+  // P-1362 (migration 0364): the kept FaceId of a passed face check, or its failure stamp.
+  'record_liveness_face(p_member uuid, p_session uuid, p_ref bytea)': 'definer',
+  'record_liveness_face_failed(p_member uuid, p_session uuid)': 'definer',
   'record_liveness_result(p_member uuid, p_session uuid, p_status verification_result_t)':
     'definer',
   'record_meetup_feedback(p_actor uuid, p_meetup uuid, p_feeling text)': 'definer',

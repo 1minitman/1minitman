@@ -441,6 +441,7 @@ import {
 import {
   badgePaymentFor,
   createLivenessStep,
+  LIVENESS_FACE_REF_COLUMN,
   createPhoneStep,
   ensureDraft,
   mainPhotoAccepted,
@@ -2120,8 +2121,21 @@ const app = createApp({
             client: createRekognitionClient(rekognition),
             passConfidence: async () =>
               passConfidenceOf(await platformConfig.remoteConfig.get(LIVENESS_PASS_CONFIDENCE_KEY)),
+            // P-1362 (TRX-1137): IndexFaces' own timeout, inside AWS's 3-minute window.
+            indexTimeoutMs: vendorTimeout('vendors.aws.index_faces_timeout_ms'),
           })
         : placeholderLivenessVendor(env.APP_ENV),
+      // P-1362: the passed session's FaceId, sealed for the worker; no field key, no pass.
+      ...(fieldKeys
+        ? {
+            sealFace: (sessionId: string, faceId: string) =>
+              createFieldCipher(fieldKeys).encrypt(
+                LIVENESS_FACE_REF_COLUMN,
+                sessionId,
+                new TextEncoder().encode(faceId),
+              ),
+          }
+        : {}),
       tracking: { ensureDraft, markStepDone, readApplicationView, mainPhotoAccepted },
     }),
     badgePhone: createPhoneStep({

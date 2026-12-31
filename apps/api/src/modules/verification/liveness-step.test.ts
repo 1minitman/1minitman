@@ -51,6 +51,10 @@ interface Options {
   max?: unknown;
   vendorResult?: 'pass' | 'fail' | 'review' | 'pending';
   application?: boolean;
+  /** P-1362: the vendor's indexed face, if it gives one. */
+  face?: { faceId: string | null };
+  /** P-1362: how the FaceId is sealed: `ok` (default), `throws`, or `none` (no field key). */
+  seal?: 'ok' | 'throws' | 'none';
 }
 
 const harness = (options: Options = {}) => {
@@ -88,6 +92,11 @@ const harness = (options: Options = {}) => {
       if (s) s.sentToManualReview = true;
       return Promise.resolve();
     },
+    recordFace: (id, sealed) => (
+      calls.push(`face ${id} ${new TextDecoder().decode(sealed)}`),
+      Promise.resolve()
+    ),
+    recordFaceFailed: (id) => (calls.push(`face failed ${id}`), Promise.resolve()),
     record: (input) => (
       calls.push(`record ${input.kind} ${input.result} ${input.attemptNo} ${input.score}`),
       Promise.resolve()
@@ -106,7 +115,11 @@ const harness = (options: Options = {}) => {
     },
     fetchResult: ({ vendorSessionId }) => {
       calls.push(`vendor fetch ${vendorSessionId}`);
-      return Promise.resolve({ result: options.vendorResult ?? 'pass', confidence: 0.97 });
+      return Promise.resolve({
+        result: options.vendorResult ?? 'pass',
+        confidence: 0.97,
+        ...(options.face ? { face: options.face } : {}),
+      });
     },
   };
   const step = createLivenessStep({
@@ -119,6 +132,14 @@ const harness = (options: Options = {}) => {
       readApplicationView: () => Promise.resolve(options.application === false ? null : VIEW),
       mainPhotoAccepted: () => Promise.resolve(options.photo ?? true),
     },
+    ...(options.seal === 'none'
+      ? {}
+      : {
+          sealFace: (sessionId: string, faceId: string) =>
+            options.seal === 'throws'
+              ? Promise.reject(new Error('kms down'))
+              : Promise.resolve(new TextEncoder().encode(`sealed:${sessionId}:${faceId}`)),
+        }),
   });
   return { step, calls, sessions, setUsed: (value: number) => (used = value) };
 };
@@ -369,5 +390,53 @@ describe('routes', () => {
     expect(res.status).toBe(200);
     expect(((await res.json()) as { result: string }).result).toBe('fail');
     expect(h.calls[0]).toBe('vendor fetch v-1');
+  });
+});
+
+describe('the face template of a pass (P-1362, TRX-1137)', () => {
+  const pass = async (options: Options) => {
+    const h = harness(options);
+    await h.step.startSession(MEMBER, {});
+    const answer = await h.step.result(MEMBER, { sessionId: 'v-1' });
+    return { ...h, answer };
+  };
+
+  test("a pass keeps the vendor's FaceId, sealed for the session, and passes", async () => {
+    const { answer, calls } = await pass({ face: { faceId: 'face-1' } });
+    expect(answer.result).toBe('pass');
+    expect(calls).toContain('complete row-1 pass');
+    expect(calls).toContain('face row-1 sealed:row-1:face-1');
+    expect(calls).toContain('step face_check');
+    expect(calls.some((call) => call.startsWith('manual') || call.startsWith('face failed'))).toBe(
+      false,
+    );
+  });
+
+  test('a face the vendor could not index: review, manual review, the failure stamped', async () => {
+    const { answer, calls } = await pass({ vendorResult: 'review', face: { faceId: null } });
+    expect(answer.result).toBe('review');
+    expect(calls).toContain('complete row-1 review');
+    expect(calls).toContain('face failed row-1');
+    expect(calls).toContain('manual row-1');
+    expect(calls).not.toContain('step face_check');
+  });
+
+  test('a FaceId that cannot be sealed never passes', async () => {
+    for (const seal of ['throws', 'none'] as const) {
+      const { answer, calls } = await pass({ face: { faceId: 'face-1' }, seal });
+      expect(answer.result).toBe('review');
+      expect(calls).toContain('complete row-1 review');
+      expect(calls).toContain('record liveness review 1 0.97');
+      expect(calls).toContain('face failed row-1');
+      expect(calls).toContain('manual row-1');
+      expect(calls.some((call) => call.startsWith('face row-1'))).toBe(false);
+      expect(calls).not.toContain('step face_check');
+    }
+  });
+
+  test('a vendor with no face step (the placeholder) changes nothing', async () => {
+    const { answer, calls } = await pass({});
+    expect(answer.result).toBe('pass');
+    expect(calls.some((call) => call.startsWith('face'))).toBe(false);
   });
 });

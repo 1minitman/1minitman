@@ -123,6 +123,50 @@ describe.skipIf(!memberUrl || !adminUrl)('the face check on PostgreSQL (MOD-06-A
     expect(count!.n).toBe(1);
   });
 
+  test('P-1362: a pass keeps its FaceId sealed; a face that cannot be kept turns it into a review', async () => {
+    let face: { faceId: string | null } = { faceId: 'face-1' };
+    const indexing = createLivenessStep({
+      store: postgresLivenessStore(database),
+      vendor: {
+        ...vendor,
+        fetchResult: () =>
+          Promise.resolve({
+            result: face.faceId ? ('pass' as const) : ('review' as const),
+            confidence: 0.9,
+            face,
+          }),
+      },
+      tracking: { ensureDraft, markStepDone, readApplicationView, mainPhotoAccepted },
+      sealFace: (sessionId, faceId) =>
+        Promise.resolve(new TextEncoder().encode(`sealed:${sessionId}:${faceId}`)),
+    });
+    const sessionOf = async (vendorSessionId: string) => {
+      const [row] = await admin.db.execute<Record<string, unknown>>(sql`
+        SELECT status::text AS status, sent_to_manual_review AS manual,
+               face_index_failed_at IS NOT NULL AS failed
+          FROM liveness_sessions WHERE vendor_session_id = ${vendorSessionId}`);
+      return row;
+    };
+    const kept = await newMember();
+    const first = await indexing.startSession(kept, { badgeContext: context });
+    expect((await indexing.result(kept, { sessionId: first.session_id })).result).toBe('pass');
+    expect(await sessionOf(first.session_id)).toEqual({
+      status: 'pass',
+      manual: false,
+      failed: false,
+    });
+
+    face = { faceId: null };
+    const lost = await newMember();
+    const second = await indexing.startSession(lost, { badgeContext: context });
+    expect((await indexing.result(lost, { sessionId: second.session_id })).result).toBe('review');
+    expect(await sessionOf(second.session_id)).toEqual({
+      status: 'review',
+      manual: true,
+      failed: true,
+    });
+  });
+
   test('three tries per application, then locked; manual review once, after the last', async () => {
     verdict = 'fail';
     const id = await newMember();

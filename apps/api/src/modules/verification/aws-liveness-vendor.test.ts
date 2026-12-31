@@ -27,7 +27,28 @@ const clientWith = (doFetch: typeof fetch) =>
   });
 
 const vendor = (doFetch: typeof fetch, mark: number | null) =>
-  awsLivenessVendor({ client: clientWith(doFetch), passConfidence: () => Promise.resolve(mark) });
+  awsLivenessVendor({
+    client: clientWith(doFetch),
+    passConfidence: () => Promise.resolve(mark),
+    indexTimeoutMs: () => Promise.resolve(1000),
+  });
+
+/** P-1362: answers by the call's target, recording each target and body. */
+const routed = (
+  answers: Record<string, { status?: number; body: unknown }>,
+  seen: { target: string; body: Record<string, unknown> }[] = [],
+) =>
+  ((_url: URL | string, init?: RequestInit) => {
+    const target = (init?.headers as Record<string, string>)['x-amz-target']!.split('.').pop()!;
+    seen.push({ target, body: JSON.parse(String(init?.body)) as Record<string, unknown> });
+    const answer = answers[target] ?? { status: 500, body: { __type: 'InternalServerError' } };
+    return Promise.resolve(
+      new Response(JSON.stringify(answer.body), { status: answer.status ?? 200 }),
+    );
+  }) as typeof fetch;
+
+const SUCCEEDED = { Status: 'SUCCEEDED', Confidence: 95, ReferenceImage: { Bytes: 'aW1hZ2U=' } };
+const INDEXED = { FaceRecords: [{ Face: { FaceId: 'face-1' } }] };
 
 describe('the AWS liveness result (P-1345)', () => {
   test('with no pass mark set, a succeeded session never passes: it goes to review', () => {
@@ -86,20 +107,30 @@ describe('awsLivenessVendor (P-1345)', () => {
 
   test('reads the result with the pass mark asked on every result', async () => {
     let asked = 0;
+    const seen: { target: string; body: Record<string, unknown> }[] = [];
     const live = awsLivenessVendor({
-      client: clientWith(answering(200, { Status: 'SUCCEEDED', Confidence: 95 })),
+      client: clientWith(
+        routed(
+          { GetFaceLivenessSessionResults: { body: SUCCEEDED }, IndexFaces: { body: INDEXED } },
+          seen,
+        ),
+      ),
       passConfidence: () => {
         asked += 1;
         return Promise.resolve(asked === 1 ? null : 90);
       },
+      indexTimeoutMs: () => Promise.resolve(1000),
     });
     expect(await live.fetchResult({ vendorSessionId: 's' })).toEqual({
       result: 'review',
       confidence: 95,
     });
+    // P-1362: a review indexes nothing.
+    expect(seen.map((call) => call.target)).toEqual(['GetFaceLivenessSessionResults']);
     expect(await live.fetchResult({ vendorSessionId: 's' })).toEqual({
       result: 'pass',
       confidence: 95,
+      face: { faceId: 'face-1' },
     });
   });
 
@@ -124,5 +155,101 @@ describe('awsLivenessVendor (P-1345)', () => {
       0,
     );
     await expect(broken.fetchResult({ vendorSessionId: 's' })).rejects.toBeInstanceOf(TypeError);
+  });
+});
+
+describe("the face template of a pass, inside AWS's window (P-1362)", () => {
+  test("a pass indexes the result's own reference image, with no member id, on its own timeout", async () => {
+    const seen: { target: string; body: Record<string, unknown> }[] = [];
+    let timeoutReads = 0;
+    const live = awsLivenessVendor({
+      client: clientWith(
+        routed(
+          { GetFaceLivenessSessionResults: { body: SUCCEEDED }, IndexFaces: { body: INDEXED } },
+          seen,
+        ),
+      ),
+      passConfidence: () => Promise.resolve(90),
+      indexTimeoutMs: () => {
+        timeoutReads += 1;
+        return Promise.resolve(1000);
+      },
+    });
+    expect((await live.fetchResult({ vendorSessionId: 'sess-9' })).face).toEqual({
+      faceId: 'face-1',
+    });
+    expect(seen).toEqual([
+      { target: 'GetFaceLivenessSessionResults', body: { SessionId: 'sess-9' } },
+      {
+        target: 'IndexFaces',
+        body: {
+          CollectionId: 'faces',
+          Image: { Bytes: 'aW1hZ2U=' },
+          MaxFaces: 1,
+          QualityFilter: 'AUTO',
+          DetectionAttributes: [],
+        },
+      },
+    ]);
+    expect(timeoutReads).toBe(1);
+  });
+
+  test('no image, no face, a refusal or a timeout: never a pass, the check goes to review', async () => {
+    const cases: [string, Record<string, { status?: number; body: unknown }>, number][] = [
+      [
+        'no image',
+        { GetFaceLivenessSessionResults: { body: { ...SUCCEEDED, ReferenceImage: {} } } },
+        1,
+      ],
+      [
+        'no face',
+        {
+          GetFaceLivenessSessionResults: { body: SUCCEEDED },
+          IndexFaces: { body: { FaceRecords: [] } },
+        },
+        2,
+      ],
+      [
+        'refused',
+        {
+          GetFaceLivenessSessionResults: { body: SUCCEEDED },
+          IndexFaces: { status: 400, body: { __type: 'InvalidParameterException' } },
+        },
+        2,
+      ],
+    ];
+    for (const [, answers, calls] of cases) {
+      const seen: { target: string; body: Record<string, unknown> }[] = [];
+      expect(await vendor(routed(answers, seen), 90).fetchResult({ vendorSessionId: 's' })).toEqual(
+        {
+          result: 'review',
+          confidence: 95,
+          face: { faceId: null },
+        },
+      );
+      expect(seen).toHaveLength(calls);
+    }
+    let call = 0;
+    const timedOut = ((_url: URL | string) => {
+      call += 1;
+      return call === 1
+        ? Promise.resolve(new Response(JSON.stringify(SUCCEEDED), { status: 200 }))
+        : Promise.reject(new DOMException('timed out', 'TimeoutError'));
+    }) as unknown as typeof fetch;
+    expect((await vendor(timedOut, 90).fetchResult({ vendorSessionId: 's' })).result).toBe(
+      'review',
+    );
+  });
+
+  test('a fail is not indexed', async () => {
+    const seen: { target: string; body: Record<string, unknown> }[] = [];
+    const failed = { ...SUCCEEDED, Confidence: 10 };
+    expect(
+      await vendor(
+        routed({ GetFaceLivenessSessionResults: { body: failed } }, seen),
+        90,
+      ).fetchResult({ vendorSessionId: 's' }),
+    ).toEqual({ result: 'fail', confidence: 10 });
+    expect(seen).toHaveLength(1);
   });
 });

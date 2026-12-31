@@ -66,6 +66,16 @@ export const livenessTx = (tx: Tx, memberId: string): LivenessTx => {
         sql`SELECT request_liveness_manual_review(${memberId}::uuid, ${sessionId}::uuid)`,
       );
     },
+    async recordFace(sessionId, sealed) {
+      // Migration 0364 (TRX-1137): the member API writes the sealed FaceId only through this definer.
+      await tx.execute(sql`
+        SELECT record_liveness_face(${memberId}::uuid, ${sessionId}::uuid, ${Buffer.from(sealed)})`);
+    },
+    async recordFaceFailed(sessionId) {
+      await tx.execute(
+        sql`SELECT record_liveness_face_failed(${memberId}::uuid, ${sessionId}::uuid)`,
+      );
+    },
     async record({ kind, result, vendor, vendorRef, attemptNo, score, applicationId }) {
       await tx.execute(sql`
         SELECT record_verification(${memberId}::uuid, ${kind}::verification_kind_t, ${vendor},

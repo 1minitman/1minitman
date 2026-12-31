@@ -93,6 +93,9 @@ describe('Rekognition client (P-1345)', () => {
     await client.call('A', {});
     await client.call('B', {});
     expect(reads).toBe(2);
+    // P-1362: a call's own timeout is used instead, and the reader is not asked.
+    await client.call('IndexFaces', {}, { timeoutMs: 1000 });
+    expect(reads).toBe(2);
     expect(createRekognitionClient({ ...config, endpoint: 'http://fake/' }).region).toBe(
       'eu-west-1',
     );
