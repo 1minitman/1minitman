@@ -14,8 +14,8 @@ export const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZon
 /**
  * P-1348 (TRX-1123; GAP-MOD00-05; [ADM A01]): the zone the console's date ranges use: the admin
  * setting `admin.display_timezone` (`GET /me` `settings.display_timezone`, WAT by default) when it
- * is set and the browser knows it, else the browser's own zone. Every date formatter follows in
- * P-1349.
+ * is set and the browser knows it, else the browser's own zone. The date formatters follow the
+ * same zone through `console-zone.ts` (P-1349).
  */
 export const displayZone = (
   setting: string | null | undefined,
