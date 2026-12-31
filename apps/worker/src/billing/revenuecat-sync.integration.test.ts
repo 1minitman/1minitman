@@ -1126,6 +1126,148 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     expect(await eventRow(id)).toMatchObject({ status: 'received', attempts: 0 });
   });
 
+  // P-1329 (TRX-1103; GAP-MOD10-74): credits that waited for a paid plan.
+  const credit = async (user: string, days: number, applied = false) => {
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO billing_credits (user_id, days, reason, applied_at)
+      VALUES (${user}::uuid, ${days}, 'goodwill', ${applied ? new Date() : null})
+      RETURNING id::text AS id`;
+    return row!.id;
+  };
+  const credits = async (user: string) =>
+    (
+      await owner<
+        { id: string; applied: boolean; grants: number; starts: Date | null; ends: Date | null }[]
+      >`
+        SELECT c.id::text AS id, c.applied_at IS NOT NULL AS applied,
+               (SELECT count(*)::int FROM entitlement_grants g
+                 WHERE g.source = 'restriction_credit' AND g.source_id = c.id) AS grants,
+               (SELECT min(g.starts_at) FROM entitlement_grants g
+                 WHERE g.source = 'restriction_credit' AND g.source_id = c.id) AS starts,
+               (SELECT max(g.ends_at) FROM entitlement_grants g
+                 WHERE g.source = 'restriction_credit' AND g.source_id = c.id) AS ends
+          FROM billing_credits c WHERE c.user_id = ${user}::uuid ORDER BY c.created_at, c.id`
+    ).map((r) => ({ ...r }));
+  const purchaseOf = (user: string, n = 1) => ({
+    type: 'INITIAL_PURCHASE',
+    app_user_id: user,
+    product_id: PREMIUM,
+    transaction_id: `cr-${user}-${n}`,
+    original_transaction_id: `ocr-${user}`,
+  });
+
+  test('P-1329: whole — every waiting credit is applied when a paid plan starts, back to back, once', async () => {
+    const user = await member();
+    const [a, b] = [await credit(user, 7), await credit(user, 3)];
+    provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    const first = await stored(purchaseOf(user));
+    expect(await run([first])).toMatchObject({ processed: 1, failed: 0 });
+    const after = await credits(user);
+    expect(after.map((c) => [c.id, c.applied, c.grants])).toEqual([
+      [a, true, 1],
+      [b, true, 1],
+    ]);
+    // Back to back: the second runs from the end of the first.
+    expect(after[1]!.starts!.getTime()).toBe(after[0]!.ends!.getTime());
+    expect(after[0]!.ends!.getTime() - after[0]!.starts!.getTime()).toBe(7 * 86_400_000);
+    // Retry: the same purchase stored again, and a renewal, grant nothing more.
+    expect(await run([await stored(purchaseOf(user))])).toMatchObject({ processed: 1 });
+    expect(await run([await stored({ ...purchaseOf(user, 2), type: 'RENEWAL' })])).toMatchObject({
+      processed: 1,
+    });
+    expect((await credits(user)).map((c) => c.grants)).toEqual([1, 1]);
+  });
+
+  test('P-1329: partial — a credit applied earlier is left alone; only the waiting one is applied', async () => {
+    const user = await member();
+    const done = await credit(user, 5, true);
+    const waiting = await credit(user, 2);
+    provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    await run([await stored(purchaseOf(user))]);
+    expect((await credits(user)).map((c) => [c.id, c.applied, c.grants])).toEqual([
+      [done, true, 0],
+      [waiting, true, 1],
+    ]);
+  });
+
+  test('P-1329: none — no credit waits, or the plan is only a trial: nothing is applied until it converts', async () => {
+    const plain = await member();
+    provider.set(plain, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    await run([await stored(purchaseOf(plain))]);
+    expect(await credits(plain)).toEqual([]);
+    expect((await state(plain)).grants).toEqual([
+      { plan: 'premium', source: 'subscription', live: true },
+    ]);
+
+    const user = await member();
+    const waiting = await credit(user, 4);
+    provider.set(user, {
+      subscriptions: { [PREMIUM]: sub({ periodType: 'trial', expiresAt: '2026-12-17T00:00:00Z' }) },
+      purchases: {},
+    });
+    await run([await stored(purchaseOf(user))]);
+    expect((await state(user)).sub).toMatchObject({ status: 'trialing' });
+    expect((await credits(user)).map((c) => [c.applied, c.grants])).toEqual([[false, 0]]);
+    // The trial converts: the plan is paid now, so the credit is applied.
+    provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    await run([await stored({ ...purchaseOf(user, 2), type: 'RENEWAL' })]);
+    expect((await credits(user)).map((c) => [c.id, c.applied, c.grants])).toEqual([
+      [waiting, true, 1],
+    ]);
+  });
+
+  test('P-1329: a credit that cannot be applied never blocks the plan: it waits, one alert, and the next event applies it', async () => {
+    const user = await member();
+    const stuck = await credit(user, 6);
+    const alerts: unknown[] = [];
+    const runWith = (ids: string[]) =>
+      syncRevenueCatEvents(
+        {
+          database: worker,
+          revenueCat,
+          deployment: 'sandbox',
+          logger,
+          notify: () => Promise.resolve(),
+          notifier: {
+            jobFailed: (failure) => (alerts.push(failure), Promise.resolve({ notified: 1 })),
+          },
+        },
+        { onlyEvents: ids, now: () => NOW },
+      );
+    // The test's own failure: applying this one credit raises.
+    await owner.unsafe(`
+      CREATE OR REPLACE FUNCTION p1329_fail_credit() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.id = '${stuck}'::uuid THEN RAISE EXCEPTION 'p1329 forced failure'; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER p1329_fail_credit BEFORE UPDATE ON billing_credits
+        FOR EACH ROW EXECUTE FUNCTION p1329_fail_credit();`);
+    try {
+      provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+      const first = await stored(purchaseOf(user));
+      expect(await runWith([first])).toMatchObject({ processed: 1, failed: 0 });
+      expect((await eventRow(first)).status).toBe('processed');
+      const after = await state(user);
+      expect(after.sub).toMatchObject({ status: 'active', plan: 'premium' });
+      expect(after.plan).toBe('premium');
+      expect((await credits(user)).map((c) => [c.applied, c.grants])).toEqual([[false, 0]]);
+      expect(alerts).toEqual([
+        { job: 'billing.sync', jobId: `credits:${user}`, reason: 'item_stuck' },
+      ]);
+    } finally {
+      await owner.unsafe(`
+        DROP TRIGGER IF EXISTS p1329_fail_credit ON billing_credits;
+        DROP FUNCTION IF EXISTS p1329_fail_credit();`);
+    }
+    // Fixed: the member's next applied event applies it.
+    await runWith([await stored({ ...purchaseOf(user, 2), type: 'RENEWAL' })]);
+    expect((await credits(user)).map((c) => [c.id, c.applied, c.grants])).toEqual([
+      [stuck, true, 1],
+    ]);
+    expect(alerts).toHaveLength(1);
+  });
+
   test('the job: no key waits and says so; the Redis opened for the run is closed', async () => {
     const user = await member();
     await stored({ type: 'INITIAL_PURCHASE', app_user_id: user, product_id: PREMIUM });

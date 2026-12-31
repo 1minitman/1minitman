@@ -47,17 +47,24 @@ const no = (refusal: MeetupRefusal): MeetupWrite<never> => ({ ok: false, refusal
 
 const fake = (over: Partial<TrustedContactsStore> = {}) => {
   const added: unknown[] = [];
+  /** P-1283: the consent record each add and remove hands the store. */
+  const consents: unknown[] = [];
   const store: TrustedContactsStore = {
     list: () => Promise.resolve([row(), row({ id: OTHER_ID, status: 'active', optedInAt: at })]),
     read: () => Promise.resolve(row()),
-    add: (_m, input) => {
+    add: (_m, input, consent) => {
       added.push(input);
+      consents.push(consent);
       return Promise.resolve(ok(ID));
     },
-    remove: () => Promise.resolve(ok(undefined)),
+    remove: (_m, _id, origin) => {
+      consents.push(origin);
+      return Promise.resolve(ok(undefined));
+    },
+    locale: () => Promise.resolve('en'),
     ...over,
   };
-  return { store, added };
+  return { store, added, consents };
 };
 
 const guards: MemberGuards = {
@@ -106,7 +113,9 @@ const appWith = (contacts: TrustedContacts | undefined, rateLimits = limits()) =
   mountTrustedContactsRoutes(app, { guards, rateLimits, ...(contacts ? { contacts } : {}) });
   return app;
 };
-const service = (store: TrustedContactsStore) => createTrustedContacts({ store });
+const VERSION = 'privacy-v-test';
+const service = (store: TrustedContactsStore, version: string | null = VERSION) =>
+  createTrustedContacts({ store, privacyVersion: () => Promise.resolve(version) });
 const post = (app: ReturnType<typeof appWith>, body: unknown) =>
   app.request('/v1/me/trusted-contacts', {
     method: 'POST',
@@ -213,7 +222,12 @@ describe('LG4: trusted contacts', () => {
           }
         : {}),
     });
-    return { app: appWith(createTrustedContacts({ store, smsGate })), added };
+    return {
+      app: appWith(
+        createTrustedContacts({ store, smsGate, privacyVersion: () => Promise.resolve(VERSION) }),
+      ),
+      added,
+    };
   };
 
   test('P-1051: a number outside sms.allowed_countries is 422 not_allowed, and nothing is added', async () => {
@@ -250,6 +264,34 @@ describe('LG4: trusted contacts', () => {
     expect(a.map((x) => x.status)).toEqual([201, 429, 429]);
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect(notices).toEqual(['sms.country NG']);
+  });
+
+  test('P-1283: an add hands the store the served Privacy Policy version and the request; a remove, the request', async () => {
+    const { store, consents } = fake();
+    const app = appWith(service(store));
+    const res = await app.request('/v1/me/trusted-contacts', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'cf-connecting-ip': '203.0.113.7',
+        'user-agent': 'test-agent',
+      },
+      body: JSON.stringify(ADD),
+    });
+    expect(res.status).toBe(201);
+    const gone = await app.request(`/v1/me/trusted-contacts/${ID}`, { method: 'DELETE' });
+    expect(gone.status).toBe(204);
+    expect(consents).toEqual([
+      { version: VERSION, ip: '203.0.113.7', userAgent: 'test-agent' },
+      { ip: null, userAgent: null },
+    ]);
+  });
+
+  test('P-1283: with no Privacy Policy version served, an add is 503 and nothing is added or counted', async () => {
+    const { store, added, consents } = fake();
+    const res = await post(appWith(service(store, null)), ADD);
+    expect(res.status).toBe(503);
+    expect([added, consents]).toEqual([[], []]);
   });
 
   test('rule 28: the number is never in a log line, even on a refusal', () => {

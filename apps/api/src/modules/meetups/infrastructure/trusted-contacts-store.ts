@@ -10,8 +10,31 @@ import type { TrustedContactRow, TrustedContactsStore } from '../application/tru
 
 // Trusted contacts on PostgreSQL (MOD-13-API-05, P-0568; TRX-353), in the member's own
 // transaction: reads under 0080's own-row policy, writes through 0165's definers.
+// P-1283 (TRX-1057): the member's `trusted_contact` consent record is written in the same
+// transaction, after the member's row is locked, so two devices cannot race an add and a remove.
+// A grant on every add; a withdrawal only when a remove leaves no live contact, carrying the
+// latest grant's version (none when the member was never recorded as granting: a contact added
+// before P-1283 has no grant to withdraw).
 
-const rows = async <T>(tx: Tx, query: SQL) => (await tx.execute(query)) as unknown as T[];
+const TRUSTED_CONTACT_SCREEN = 'LG4';
+
+const lockMember = (tx: Tx, memberId: string) =>
+  tx.execute(sql`SELECT 1 FROM users WHERE id = ${memberId}::uuid FOR UPDATE`);
+
+const consent = (
+  tx: Tx,
+  memberId: string,
+  action: 'granted' | 'withdrawn',
+  record: { version: string; ip: string | null; userAgent: string | null },
+) =>
+  // Append-only: an INSERT, never an UPDATE or DELETE (the trigger forbids both).
+  tx.execute(sql`
+    INSERT INTO consent_records (user_id, kind, action, version, screen_code, ip, user_agent)
+    VALUES (${memberId}::uuid, 'trusted_contact', ${action}::consent_action_t, ${record.version},
+            ${TRUSTED_CONTACT_SCREEN}, ${record.ip}::inet, ${record.userAgent})`);
+
+const rows = async <T>(tx: Tx | Database['db'], query: SQL) =>
+  (await tx.execute(query)) as unknown as T[];
 
 const iso = (column: SQL) =>
   sql`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
@@ -66,9 +89,43 @@ export const postgresTrustedContactsStore = (database: Database): TrustedContact
         );
         return raw ? toRow(raw) : null;
       }),
-    add: (memberId, input) =>
-      as(memberId, (tx) => addTrustedContact(tx, { actorId: memberId, ...input })),
-    remove: (memberId, contactId) =>
-      as(memberId, (tx) => removeTrustedContact(tx, { actorId: memberId, contactId })),
+    add: (memberId, input, record) =>
+      as(memberId, async (tx) => {
+        await lockMember(tx, memberId);
+        const written = await addTrustedContact(tx, { actorId: memberId, ...input });
+        if (written.ok) await consent(tx, memberId, 'granted', record);
+        return written;
+      }),
+    remove: (memberId, contactId, origin) =>
+      as(memberId, async (tx) => {
+        await lockMember(tx, memberId);
+        const live = await rows<{ id: string }>(
+          tx,
+          sql`SELECT id::text AS id FROM trusted_contacts
+               WHERE user_id = ${memberId}::uuid AND removed_at IS NULL`,
+        );
+        const written = await removeTrustedContact(tx, { actorId: memberId, contactId });
+        const last = live.length === 1 && live[0]!.id === contactId.toLowerCase();
+        if (written.ok && last) {
+          const [grant] = await rows<{ version: string }>(
+            tx,
+            sql`SELECT version FROM consent_records
+                 WHERE user_id = ${memberId}::uuid AND kind = 'trusted_contact'
+                   AND action = 'granted'
+                 ORDER BY created_at DESC, id DESC LIMIT 1`,
+          );
+          if (grant)
+            await consent(tx, memberId, 'withdrawn', { version: grant.version, ...origin });
+        }
+        return written;
+      }),
+    locale: async (memberId) => {
+      const [row] = await rows<{ locale: string }>(
+        database.db,
+        sql`SELECT locale::text AS locale FROM users
+             WHERE id = ${memberId}::uuid AND deleted_at IS NULL`,
+      );
+      return row ? row.locale : null;
+    },
   };
 };

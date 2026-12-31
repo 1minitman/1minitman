@@ -11,6 +11,7 @@ import type {
 } from '../../../platform/auth';
 import { reauthMethodOf, sessionDenyKey } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
+import { inetOrNull } from '../../../platform/http/inet';
 import type { Logger } from '../../../platform/logger';
 import { liveValue, type LiveNumber } from '../../../platform/settings';
 import { ACCESS_TOKEN_SECONDS, type AccessTokens } from './token-access';
@@ -180,7 +181,7 @@ export const openSession = async (
     INSERT INTO sessions (user_id, device_id, auth_method, absolute_expires_at, ip, city,
                           client_kind)
     VALUES (${input.memberId}::uuid, ${input.deviceId ?? null}::uuid, ${input.authMethod},
-            now() + make_interval(days => ${days}), ${input.ip ?? null}::inet,
+            now() + make_interval(days => ${days}), ${inetOrNull(input.ip)}::inet,
             ${input.city ?? null}, ${input.clientKind})
     RETURNING id::text AS id, absolute_expires_at::text AS absolute`);
   const refresh = await insertRefreshToken(tx, session!.id, new Date(session!.absolute));

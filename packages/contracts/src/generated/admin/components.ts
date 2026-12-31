@@ -1728,6 +1728,7 @@ export interface components {
             proration_credit_usd_cents: number;
             charged_amount_minor: number | null;
             charged_currency: string | null;
+            charged_display: string | null;
             payment_method: string;
             three_ds_required: boolean | null;
             failure_code: string | null;
@@ -7254,6 +7255,7 @@ export interface components {
                         fee_usd_cents: number | null;
                         charged_amount_minor: number | null;
                         charged_currency: string | null;
+                        charged_display: string | null;
                         settlement_asset: string;
                         crypto_network: string | null;
                         payment_method: string;
@@ -9013,7 +9015,7 @@ export interface components {
             release_note: string | null;
         };
         /** @enum {string} */
-        LegalHoldScope: "user" | "report" | "conversation" | "contact_submission" | "job_application";
+        LegalHoldScope: "user" | "report" | "conversation" | "contact_submission" | "job_application" | "security_incident";
         /** @enum {string} */
         LegalHoldStatus: "pending_approval" | "live" | "rejected" | "released";
         AdminLegalHoldPlace: {
@@ -9037,6 +9039,17 @@ export interface components {
                 /** @description Why the hold ends (5–2000 characters): the release note and the request’s reason. */
                 note: string;
             };
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminLegalHoldReviewDate: {
+            /**
+             * Format: date-time
+             * @description The new review date, in the future (rule 27).
+             */
+            review_at: string;
+            /** @description Why the date changes (5–2000 characters): the request’s reason. */
+            reason: string;
             /** Format: uuid */
             approver_id?: string;
         };

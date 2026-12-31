@@ -116,6 +116,8 @@ export const BillingHistoryItemSchema = z
     /** What the payer was charged in their currency, for reference only (rule 16). */
     charged_amount_minor: z.number().int().nullable(),
     charged_currency: z.string().nullable(),
+    /** P-1331 (TRX-030, GAP-STD15-02): the charged amount pre-formatted (`$9.75`, `15000.00 NGN`); null when it cannot be formatted. */
+    charged_display: z.string().nullable(),
     card_brand: z.string().nullable(),
     card_last4: z.string().nullable(),
     /** The receipt, once issued: `GET /v1/me/invoices/{id}/pdf`. */
