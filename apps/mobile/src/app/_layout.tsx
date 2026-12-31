@@ -17,6 +17,7 @@ import { ReadOnlyGate, VersionGate } from '@/components/ob1/version-gate';
 import { StandingGuard } from '@/components/standing/standing-guard';
 import { ColdStartGuard } from '@/components/cold-start-guard';
 import { PlanActivation } from '@/components/upgrade/plan-activation';
+import { StoreIdentity } from '@/components/store-identity';
 import { AppProviders } from '@/providers/app-providers';
 import { useAppFonts } from '@/providers/fonts';
 import { initSentry, withSentry } from '@/lib/sentry';
@@ -93,6 +94,8 @@ function RootLayout() {
       <ColdStartGuard />
       <StandingGuard />
       <PlanActivation />
+      {/* P-1341: the store's buyer is the signed-in member. */}
+      <StoreIdentity />
       {/*
         The screens measure the safe area from here, below the banner: when the banner is up it
         already covers the status bar, and a screen must not leave that gap a second time.
