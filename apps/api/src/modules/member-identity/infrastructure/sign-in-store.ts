@@ -1,5 +1,6 @@
 import { enqueueNotification, type Database, type Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
+import { inetOrNull } from '../../../platform/http/inet';
 import type {
   AnswerOutcome,
   PasswordAccount,
@@ -54,7 +55,7 @@ export const createSignInStore = (
                              integrity_verdict, integrity_checked_at, last_ip, last_city)
         VALUES (${memberId}::uuid, ${bytes(device.fingerprintHash)}, ${device.platform}::platform_t,
                 ${device.model ?? null}, ${device.osVersion ?? null}, ${device.appVersion ?? null},
-                ${device.integrity}, now(), ${device.ip}::inet, ${device.city ?? null})
+                ${device.integrity}, now(), ${inetOrNull(device.ip)}::inet, ${device.city ?? null})
         ON CONFLICT (user_id, fingerprint_hash) DO UPDATE
            SET platform = EXCLUDED.platform,
                model = COALESCE(EXCLUDED.model, devices.model),
@@ -76,7 +77,7 @@ export const createSignInStore = (
         VALUES (${attempt.memberId}::uuid, ${bytes(attempt.identifierHash)}, ${attempt.method},
                 ${attempt.success}, ${attempt.failure},
                 ${attempt.fingerprintHash === null ? null : bytes(attempt.fingerprintHash)},
-                ${attempt.ip}::inet)`;
+                ${inetOrNull(attempt.ip)}::inet)`;
       await (tx ?? database.db).execute(insert);
     },
 
@@ -241,7 +242,7 @@ export const createSignInStore = (
            WHERE id = ${row.device_id}::uuid AND user_id = ${input.memberId}::uuid`);
         await tx.execute(sql`
           INSERT INTO password_resets (user_id, requested_ip, source)
-          VALUES (${input.memberId}::uuid, ${input.ip}::inet, 'not_me')`);
+          VALUES (${input.memberId}::uuid, ${inetOrNull(input.ip)}::inet, 'not_me')`);
         await tx.execute(sql`
           UPDATE password_credentials SET must_change = true, updated_at = now()
            WHERE user_id = ${input.memberId}::uuid`);

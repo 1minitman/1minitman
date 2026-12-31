@@ -38,6 +38,7 @@ import {
   type ApprovalStatus,
   type ApprovalsSearch,
 } from '../lib/approvals';
+import { useDisplayZone } from '../lib/display-zone';
 import { t } from '../lib/i18n';
 import { dataTableLabels, dateRangeLabels } from '../lib/labels';
 import { adminName, hoursLeft, shortId, type Approval } from '../lib/rbac';
@@ -54,16 +55,6 @@ export const Route = createFileRoute('/access/approvals/')({
   validateSearch: approvalsSearch,
   component: Approvals,
 });
-
-/** The admin's own zone and its short name ("WAT"), as the audit log shows it. */
-const ownZone = () => {
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const label =
-    new Intl.DateTimeFormat('en-GB', { timeZone: zone, timeZoneName: 'short' })
-      .formatToParts(new Date())
-      .find((part) => part.type === 'timeZoneName')?.value ?? zone;
-  return { zone, label };
-};
 
 const TAB_LABEL = {
   waiting: 'admin.approvals.tab_waiting',
@@ -82,7 +73,8 @@ function Approvals() {
   const { names, admins, allowed: canListAdmins } = useAdminNames();
   const catalogue = useQuery({ ...permissionsQuery, enabled: holds('roles.read') });
   const gated = (catalogue.data?.items ?? []).filter((item) => item.requires_approval);
-  const [{ zone, label: zoneLabel }] = useState(ownZone);
+  // P-1348: the console's display zone (admin.display_timezone), else the browser's.
+  const { zone, label: zoneLabel } = useDisplayZone();
   // A preset range is counted from when it was chosen, so the query and its pages stay one search.
   const [at, setAt] = useState(() => new Date());
   // A custom range is only sent once both days are picked.

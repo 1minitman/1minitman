@@ -25,7 +25,7 @@ import type { MemberPrincipal } from '../auth/principals';
 import { ProblemError } from '../errors';
 import type { AppEnv } from '../http/context';
 import { problemResponse } from '../http/problem';
-import type { Logger } from '../logger';
+import { errorLabel, type Logger } from '../logger';
 import { checkRateLimit, type RateLimits } from '../rate-limit';
 import { userChannel } from './channels';
 import type { ConnectionRegistry } from './connection-registry';
@@ -185,8 +185,6 @@ const RESERVED = new Set([WS_AUTH_FRAME, WS_READY_FRAME, WS_ERROR_FRAME, PRESENC
 /** Read through a call: the phase changes across awaits, which narrowing cannot see. */
 const isClosed = (ws: GatewaySocket) => ws.data.phase === 'closed';
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
 export const newSocketState = (): SocketState => ({
   connectionId: crypto.randomUUID(),
   phase: 'awaiting_auth',
@@ -312,7 +310,7 @@ export const createWebSocketGateway = (deps: WebSocketGatewayDeps) => {
       if (!(await denyList.isDenied(principal.sessionId))) return true;
       close(ws, 'session_revoked');
     } catch (error) {
-      logger.error('session denylist unavailable, closing websocket', { error: message(error) });
+      logger.error('session denylist unavailable, closing websocket', { error: errorLabel(error) });
       close(ws, 'dependency_unavailable');
     }
     return false;
@@ -327,7 +325,7 @@ export const createWebSocketGateway = (deps: WebSocketGatewayDeps) => {
       principal = await tokens.verify(frame.data.data.token);
     } catch (error) {
       logger.error('access token verification failed, closing websocket', {
-        error: message(error),
+        error: errorLabel(error),
       });
       return close(ws, 'dependency_unavailable');
     }
@@ -344,7 +342,7 @@ export const createWebSocketGateway = (deps: WebSocketGatewayDeps) => {
       await registry.add(principal.memberId, ws.data.connectionId);
       await join(ws, userChannel(principal.memberId));
     } catch (error) {
-      logger.error('realtime store unavailable, closing websocket', { error: message(error) });
+      logger.error('realtime store unavailable, closing websocket', { error: errorLabel(error) });
       return close(ws, 'dependency_unavailable');
     }
     if (isClosed(ws)) {
@@ -379,7 +377,7 @@ export const createWebSocketGateway = (deps: WebSocketGatewayDeps) => {
       if (frame.id) send(ws, { type: PRESENCE_HEARTBEAT, id: frame.id, data: {} });
     } catch (error) {
       logger.error('realtime store unavailable on heartbeat, closing websocket', {
-        error: message(error),
+        error: errorLabel(error),
       });
       close(ws, 'dependency_unavailable');
     }
@@ -436,7 +434,10 @@ export const createWebSocketGateway = (deps: WebSocketGatewayDeps) => {
           ...(retry_after_seconds !== undefined ? { retry_after_seconds } : {}),
         });
       }
-      logger.error('websocket event handler failed', { event: frame.type, error: message(error) });
+      logger.error('websocket event handler failed', {
+        event: frame.type,
+        error: errorLabel(error),
+      });
       sendError(ws, frame.id, 'internal');
     }
   };
@@ -451,7 +452,7 @@ export const createWebSocketGateway = (deps: WebSocketGatewayDeps) => {
     try {
       return await deps.frameCap();
     } catch (error) {
-      logger.warn('websocket frame cap not read, no cap this minute', { error: message(error) });
+      logger.warn('websocket frame cap not read, no cap this minute', { error: errorLabel(error) });
       return null;
     }
   };
@@ -523,7 +524,7 @@ export const createWebSocketGateway = (deps: WebSocketGatewayDeps) => {
       ws.data.queue = ws.data.queue
         .then(() => handleFrame(ws, text))
         .catch((error: unknown) => {
-          logger.error('websocket frame failed', { error: message(error) });
+          logger.error('websocket frame failed', { error: errorLabel(error) });
           close(ws, 'dependency_unavailable');
         })
         .finally(() => {

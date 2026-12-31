@@ -1,6 +1,6 @@
 import type { MemberPrincipal } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 import { normalisedNote, normalisedReasons } from '../domain/deletions';
 import type { DeletionInput, DeletionSessions, KeptStatus, MemberDeletionStore } from './ports';
 
@@ -45,7 +45,7 @@ export const createMemberDeletion = (deps: MemberDeletionDeps) => {
       await deps.statusChanged(memberId, status);
     } catch (error) {
       deps.logger.warn('account status news not sent after a deletion change', {
-        error: error instanceof Error ? error.message : String(error),
+        error: errorLabel(error),
       });
     }
   };
@@ -58,7 +58,7 @@ export const createMemberDeletion = (deps: MemberDeletionDeps) => {
       method = await deps.sessions.reauthMethod(sessionId);
     } catch (error) {
       deps.logger.error('re-auth window unavailable, deletion refused', {
-        error: error instanceof Error ? error.message : String(error),
+        error: errorLabel(error),
       });
       throw new ProblemError('dependency_unavailable');
     }
@@ -81,7 +81,7 @@ export const createMemberDeletion = (deps: MemberDeletionDeps) => {
           await deps.sessions.deny(ids);
         } catch (error) {
           deps.logger.error('session deny list not written, deletion refused', {
-            error: error instanceof Error ? error.message : String(error),
+            error: errorLabel(error),
           });
           throw new ProblemError('dependency_unavailable');
         }

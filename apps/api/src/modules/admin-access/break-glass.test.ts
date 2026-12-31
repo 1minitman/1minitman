@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { IncidentLinkViewSchema } from '@1minitman/contracts';
 import {
   BREAK_GLASS_ACTIVATED,
   BREAK_GLASS_CLOSED,
@@ -20,6 +21,7 @@ import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import { testAppDeps } from '../../platform/observability/test-support';
 import { runBreakGlass, parseCommand } from '../../cli/break-glass';
+import { incidentLinkView } from '../network-incidents';
 import { createAdminAccess, type AdminAccess } from './index';
 import { writeAudit } from './infrastructure/audit-writer';
 import { sessionCookie } from './infrastructure/session-cookie';
@@ -569,6 +571,16 @@ describe.skipIf(!url)('break-glass on PostgreSQL (MOD-01-API-09 (c), rule 24)', 
       { type: 'admin_user_role', id: grant!.id },
       expect.objectContaining({ type: 'admin_audit_range', admin_id: account }),
     ]);
+    // P-1352 (TRX-1127): `closeBreakGlass`'s links, as the incident register answers them, keep
+    // the contract (each `from`/`to` an ISO time in UTC, the range forward).
+    const answered = (incident!.links as Record<string, unknown>[]).map(incidentLinkView);
+    for (const link of answered) {
+      expect(IncidentLinkViewSchema.safeParse(link).success).toBe(true);
+    }
+    const range = answered[1] as { from: string; to: string };
+    expect(range.from).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    expect(range.to).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    expect(Date.parse(range.from)).toBeLessThanOrEqual(Date.parse(range.to));
     const told = await notes(BREAK_GLASS_CLOSED, grant!.id);
     expect(told).toEqual(expect.arrayContaining([requester.adminId, approver.adminId]));
     const [row] = await auditRows('breakglass.close', account);

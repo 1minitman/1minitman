@@ -3,7 +3,7 @@ import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
@@ -31,6 +31,7 @@ import {
 import { ME_KEY } from '@/lib/settings';
 import { z } from 'zod';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 
 type Editing = {
   position: PromptPosition;
@@ -295,7 +296,8 @@ export default function Prompts() {
         <AuthHeader onBack={() => router.back()} title={t('pm8.title')} />
       </View>
       <KeyboardSafe>
-        <ScrollView contentContainerClassName="gap-5 px-4 pb-8">
+        {/* P-1326 (TRX-1100): the answer field sits low; on iOS it stayed under the keyboard. */}
+        <KeyboardScrollView contentContainerClassName="gap-5 px-4 pb-8">
           {!online ? (
             <Text muted testID="pm8.offline">
               {t('pm8.offline')}
@@ -350,7 +352,7 @@ export default function Prompts() {
             </View>
           )}
           {error ? <ErrorText testID="pm8.error">{error}</ErrorText> : null}
-        </ScrollView>
+        </KeyboardScrollView>
       </KeyboardSafe>
       {removed ? (
         <View className="px-4 pb-2">

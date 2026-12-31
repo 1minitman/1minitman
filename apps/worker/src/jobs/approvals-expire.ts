@@ -2,7 +2,7 @@ import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
 import type { Database } from '@1minitman/db';
 import { translate, type MessageKey } from '@1minitman/i18n';
 import { defineJob } from '../platform/job';
-import type { Logger } from '../platform/logger';
+import { errorLabel, type Logger } from '../platform/logger';
 import { adminEventsFromProcess, type AdminEvents } from '../realtime/admin-events';
 
 /** Requests closed per transaction: each batch is one short transaction (TRX-119 (6)). */
@@ -165,7 +165,7 @@ export const expireApprovals = async (
         if (result.status === 'rejected') {
           logger?.warn('approval event not sent', {
             approval_id: rows[index]!.id,
-            error: result.reason instanceof Error ? result.reason.message : String(result.reason),
+            error: errorLabel(result.reason),
           });
         }
       });

@@ -1,7 +1,7 @@
 import type { SampleRow } from '../../../platform/observability/request-metrics';
 import { NETWORK_SAMPLES_CHANNEL } from '../../../platform/realtime/channels';
 import type { Relay } from '../../../platform/realtime/relay';
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 import { toLiveSample } from '../domain/live';
 import { liveValue, type LiveNumber } from '../../../platform/settings';
 
@@ -37,8 +37,6 @@ export interface LiveSamplePublisher {
   watching(): boolean;
 }
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
 export const createLiveSamplePublisher = ({
   relay,
   watchers,
@@ -54,7 +52,7 @@ export const createLiveSamplePublisher = ({
   const warn = (what: string, error: unknown) => {
     if (now() - loggedAt < LOG_EVERY_MS) return;
     loggedAt = now();
-    logger.warn(what, { error: message(error) });
+    logger.warn(what, { error: errorLabel(error) });
   };
 
   const refresh = () => {

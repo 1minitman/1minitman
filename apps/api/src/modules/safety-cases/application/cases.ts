@@ -1,4 +1,5 @@
 import type { CaseEffects, CaseStore, SafetyCaseEvents, SafetyCases } from './ports';
+import { errorLabel } from '../../../platform/logger';
 
 // A14 cases as a service (MOD-09-API-06, P-0487; TRX-279): config read per request, the store's
 // transaction, then the stream events that must follow a commit and never undo it. A failed event
@@ -37,7 +38,7 @@ export const createSafetyCases = (deps: SafetyCasesDeps): SafetyCases => {
     for (const result of await Promise.allSettled(tasks)) {
       if (result.status === 'rejected') {
         deps.warn?.('case event failed after commit', {
-          error: result.reason instanceof Error ? result.reason.message : String(result.reason),
+          error: errorLabel(result.reason),
         });
       }
     }

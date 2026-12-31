@@ -184,7 +184,9 @@ describe('requireAdmin pipeline', () => {
   for (const source of ['session', ...ADMIN_PIPELINE] as const) {
     test(`a failing ${source} read is 503 dependency_unavailable, never an allow`, async () => {
       const calls: string[] = [];
-      const failing = () => Promise.reject(new Error('db down'));
+      // P-1328: a canary in the message; the log line carries the error's name only.
+      const failing = () =>
+        Promise.reject(new Error('db down canary.member@example.com +447700900123'));
       const ports = recordingPorts(calls, { [source]: failing });
       let reached = false;
       const guards = createAdminGuards(ports);
@@ -212,9 +214,11 @@ describe('requireAdmin pipeline', () => {
         expect.objectContaining({
           level: 'error',
           message: `admin ${source === 'session' ? 'session' : `${source} check`} unavailable, refusing request`,
-          error: 'db down',
+          error: 'Error',
         }),
       );
+      expect(JSON.stringify(lines)).not.toContain('canary.member@example.com');
+      expect(JSON.stringify(lines)).not.toContain('447700900123');
     });
   }
 

@@ -38,6 +38,7 @@ import {
   signInCookie,
 } from '../infrastructure/session-cookie';
 import { liveValue, type LiveNumber } from '../../../platform/settings';
+import { errorLabel } from '../../../platform/logger';
 
 const USER_AGENT_MAX = 512;
 
@@ -88,7 +89,7 @@ export const loginLimiter = (rateLimits: RateLimits, c: Context<AppEnv>): LoginL
         if (failsClosed(policy)) throw new ProblemError('dependency_unavailable');
         c.get('logger').warn('lockout check unavailable, allowing (fail open)', {
           policy: policy.key,
-          error: error instanceof Error ? error.message : String(error),
+          error: errorLabel(error),
         });
         return 0;
       }
