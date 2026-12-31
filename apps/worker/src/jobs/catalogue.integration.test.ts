@@ -44,6 +44,16 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
     }
   });
 
+  test('P-1334 (GAP-MOD00-32): every job keeps the retries it had, 2 after a 1 s first delay, until its row is edited', async () => {
+    for (const row of await catalogued()) {
+      expect({ name: row.name, limit: row.retryLimit, delay: row.retryDelaySeconds }).toEqual({
+        name: row.name,
+        limit: 2,
+        delay: 1,
+      });
+    }
+  });
+
   test('a registered job reads its own row', async () => {
     const catalogue = postgresCatalogue(database);
     expect(await catalogue.get('partitions.ensure')).toEqual({
@@ -52,6 +62,8 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
       isActive: true,
       runNowAllowed: true,
       isDestructive: false,
+      retryLimit: 2,
+      retryDelaySeconds: 1,
     });
     expect(await catalogue.get('no_such.job')).toBeUndefined();
   });
@@ -63,6 +75,8 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
       isActive: true,
       runNowAllowed: true,
       isDestructive: false,
+      retryLimit: 2,
+      retryDelaySeconds: 1,
     });
   });
 
@@ -73,6 +87,8 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
       isActive: true,
       runNowAllowed: true,
       isDestructive: false,
+      retryLimit: 2,
+      retryDelaySeconds: 1,
     });
   });
 
@@ -83,6 +99,8 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
       isActive: true,
       runNowAllowed: false,
       isDestructive: true,
+      retryLimit: 2,
+      retryDelaySeconds: 1,
     });
   });
 
@@ -94,6 +112,8 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
       isActive: true,
       runNowAllowed: true,
       isDestructive: false,
+      retryLimit: 2,
+      retryDelaySeconds: 1,
     });
     expect(await catalogue.get('partitions.retain')).toEqual({
       name: 'partitions.retain',
@@ -102,6 +122,8 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
       isActive: true,
       runNowAllowed: false,
       isDestructive: true,
+      retryLimit: 2,
+      retryDelaySeconds: 1,
     });
   });
 
@@ -112,6 +134,8 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
       isActive: true,
       runNowAllowed: true,
       isDestructive: false,
+      retryLimit: 2,
+      retryDelaySeconds: 1,
     });
   });
 });

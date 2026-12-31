@@ -546,6 +546,8 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /network/detections/{id}/propose': DETECTION_WRITE,
   'POST /network/detections/{id}/dismiss': DETECTION_WRITE,
   'PATCH /privacy/legal-holds/{id}': LEGAL_HOLD_WRITE,
+  // P-1322 (GAP-MOD16-52): a live hold's new review date, sent for approval.
+  'POST /privacy/legal-holds/{id}/review-date': LEGAL_HOLD_WRITE,
   // MOD-16-API-05b (P-0703): the A36 privacy request register.
   'POST /privacy/requests': PRIVACY_REQUEST_WRITE,
   'PATCH /privacy/requests/{id}': PRIVACY_REQUEST_WRITE,
