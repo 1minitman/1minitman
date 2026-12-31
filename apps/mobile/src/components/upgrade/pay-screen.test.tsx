@@ -5,6 +5,7 @@ import { useNetworkStore } from '@/lib/network';
 import { plansCalls } from '@/lib/plans';
 import { profileCalls } from '@/lib/profile';
 import { storeBuy, storePackageFor } from '@/lib/store';
+import { billingCalls } from '@/lib/billing';
 
 // P-1341 part 2 (TRX-1116): P5 and GD5, MOD-10 §7's states and its test list: the sheet closed,
 // paid but the plan not yet confirmed (the webhook still grants it), the store account belongs to
@@ -27,6 +28,10 @@ jest.mock('@/lib/profile', () => ({
   ENTITLEMENTS_KEY: ['me', 'entitlements'],
   profileCalls: { entitlements: jest.fn() },
 }));
+jest.mock('@/lib/billing', () => ({
+  ...jest.requireActual<object>('@/lib/billing'),
+  billingCalls: { trial: jest.fn() },
+}));
 jest.mock('@/lib/store', () => ({
   storeBuy: jest.fn(),
   storePackageFor: jest.fn(),
@@ -42,6 +47,13 @@ const PLANS = {
     { code: 'premium', name_key: 'plan.premium', prices: [] },
     { code: 'gold', name_key: 'plan.gold', prices: [] },
   ],
+} as never;
+
+const NOT_ELIGIBLE = { eligible: false, trial_days: 3, reason: 'used', trial: null } as never;
+const ELIGIBLE = { eligible: true, trial_days: 3, reason: null, trial: null } as never;
+const TRIAL_PACK = {
+  identifier: 'premium_month_trial',
+  product: { priceString: '$9.99' },
 } as never;
 
 const mount = async () => {
@@ -62,6 +74,7 @@ beforeEach(() => {
   jest.mocked(plansCalls.list).mockResolvedValue(PLANS);
   packageFor.mockResolvedValue(PACK);
   entitlements.mockResolvedValue({ plan: 'free' } as never);
+  jest.mocked(billingCalls.trial).mockResolvedValue(NOT_ELIGIBLE);
   PAY_TIMING.pollMs = 10;
   PAY_TIMING.giveUpMs = 60;
 });
@@ -152,4 +165,46 @@ test('offline: never queued; the button waits for the connection', async () => {
   expect(screen.getByTestId('pay.buy')).toBeDisabled();
   await act(async () => useNetworkStore.setState({ online: true }));
   expect(screen.getByTestId('pay.buy')).toBeEnabled();
+});
+
+describe('the Premium trial (GAP-MOD10-38)', () => {
+  test('eligible, and the trial package exists: free for the days, then the price; the sheet sells the trial', async () => {
+    jest.mocked(billingCalls.trial).mockResolvedValue(ELIGIBLE);
+    packageFor.mockImplementation(async (_plan, _plans, _os, trial) => (trial ? TRIAL_PACK : PACK));
+    buy.mockResolvedValueOnce({ kind: 'cancelled' });
+    await mount();
+    expect(screen.getByTestId('pay.price')).toHaveTextContent(
+      'Free for 3 days, then $9.99 a month',
+    );
+    expect(screen.getByTestId('pay.buy')).toHaveTextContent(
+      'Start your free trial with the App Store',
+    );
+    await fireEvent.press(screen.getByTestId('pay.buy'));
+    expect(buy).toHaveBeenCalledWith(TRIAL_PACK);
+  });
+
+  test('eligible, but no trial package: the plain price', async () => {
+    jest.mocked(billingCalls.trial).mockResolvedValue(ELIGIBLE);
+    packageFor.mockImplementation(async (_plan, _plans, _os, trial) => (trial ? null : PACK));
+    await mount();
+    expect(screen.getByTestId('pay.price')).toHaveTextContent('$9.99 a month');
+    expect(screen.getByTestId('pay.price')).not.toHaveTextContent(/Free/);
+  });
+
+  test('not eligible, or the read failed: never a trial', async () => {
+    await mount();
+    expect(screen.getByTestId('pay.price')).toHaveTextContent('$9.99 a month');
+    expect(packageFor).not.toHaveBeenCalledWith('premium', PLANS, expect.anything(), true);
+    jest.mocked(billingCalls.trial).mockRejectedValue(new Error('offline'));
+    packageFor.mockClear();
+    await mount();
+    expect(screen.getAllByTestId('pay.price').at(-1)).not.toHaveTextContent(/Free/);
+    expect(packageFor).not.toHaveBeenCalledWith('premium', PLANS, expect.anything(), true);
+  });
+
+  test('Gold has no trial: eligibility is not read', async () => {
+    mockParams.plan = 'gold';
+    await mount();
+    expect(billingCalls.trial).not.toHaveBeenCalled();
+  });
 });

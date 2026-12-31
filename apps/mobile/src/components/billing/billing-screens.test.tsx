@@ -38,6 +38,12 @@ jest.mock('expo-router', () => ({
     mockFocus.effect = effect;
   },
 }));
+// P-1341: no store purchase in this build unless a test says so.
+const mockStoreAvailable = jest.fn(() => false);
+jest.mock('@/lib/store', () => ({
+  storeAvailable: () => mockStoreAvailable(),
+  restoreStorePurchases: jest.fn(),
+}));
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn(async () => ({})) }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 jest.mock('expo-screen-capture', () => ({
@@ -486,6 +492,18 @@ describe('BL7 the Premium trial', () => {
     withWebApp('http://billing.example.test/');
     await show(<Trial />);
     expect(screen.queryByTestId('bl7.start')).toBeNull();
+  });
+
+  it('with the store purchase: Start free trial opens P5, never the web (P-1341)', async () => {
+    mockStoreAvailable.mockReturnValue(true);
+    useFlagsStore.getState().setFlags({ 'payments.flutterwave_link_out': false });
+    calls.trial.mockResolvedValue(eligibility({ eligible: true, reason: null, trial_days: 7 }));
+    await show(<Trial />);
+    expect(screen.queryByTestId('bl7.start.unavailable')).toBeNull();
+    await fireEvent.press(screen.getByTestId('bl7.start'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/upgrade/pay?plan=premium');
+    expect(openURL).not.toHaveBeenCalled();
+    mockStoreAvailable.mockReturnValue(false);
   });
 
   it('with the link-out off: no Start on the web, an honest line instead (P-1110)', async () => {
