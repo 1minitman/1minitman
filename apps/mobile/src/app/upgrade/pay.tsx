@@ -14,7 +14,16 @@ import { messageOr, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { PLANS_KEY, plansCalls } from '@/lib/plans';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
-import { storeBuy, storePackageFor, storeProviderFor, type BuyOutcome } from '@/lib/store';
+import {
+  storeAvailable,
+  storeBuy,
+  storePackageFor,
+  storeProviderFor,
+  storeTrialDays,
+  storeTrialEligible,
+  useStoreMember,
+  type BuyOutcome,
+} from '@/lib/store';
 import { flowOf } from '@/lib/upgrade-flow';
 
 /** How often the plan is read again after paying, and when the screen stops waiting (P-1341). */
@@ -64,17 +73,25 @@ export default function Pay() {
     enabled: trialOffer,
   });
   const trialKnown = !trialOffer || !eligibility.isPending;
+  // Wait for the store to be signed in as the member (a cold-start link renders before that).
+  const buyer = useStoreMember((state) => state.id);
   const pack = useQuery({
-    queryKey: ['store', 'package', plan, eligibility.data?.eligible === true],
+    queryKey: ['store', 'package', plan, buyer, eligibility.data?.eligible === true],
     queryFn: async () => {
+      // The trial is shown only when the API and the store agree (reviewer, #1285): the member is
+      // eligible by the API, the trial product exists, the store itself gives a free trial on it,
+      // and this store account can still have it. Its length is the store's, which is what runs.
       if (trialOffer && eligibility.data?.eligible) {
         const trial = await storePackageFor(plan, plans.data!, Platform.OS, true);
-        if (trial) return { pack: trial, trialDays: eligibility.data.trial_days };
+        const days = trial ? storeTrialDays(trial.product) : null;
+        if (trial && days && (await storeTrialEligible(trial.product))) {
+          return { pack: trial, trialDays: days };
+        }
       }
       const plain = await storePackageFor(plan, plans.data!);
       return plain ? { pack: plain, trialDays: null } : null;
     },
-    enabled: plans.data !== undefined && trialKnown,
+    enabled: plans.data !== undefined && trialKnown && buyer !== null,
   });
   const entry = plans.data?.plans.find((item) => item.code === plan);
   const name = entry ? messageOr(t, entry.name_key, 'billing.pay.planFallback') : '';
@@ -123,10 +140,15 @@ export default function Pay() {
   };
 
   const body = () => {
-    if (plans.isPending || !trialKnown || (plans.data && pack.isPending)) {
+    // A link to P5 in a build with no store purchase: unavailable at once, nothing to wait for.
+    const noStore = !storeAvailable();
+    if (
+      !noStore &&
+      (plans.isPending || !trialKnown || buyer === null || (plans.data && pack.isPending))
+    ) {
       return <Skeleton className="h-24 w-full rounded" />;
     }
-    if (!pack.data) {
+    if (noStore || !pack.data) {
       return (
         <Text muted testID="pay.unavailable">
           {t('billing.purchase.unavailable')}

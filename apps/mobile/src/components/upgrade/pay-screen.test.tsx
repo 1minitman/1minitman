@@ -1,10 +1,18 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type * as Zustand from 'zustand';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import Pay, { PAY_TIMING } from '@/app/upgrade/pay';
 import { useNetworkStore } from '@/lib/network';
 import { plansCalls } from '@/lib/plans';
 import { profileCalls } from '@/lib/profile';
-import { storeBuy, storePackageFor } from '@/lib/store';
+import {
+  storeAvailable,
+  storeBuy,
+  storePackageFor,
+  storeTrialDays,
+  storeTrialEligible,
+  useStoreMember,
+} from '@/lib/store';
 import { billingCalls } from '@/lib/billing';
 
 // P-1341 part 2 (TRX-1116): P5 and GD5, MOD-10 §7's states and its test list: the sheet closed,
@@ -32,11 +40,18 @@ jest.mock('@/lib/billing', () => ({
   ...jest.requireActual<object>('@/lib/billing'),
   billingCalls: { trial: jest.fn() },
 }));
-jest.mock('@/lib/store', () => ({
-  storeBuy: jest.fn(),
-  storePackageFor: jest.fn(),
-  storeProviderFor: () => 'app_store',
-}));
+jest.mock('@/lib/store', () => {
+  const { create } = jest.requireActual<typeof Zustand>('zustand');
+  return {
+    storeAvailable: jest.fn(() => true),
+    storeBuy: jest.fn(),
+    storePackageFor: jest.fn(),
+    storeProviderFor: () => 'app_store',
+    storeTrialDays: jest.fn(() => 3),
+    storeTrialEligible: jest.fn(async () => true),
+    useStoreMember: create<{ id: string | null }>()(() => ({ id: 'member-1' })),
+  };
+});
 
 const buy = jest.mocked(storeBuy);
 const packageFor = jest.mocked(storePackageFor);
@@ -75,6 +90,10 @@ beforeEach(() => {
   packageFor.mockResolvedValue(PACK);
   entitlements.mockResolvedValue({ plan: 'free' } as never);
   jest.mocked(billingCalls.trial).mockResolvedValue(NOT_ELIGIBLE);
+  jest.mocked(storeAvailable).mockReturnValue(true);
+  jest.mocked(storeTrialDays).mockReturnValue(3);
+  jest.mocked(storeTrialEligible).mockResolvedValue(true);
+  useStoreMember.setState({ id: 'member-1' });
   PAY_TIMING.pollMs = 10;
   PAY_TIMING.giveUpMs = 60;
 });
@@ -206,5 +225,61 @@ describe('the Premium trial (GAP-MOD10-38)', () => {
     mockParams.plan = 'gold';
     await mount();
     expect(billingCalls.trial).not.toHaveBeenCalled();
+  });
+});
+
+describe('the trial needs the API and the store to agree (reviewer, #1285)', () => {
+  beforeEach(() => {
+    jest.mocked(billingCalls.trial).mockResolvedValue(ELIGIBLE);
+    packageFor.mockImplementation(async (_plan, _plans, _os, trial) => (trial ? TRIAL_PACK : PACK));
+  });
+
+  test('the store gives no free trial on the trial product: the plain price', async () => {
+    jest.mocked(storeTrialDays).mockReturnValue(null);
+    await mount();
+    expect(screen.getByTestId('pay.price')).toHaveTextContent('$9.99 a month');
+    expect(screen.getByTestId('pay.price')).not.toHaveTextContent(/Free/);
+  });
+
+  test('this store account cannot have the trial: the plain price, and the sheet sells the plain package', async () => {
+    jest.mocked(storeTrialEligible).mockResolvedValue(false);
+    buy.mockResolvedValueOnce({ kind: 'cancelled' });
+    await mount();
+    expect(screen.getByTestId('pay.price')).not.toHaveTextContent(/Free/);
+    await fireEvent.press(screen.getByTestId('pay.buy'));
+    expect(buy).toHaveBeenCalledWith(PACK);
+  });
+
+  test("the store's trial is not the API's length: the store's days, which is what runs", async () => {
+    jest.mocked(storeTrialDays).mockReturnValue(7);
+    await mount();
+    expect(screen.getByTestId('pay.price')).toHaveTextContent(
+      'Free for 7 days, then $9.99 a month',
+    );
+  });
+});
+
+describe('before the store is ready', () => {
+  test('a cold-start link: waits for the store to be signed in, then looks the package up', async () => {
+    useStoreMember.setState({ id: null });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await render(
+      <QueryClientProvider client={queryClient}>
+        <Pay />
+      </QueryClientProvider>,
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(packageFor).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('pay.unavailable')).toBeNull();
+    await act(async () => useStoreMember.setState({ id: 'member-1' }));
+    await waitFor(() => expect(screen.getByTestId('pay.buy')).toBeOnTheScreen());
+  });
+
+  test('a build with no store purchase: unavailable at once', async () => {
+    jest.mocked(storeAvailable).mockReturnValue(false);
+    useStoreMember.setState({ id: null });
+    await mount();
+    expect(screen.getByTestId('pay.unavailable')).toBeOnTheScreen();
+    expect(packageFor).not.toHaveBeenCalled();
   });
 });
