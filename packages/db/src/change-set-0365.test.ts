@@ -4,7 +4,8 @@ import postgres from 'postgres';
 import { databaseReady, TEST_COUNTRY_CODES } from './test-env';
 
 // Proves migration 0365_share_emergency_number.sql (P-1366, TRX-1141, GAP-MOD13-14): LG5's
-// `meetup_share_view()` adds the emergency number of the sharing member's country and whether it is
+// `meetup_share_view()` adds the emergency number where help is needed, the venue's country (the
+// sharing member's when the venue has no city), with that country's code and whether the number is
 // verified (rule 21: null and false with none; false for a number no admin confirmed), shown
 // whatever the check-in state, with the grants it had. From 0299's function, then a second run,
 // which changes nothing. Rows are seeded in an owner transaction that is always rolled back.
@@ -84,13 +85,26 @@ const person = async (tx: Tx, nickname: string, country: string | null) => {
   return row!.id;
 };
 
-/** A live date with the sharer's link, the sharer from `country`: what LG5 shows, read as the API. */
-const shareWorld = async (tx: Tx, country: string | null) => {
-  const sharer = await person(tx, 'Starfish', country);
+/**
+ * A live date with the sharer's link: the sharer from `memberCountry`, the venue in a city of
+ * `venueCountry` (no city when null). What LG5 shows, read as the API.
+ */
+const shareWorld = async (tx: Tx, memberCountry: string | null, venueCountry: string | null) => {
+  const sharer = await person(tx, 'Starfish', memberCountry);
   const other = await person(tx, 'Moonbeam', 'NG');
+  let cityId: number | null = null;
+  if (venueCountry) {
+    n += 1;
+    const [city] = await tx<{ id: number }[]>`
+      INSERT INTO cities (country, name, ascii_name, centroid, timezone)
+      VALUES (${venueCountry}, 'Synthetic city', ${`synthetic-${run}-${n}`},
+              'SRID=4326;POINT(3.42 6.43)', 'Africa/Lagos')
+      RETURNING id`;
+    cityId = city!.id;
+  }
   const [venue] = await tx<{ id: string }[]>`
-    INSERT INTO venues (name, area, category, location)
-    VALUES ('Synthetic cafe', 'Lekki', 'cafe', 'SRID=4326;POINT(3.4219 6.4281)')
+    INSERT INTO venues (name, area, category, location, city_id)
+    VALUES ('Synthetic cafe', 'Lekki', 'cafe', 'SRID=4326;POINT(3.4219 6.4281)', ${cityId})
     RETURNING id::text AS id`;
   const [low, high] = sharer < other ? [sharer, other] : [other, sharer];
   const [conversation] = await tx<{ id: string }[]>`
@@ -147,6 +161,7 @@ const rights = async (tx: Tx) => {
 
 const emergency = (rows: Record<string, unknown>[]) =>
   rows.map((r) => ({
+    emergency_country: r.emergency_country,
     emergency_number: r.emergency_number,
     emergency_number_verified: r.emergency_number_verified,
   }));
@@ -170,6 +185,7 @@ describe.skipIf(!ready)('0365 · LG5 shows the country emergency number (P-1366)
     expect(state.old.args).not.toContain('emergency_number');
     expect(state.once.args).toEqual([
       ...state.old.args,
+      'emergency_country',
       'emergency_number',
       'emergency_number_verified',
     ]);
@@ -184,35 +200,52 @@ describe.skipIf(!ready)('0365 · LG5 shows the country emergency number (P-1366)
     expect(state.twice).toEqual(state.once);
   });
 
-  test('rule 21: a confirmed number; a number no admin confirmed; none; a member with no country', async () => {
+  test('rule 21: the venue’s country, confirmed or not or without a number; a venue abroad; no venue city falls back to the member’s; neither, none', async () => {
     const seen = await rolledBack(async (tx) => {
       await countries(tx);
       const out: Record<string, unknown[]> = {};
-      for (const [name, country] of [
-        ['verified', VERIFIED],
-        ['unverified', UNVERIFIED],
-        ['none', NONE],
-        ['no country', null],
+      for (const [name, member, venue] of [
+        ['verified venue', UNVERIFIED, VERIFIED],
+        ['unverified venue', VERIFIED, UNVERIFIED],
+        ['venue without a number', VERIFIED, NONE],
+        ['no venue city: the member’s', VERIFIED, null],
+        ['neither', null, null],
       ] as const) {
         await tx`SAVEPOINT w`;
-        await shareWorld(tx, country);
+        await shareWorld(tx, member, venue);
         out[name] = emergency(await viewAsApi(tx));
         await tx`ROLLBACK TO SAVEPOINT w`;
       }
       return out;
     });
     expect(seen).toEqual({
-      verified: [{ emergency_number: '112', emergency_number_verified: true }],
-      unverified: [{ emergency_number: '199', emergency_number_verified: false }],
-      none: [{ emergency_number: null, emergency_number_verified: false }],
-      'no country': [{ emergency_number: null, emergency_number_verified: false }],
+      // The venue abroad wins over the member's own country.
+      'verified venue': [
+        { emergency_country: VERIFIED, emergency_number: '112', emergency_number_verified: true },
+      ],
+      'unverified venue': [
+        {
+          emergency_country: UNVERIFIED,
+          emergency_number: '199',
+          emergency_number_verified: false,
+        },
+      ],
+      'venue without a number': [
+        { emergency_country: NONE, emergency_number: null, emergency_number_verified: false },
+      ],
+      'no venue city: the member’s': [
+        { emergency_country: VERIFIED, emergency_number: '112', emergency_number_verified: true },
+      ],
+      neither: [
+        { emergency_country: null, emergency_number: null, emergency_number_verified: false },
+      ],
     });
   });
 
   test('the number is shown before any alert, while the member’s phone and location stay hidden', async () => {
     const rows = await rolledBack(async (tx) => {
       await countries(tx);
-      await shareWorld(tx, VERIFIED);
+      await shareWorld(tx, NONE, VERIFIED);
       return viewAsApi(tx);
     });
     expect(rows).toHaveLength(1);
@@ -221,6 +254,7 @@ describe.skipIf(!ready)('0365 · LG5 shows the country emergency number (P-1366)
       match_nickname: 'Moonbeam',
       member_phone: null,
       coarse_latitude: null,
+      emergency_country: VERIFIED,
       emergency_number: '112',
       emergency_number_verified: true,
     });

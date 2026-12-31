@@ -208,6 +208,7 @@ describe('rule 20: no member location in a member or public schema', () => {
         'match',
         'member_phone',
         'coarse_area',
+        'emergency_country',
         'emergency_number',
         'emergency_number_verified',
       ].sort(),

@@ -28,6 +28,7 @@ const row = (over: Partial<ShareViewRow> = {}): ShareViewRow => ({
   memberPhone: null,
   coarseLatitude: null,
   coarseLongitude: null,
+  emergencyCountry: 'NG',
   emergencyNumber: '112',
   emergencyNumberVerified: true,
   ...over,
@@ -110,6 +111,7 @@ describe('LG5: the trusted contact’s page', () => {
       match: { nickname: 'Bee', first_name: null, verified: true },
       member_phone: null,
       coarse_area: null,
+      emergency_country: 'NG',
       emergency_number: '112',
       emergency_number_verified: true,
     });
