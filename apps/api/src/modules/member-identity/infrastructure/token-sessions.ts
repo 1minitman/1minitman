@@ -11,7 +11,8 @@ import type {
 } from '../../../platform/auth';
 import { reauthMethodOf, sessionDenyKey } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
-import { errorLabel, type Logger } from '../../../platform/logger';
+import { inetOrNull } from '../../../platform/http/inet';
+import type { Logger } from '../../../platform/logger';
 import { liveValue, type LiveNumber } from '../../../platform/settings';
 import { ACCESS_TOKEN_SECONDS, type AccessTokens } from './token-access';
 import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
@@ -180,7 +181,7 @@ export const openSession = async (
     INSERT INTO sessions (user_id, device_id, auth_method, absolute_expires_at, ip, city,
                           client_kind)
     VALUES (${input.memberId}::uuid, ${input.deviceId ?? null}::uuid, ${input.authMethod},
-            now() + make_interval(days => ${days}), ${input.ip ?? null}::inet,
+            now() + make_interval(days => ${days}), ${inetOrNull(input.ip)}::inet,
             ${input.city ?? null}, ${input.clientKind})
     RETURNING id::text AS id, absolute_expires_at::text AS absolute`);
   const refresh = await insertRefreshToken(tx, session!.id, new Date(session!.absolute));
@@ -328,7 +329,7 @@ export const createSessionTokens = (deps: {
         } catch (error) {
           deps.logger?.error('session deny list not written after token reuse', {
             session_id: outcome.reused,
-            error: errorLabel(error),
+            error: error instanceof Error ? error.message : String(error),
           });
         }
       }
