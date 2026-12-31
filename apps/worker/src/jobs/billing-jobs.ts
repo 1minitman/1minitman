@@ -299,6 +299,9 @@ export const createInvoicesRender = (options: {
               dispute: disputeId,
               error: error instanceof Error ? error.name : 'error',
             }),
+          // P-1356: one alert for a dispute that keeps failing.
+          notifier: postgresFailureNotifier(database),
+          logger,
         },
         signal ? { signal } : {},
       );
