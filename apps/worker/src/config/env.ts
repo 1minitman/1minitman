@@ -92,6 +92,12 @@ const EnvSchema = z
     /** The KMS key that wraps each dump's data key in `kms` mode (TRX-011). */
     AWS_KMS_KEY_ID: optional,
     /**
+     * P-1360 (TRX-1135): the Rekognition face collection, the API's setting (P-1345). Set with the
+     * AWS key above, the face template, its deletion and the media face match use AWS; empty, the
+     * placeholders stand. Production refuses it without the region and a complete key.
+     */
+    AWS_REKOGNITION_COLLECTION_ID: optional,
+    /**
      * How each dump's data key is wrapped (TRX-011 as amended 29 Nov 2026, 1MM-ADR-0082): `keypair`
      * by default outside production, `kms` in production, which accepts nothing else.
      */
@@ -208,6 +214,16 @@ const EnvSchema = z
           code: 'custom',
           path: ['REDIS_URL'],
           message: 'required in production: the worker refreshes inbox badges',
+        });
+      }
+      if (
+        env.AWS_REKOGNITION_COLLECTION_ID &&
+        (!env.AWS_REGION || !env.AWS_ACCESS_KEY_ID || !env.AWS_SECRET_ACCESS_KEY)
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['AWS_REKOGNITION_COLLECTION_ID'],
+          message: 'needs AWS_REGION, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in production',
         });
       }
       if (env.FIELD_ENCRYPTION_KEY) {
