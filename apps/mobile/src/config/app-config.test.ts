@@ -1,4 +1,6 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 // P-0974 (TRX-749; `api-coordinator`, 25 Dec 2026): plain HTTP to the local API is a local
 // build's only. The real app.config.ts is loaded once per environment: only `local`'s config
@@ -87,6 +89,40 @@ describe('app.config: plain HTTP for a local build only (P-0974)', () => {
 describe('app.config: no Android backups (P-1044)', () => {
   test.each(['local', 'dev', 'staging', 'production'])('%s: allowBackup is off', (env) => {
     expect(load(env).config.android?.allowBackup).toBe(false);
+  });
+});
+
+describe('app.config: the icon appearances (P-1346, GAP-STD04-05)', () => {
+  // A PNG's size and colour type from its header: width, height, then colour type 6 has alpha.
+  const png = (relative: string) => {
+    const bytes = readFileSync(join(__dirname, '../..', relative));
+    expect(bytes.subarray(1, 4).toString('latin1')).toBe('PNG');
+    return {
+      width: bytes.readUInt32BE(16),
+      height: bytes.readUInt32BE(20),
+      alpha: bytes[25] === 6,
+    };
+  };
+
+  test.each(['local', 'production'])('%s: iOS has light, dark and tinted icons', (env) => {
+    const icon = load(env).config.ios?.icon;
+    expect(icon).toEqual({
+      light: './assets/images/icon.png',
+      dark: './assets/images/icon-dark.png',
+      tinted: './assets/images/icon-tinted.png',
+    });
+    const { light, dark, tinted } = icon as Record<'light' | 'dark' | 'tinted', string>;
+    // Light: opaque Ink. Dark: the symbol on a clear ground. Tinted: opaque, white on black (a
+    // clear tinted icon is flattened onto white by the build: a blank icon).
+    expect(png(light)).toEqual({ width: 1024, height: 1024, alpha: false });
+    expect(png(dark)).toEqual({ width: 1024, height: 1024, alpha: true });
+    expect(png(tinted)).toEqual({ width: 1024, height: 1024, alpha: false });
+  });
+
+  test.each(['local', 'production'])('%s: Android has a themed-icon layer', (env) => {
+    const adaptive = load(env).config.android?.adaptiveIcon;
+    expect(adaptive?.monochromeImage).toBe('./assets/images/android-icon-foreground.png');
+    expect(png(adaptive!.monochromeImage!)).toEqual({ width: 432, height: 432, alpha: true });
   });
 });
 
