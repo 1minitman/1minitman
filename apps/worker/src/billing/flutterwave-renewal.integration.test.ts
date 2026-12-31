@@ -7,7 +7,7 @@ import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-da
 import { recordingLogger } from '../platform/test-support';
 import type { FailureNotifier, JobFailure } from '../platform/failure-notifier';
 import { runBillingGrace } from './grace';
-import { runRenewalWatch } from './renewal-watch';
+import { RENEWAL_WATCH_BATCH, runRenewalWatch } from './renewal-watch';
 import { syncRevenueCatEvents } from './revenuecat-sync';
 
 // P-1292 (TRX-1066; GAP-MOD10-124; rules 3, 4, 9) on PostgreSQL with 0115's grant functions:
@@ -30,6 +30,8 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web renewal
   const activeByEmail = new Map<string, string[]>();
   const cancelledByEmail = new Map<string, string[]>();
   const chargesByEmail = new Map<string, string[]>();
+  /** Addresses whose charge listing fails (Flutterwave down for them). */
+  const down = new Set<string>();
   /** Charges whose verify fails (Flutterwave down for them). */
   const unreadable = new Set<string>();
   const flutterwave: FlutterwaveClient = {
@@ -48,7 +50,10 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web renewal
       Promise.resolve(
         (status === 'active' ? activeByEmail : cancelledByEmail).get(email.toLowerCase()) ?? [],
       ),
-    chargeIdsOf: (email) => Promise.resolve(chargesByEmail.get(email.toLowerCase()) ?? []),
+    chargeIdsOf: (email) =>
+      down.has(email.toLowerCase())
+        ? Promise.reject(new Error('Flutterwave did not answer'))
+        : Promise.resolve(chargesByEmail.get(email.toLowerCase()) ?? []),
   };
   const logger = recordingLogger();
   let premium: { id: string; amount: number };
@@ -476,6 +481,8 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web renewal
       found: 1,
       missed: 1,
       silent: 0,
+      unconfirmed: 0,
+      confirmed: 0,
       failed: 0,
     });
     // A second run writes nothing new.
@@ -536,7 +543,15 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web renewal
     // Nothing under the current address.
     expect(
       await runRenewalWatch({ database: worker, flutterwave, logger }, { onlyUsers: [user] }),
-    ).toEqual({ checked: 1, found: 2, missed: 0, silent: 0, failed: 0 });
+    ).toEqual({
+      checked: 1,
+      found: 2,
+      missed: 0,
+      silent: 0,
+      unconfirmed: 0,
+      confirmed: 0,
+      failed: 0,
+    });
     const handOffs = await watchHandOffs([renewal, foreign]);
     expect(handOffs).toHaveLength(2);
     // The coordinator's guard (b): both go through billing.sync's matching. The row is renewed once,
@@ -556,11 +571,27 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web renewal
     // Nothing found this hour: no skip, no failure counted, and the row is still due next hour.
     const watch = () =>
       runRenewalWatch({ database: worker, flutterwave, logger }, { onlyUsers: [user] });
-    expect(await watch()).toEqual({ checked: 1, found: 0, missed: 0, silent: 0, failed: 0 });
+    expect(await watch()).toEqual({
+      checked: 1,
+      found: 0,
+      missed: 0,
+      silent: 0,
+      unconfirmed: 0,
+      confirmed: 0,
+      failed: 0,
+    });
     const renewal = charge(user);
     subscriptionOfCharge.set(renewal, plan.provider);
     chargesByEmail.set(emailOf(user), [renewal]);
-    expect(await watch()).toEqual({ checked: 1, found: 1, missed: 0, silent: 0, failed: 0 });
+    expect(await watch()).toEqual({
+      checked: 1,
+      found: 1,
+      missed: 0,
+      silent: 0,
+      unconfirmed: 0,
+      confirmed: 0,
+      failed: 0,
+    });
     expect(await run(await watchHandOffs([renewal]))).toMatchObject({ processed: 1 });
     expect(await subEvents(plan.id)).toEqual(['renewed']);
   });
@@ -571,7 +602,15 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web renewal
     // Flutterwave shows nothing charged and the subscription active.
     expect(
       await runRenewalWatch({ database: worker, flutterwave, logger }, { onlyUsers: [user] }),
-    ).toEqual({ checked: 1, found: 0, missed: 0, silent: 1, failed: 0 });
+    ).toEqual({
+      checked: 1,
+      found: 0,
+      missed: 0,
+      silent: 1,
+      unconfirmed: 0,
+      confirmed: 0,
+      failed: 0,
+    });
     const [handOff] = await owner<{ id: string }[]>`
       SELECT id::text AS id FROM webhook_events WHERE event_id LIKE ${`renewal-missed:${plan.id}:%`}`;
     events.push(handOff!.id);
@@ -586,7 +625,15 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web renewal
     // A second watch run writes nothing: the row has left the due list.
     expect(
       await runRenewalWatch({ database: worker, flutterwave, logger }, { onlyUsers: [user] }),
-    ).toEqual({ checked: 0, found: 0, missed: 0, silent: 0, failed: 0 });
+    ).toEqual({
+      checked: 0,
+      found: 0,
+      missed: 0,
+      silent: 0,
+      unconfirmed: 0,
+      confirmed: 0,
+      failed: 0,
+    });
 
     const alerts: JobFailure[] = [];
     const notifier: FailureNotifier = {
@@ -667,5 +714,264 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web renewal
     ]);
     expect(await subEvents(plan.id)).toEqual([]);
     expect((await row(plan.id)).end.getTime()).toBe(plan.ends.getTime());
+  });
+
+  // P-1313 (TRX-1087): when Flutterwave cannot be asked, the row still goes into grace past the
+  // buffer (reviewer, #1239), as `renewal_unconfirmed`, and is held at its end until Flutterwave has
+  // answered.
+  const watchOnly = (users: string[]) =>
+    runRenewalWatch({ database: worker, flutterwave, logger }, { onlyUsers: users });
+  const handOffOf = async (eventId: string) => {
+    const [handOff] = await owner<{ id: string }[]>`
+      SELECT id::text AS id FROM webhook_events WHERE event_id = ${eventId}`;
+    events.push(handOff!.id);
+    return handOff!.id;
+  };
+  const missedId = async (plan: string) => {
+    const [r] = await owner<{ end: string }[]>`
+      SELECT current_period_end::text AS end FROM subscriptions WHERE id = ${plan}::uuid`;
+    return `renewal-missed:${plan}:${r!.end}`;
+  };
+  /** A web plan past the buffer that went into grace while Flutterwave could not be asked. */
+  const unconfirmedPlan = async () => {
+    const user = await member();
+    const plan = await webPlan(user, { ends: new Date(Date.now() - 25 * HOUR) });
+    down.add(emailOf(user));
+    expect(await watchOnly([user])).toMatchObject({ unconfirmed: 1, silent: 0, failed: 1 });
+    expect(await run([await handOffOf(await missedId(plan.id))])).toMatchObject({ processed: 1 });
+    const inGrace = await row(plan.id);
+    expect(inGrace.status).toBe('grace');
+    expect(inGrace.grace!.getTime()).toBe(plan.ends.getTime() + 7 * DAY);
+    const [started] = await owner<{ reason: string }[]>`
+      SELECT details ->> 'reason' AS reason FROM subscription_events
+       WHERE subscription_id = ${plan.id}::uuid AND event = 'grace_started'`;
+    expect(started!.reason).toBe('renewal_unconfirmed');
+    return { user, plan, graceEnds: inGrace.grace! };
+  };
+  const graceAt = (user: string, at: Date, alerts: JobFailure[]) =>
+    runBillingGrace(
+      {
+        database: worker,
+        logger,
+        notify: () => Promise.resolve(),
+        afterLapse: () => Promise.resolve(),
+        now: () => at,
+        notifier: { jobFailed: (f) => (alerts.push(f), Promise.resolve({ notified: 1 })) },
+      },
+      { onlyUsers: [user] },
+    );
+
+  test('P-1313: Flutterwave cannot be asked; inside the buffer the row stays due, past it grace starts as renewal_unconfirmed', async () => {
+    const past = await member();
+    const late = await webPlan(past, { ends: new Date(Date.now() - 25 * HOUR) });
+    down.add(emailOf(past));
+    const inside = await member();
+    const early = await webPlan(inside, { ends: new Date(Date.now() - 3 * HOUR) });
+    down.add(emailOf(inside));
+    expect(await watchOnly([past, inside])).toEqual({
+      checked: 2,
+      found: 0,
+      missed: 0,
+      silent: 0,
+      unconfirmed: 1,
+      confirmed: 0,
+      failed: 2,
+    });
+    expect(await run([await handOffOf(await missedId(late.id))])).toMatchObject({ processed: 1 });
+    expect((await row(late.id)).status).toBe('grace');
+    expect((await row(early.id)).status).toBe('active');
+  });
+
+  test('P-1313: an unconfirmed row is held at the end of grace (no lapse, no stop, one alert) until Flutterwave answers; then it ends as ruling 9 says', async () => {
+    const { user, plan, graceEnds } = await unconfirmedPlan();
+    const alerts: JobFailure[] = [];
+    // Still unreachable: the watch asks again, and the row stays unconfirmed.
+    expect(await watchOnly([user])).toEqual({
+      checked: 1,
+      found: 0,
+      missed: 0,
+      silent: 0,
+      unconfirmed: 0,
+      confirmed: 0,
+      failed: 1,
+    });
+    const end = new Date(graceEnds.getTime() + HOUR);
+    expect(await graceAt(user, end, alerts)).toEqual({
+      reminded: 0,
+      lapsed: 0,
+      onHold: 0,
+      held: 1,
+    });
+    expect((await row(plan.id)).status).toBe('grace');
+    expect(await stops(plan.provider)).toHaveLength(0);
+    expect(await subEvents(plan.id)).toEqual(['grace_started']);
+    // Its grace grant has ended all the same.
+    expect((await liveGrants(plan.id)).map((g) => g.ends.getTime())).toEqual([graceEnds.getTime()]);
+    // A later hour raises the same alert (one admin notification, by its key).
+    expect(await graceAt(user, new Date(end.getTime() + HOUR), alerts)).toMatchObject({ held: 1 });
+    expect(new Set(alerts.map((a) => JSON.stringify(a)))).toEqual(
+      new Set([
+        JSON.stringify({
+          job: 'billing.renewal_watch',
+          jobId: `renewal_unconfirmed:${plan.id}`,
+          reason: 'item_stuck',
+        }),
+      ]),
+    );
+
+    // An alert that cannot be raised is logged; the row is still held.
+    const quiet = recordingLogger();
+    expect(
+      await runBillingGrace(
+        {
+          database: worker,
+          logger: quiet,
+          notify: () => Promise.resolve(),
+          afterLapse: () => Promise.resolve(),
+          now: () => new Date(end.getTime() + 90 * 60_000),
+          notifier: { jobFailed: () => Promise.reject(new Error('down')) },
+        },
+        { onlyUsers: [user] },
+      ),
+    ).toMatchObject({ lapsed: 0, held: 1 });
+    expect(quiet.lines).toContainEqual({
+      level: 'warn',
+      message: 'billing.grace could not raise a renewal alert',
+      fields: { alert: 'renewal_unconfirmed', error: 'Error' },
+    });
+
+    // Flutterwave answers, with no charge: confirmed once, then the end of grace runs as ruling 9.
+    down.delete(emailOf(user));
+    expect(await watchOnly([user])).toMatchObject({ checked: 1, confirmed: 1, failed: 0 });
+    // Asked again before billing.sync has applied it: the hand-off is written once.
+    expect(await watchOnly([user])).toMatchObject({ checked: 1, confirmed: 0 });
+    expect(await run([await handOffOf(`${await missedId(plan.id)}:confirmed`)])).toMatchObject({
+      processed: 1,
+    });
+    expect(await subEvents(plan.id)).toEqual(['grace_started', 'billing_issue']);
+    alerts.length = 0;
+    expect(await graceAt(user, new Date(end.getTime() + 2 * HOUR), alerts)).toMatchObject({
+      lapsed: 1,
+      held: 0,
+    });
+    expect((await row(plan.id)).status).toBe('lapsed');
+    expect(await stops(plan.provider)).toHaveLength(1);
+    expect(alerts).toEqual([
+      { job: 'billing.renewal_watch', jobId: `renewal_silent:${plan.id}`, reason: 'item_stuck' },
+    ]);
+  });
+
+  test('P-1313: Flutterwave answers during grace; the grace then ends normally', async () => {
+    const { user, plan, graceEnds } = await unconfirmedPlan();
+    down.delete(emailOf(user));
+    expect(await watchOnly([user])).toMatchObject({ confirmed: 1 });
+    expect(await run([await handOffOf(`${await missedId(plan.id)}:confirmed`)])).toMatchObject({
+      processed: 1,
+    });
+    // A repeated confirmation adds nothing.
+    const [again] = await worker.sql<{ id: string }[]>`
+      INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
+      VALUES ('flutterwave', ${`renewal-missed:${plan.id}:again`}, 'subscription.renewal_missed', true,
+              ${JSON.stringify({ source: 'renewal_missed', data: { member_id: user, subscription_id: plan.id, period_end: plan.ends.toISOString(), reason: 'renewal_confirmed' } })}::jsonb)
+      RETURNING id::text AS id`;
+    events.push(again!.id);
+    expect(await run([again!.id])).toMatchObject({ processed: 1 });
+    expect(await subEvents(plan.id)).toEqual(['grace_started', 'billing_issue']);
+    const alerts: JobFailure[] = [];
+    expect(await graceAt(user, new Date(graceEnds.getTime() + HOUR), alerts)).toEqual({
+      reminded: 0,
+      lapsed: 1,
+      onHold: 0,
+      held: 0,
+    });
+    expect(await stops(plan.provider)).toHaveLength(1);
+    expect(alerts.map((a) => a.jobId)).toEqual([`renewal_silent:${plan.id}`]);
+  });
+
+  test('P-1313: a charge found late for a held row recovers it', async () => {
+    const { user, plan, graceEnds } = await unconfirmedPlan();
+    const alerts: JobFailure[] = [];
+    expect(await graceAt(user, new Date(graceEnds.getTime() + HOUR), alerts)).toMatchObject({
+      held: 1,
+    });
+    down.delete(emailOf(user));
+    const late = charge(user);
+    subscriptionOfCharge.set(late, plan.provider);
+    chargesByEmail.set(emailOf(user), [late]);
+    expect(await watchOnly([user])).toMatchObject({ checked: 1, found: 1, confirmed: 0 });
+    expect(await run(await watchHandOffs([late]))).toMatchObject({ processed: 1 });
+    const after = await row(plan.id);
+    expect(after.status).toBe('active');
+    expect(after.grace).toBeNull();
+    expect(await subEvents(plan.id)).toEqual(['grace_started', 'recovered']);
+    expect(await watchOnly([user])).toMatchObject({ checked: 0 });
+  });
+
+  test('P-1313: unconfirmed rows are asked in turn, longest unasked first, so rows that never get an answer cannot crowd out the rest (reviewer, #1258)', async () => {
+    // One more unanswerable unconfirmed row than a batch holds, each with its grace hand-off.
+    const count = RENEWAL_WATCH_BATCH + 1;
+    const ids = Array.from({ length: count }, () => crypto.randomUUID());
+    members.push(...ids);
+    for (const id of ids) down.add(emailOf(id));
+    await owner`
+      INSERT INTO users (id, email, first_name, status, onboarding_step)
+      SELECT id, 'rnw-' || id || '@example.invalid', 'Test', 'active', 10
+        FROM unnest(${ids}::uuid[]) AS id`;
+    // Grace ends one minute apart, in the order of `ids`: the last ends latest.
+    const subs = await owner<{ id: string; member: string; end: string }[]>`
+      INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                 environment, status, current_period_start, current_period_end,
+                                 grace_ends_at)
+      SELECT m.id, 'premium', ${premium.id}, 'flutterwave', (900000000 + m.n)::text, 'sandbox',
+             'grace', now() - interval '31 days' + m.n * interval '1 minute',
+             now() - interval '1 day' + m.n * interval '1 minute',
+             now() + interval '6 days' + m.n * interval '1 minute'
+        FROM unnest(${ids}::uuid[]) WITH ORDINALITY AS m(id, n)
+      RETURNING id::text AS id, user_id::text AS member, current_period_end::text AS end`;
+    await owner`
+      INSERT INTO subscription_events (subscription_id, event, from_plan, occurred_at, details)
+      SELECT id, 'grace_started', 'premium', now(), '{"store":"flutterwave","reason":"renewal_unconfirmed"}'::jsonb
+        FROM unnest(${subs.map((sub) => sub.id)}::uuid[]) AS id`;
+    const handOffs = await owner<{ id: string }[]>`
+      INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload, status)
+      SELECT 'flutterwave', 'renewal-missed:' || s.id || ':' || s.current_period_end::text,
+             'subscription.renewal_missed', true,
+             jsonb_build_object('source', 'renewal_missed', 'data',
+               jsonb_build_object('member_id', s.user_id, 'subscription_id', s.id,
+                                  'period_end', s.current_period_end::text,
+                                  'reason', 'renewal_unconfirmed')),
+             'processed'
+        FROM subscriptions s WHERE s.user_id = ANY(${ids}::uuid[])
+      RETURNING id::text AS id`;
+    events.push(...handOffs.map((h) => h.id));
+    const last = subs.find((sub) => sub.member === ids.at(-1))!;
+    const askedAt = async () =>
+      new Map(
+        (
+          await owner<{ sub: string; asked: string | null }[]>`
+            SELECT payload -> 'data' ->> 'subscription_id' AS sub, payload ->> 'asked_at' AS asked
+              FROM webhook_events WHERE id = ANY(${handOffs.map((h) => h.id)}::uuid[])`
+        ).map((r) => [r.sub, r.asked]),
+      );
+
+    // First run: a full batch, by grace end; the row whose grace ends latest waits.
+    expect(await watchOnly(ids)).toMatchObject({
+      checked: RENEWAL_WATCH_BATCH,
+      failed: RENEWAL_WATCH_BATCH,
+    });
+    let asked = await askedAt();
+    expect([...asked.values()].filter(Boolean)).toHaveLength(RENEWAL_WATCH_BATCH);
+    expect(asked.get(last.id)).toBeNull();
+
+    // Next run: never asked comes first, so it is asked now.
+    expect(await watchOnly(ids)).toMatchObject({ checked: RENEWAL_WATCH_BATCH });
+    asked = await askedAt();
+    expect(asked.get(last.id)).not.toBeNull();
+    expect([...asked.values()].filter(Boolean)).toHaveLength(count);
+    // It is not asked on a later run before every row asked earlier has had its turn again: the
+    // third run asks the 100 rows longest unasked, which leaves out the one asked in the second.
+    const second = asked.get(last.id);
+    await watchOnly(ids);
+    expect((await askedAt()).get(last.id)).toBe(second);
   });
 });

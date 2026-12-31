@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { IncidentLinkViewSchema } from '@1minitman/contracts';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import {
   adminAuditLog,
@@ -26,6 +27,7 @@ import {
   createPolicyStore,
   staticPolicySource,
 } from '../../platform/rate-limit';
+import { incidentLinkView } from '../network-incidents';
 import { generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import { alertMailKey, createAlertMailer } from './infrastructure/alert-mail';
 import { INVITE_RECIPIENT_COLUMN } from './infrastructure/admin-management-executors';
@@ -708,8 +710,12 @@ describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), ru
         status: 'open',
         ownerAdminId: null,
         createdBy: admin.adminId,
-        links: [{ type: 'admin_security_alert', id }],
+        links: [{ kind: 'security_alert', id }],
       });
+      // P-1352 (TRX-1127): the stored link is one the incident register can answer.
+      for (const link of incident!.links as Record<string, unknown>[]) {
+        expect(IncidentLinkViewSchema.safeParse(incidentLinkView(link)).success).toBe(true);
+      }
       expect(incident!.publicRef).toMatch(/^SI-\d{4,}$/);
       expect((await auditOf(body.incident_id)).map((a) => a.action)).toEqual([
         'security.incident.create',

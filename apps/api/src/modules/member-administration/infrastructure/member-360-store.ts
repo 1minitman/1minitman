@@ -163,6 +163,7 @@ const MEMBER_ROW_IDS: Record<MemberRowAuditTarget, (id: SQL) => SQL> = {
          WHERE kdt.user_id = ${id}`,
   entitlement_grant: (id) =>
     sql`SELECT keg.id::text FROM entitlement_grants keg WHERE keg.user_id = ${id}`,
+  feedback: (id) => sql`SELECT kfb.id::text FROM feedback kfb WHERE kfb.user_id = ${id}`,
   identity_link: (id) =>
     sql`SELECT kil.id::text FROM identity_links kil
          WHERE kil.user_id = ${id} OR kil.linked_user_id = ${id}`,

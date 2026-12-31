@@ -2014,6 +2014,8 @@ const app = createApp({
     memberTrustedContacts: createTrustedContacts({
       store: postgresTrustedContactsStore(database),
       smsGate,
+      // P-1283: the consent record carries the Privacy Policy version served (GAP-MOD16-25).
+      privacyVersion: privacyVersionFrom((kind, locale) => memberSetup.readLegal(kind, locale)),
     }),
     // MOD-13-API-03 (TRX-340): meet-ups through migration 0154's definers.
     memberMeetups: createMeetups({

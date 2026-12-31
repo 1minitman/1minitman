@@ -5028,6 +5028,8 @@ export interface components {
             app_version: string | null;
             /** Format: date-time */
             created_at: string;
+            /** Format: uuid */
+            ticket_id: string | null;
         };
         AdminFeedbackWeek: {
             week: string;
@@ -5035,6 +5037,10 @@ export interface components {
             week_start: string;
             count: number;
             average_rating: number;
+        };
+        AdminFeedbackTicket: {
+            /** Format: uuid */
+            ticket_id: string;
         };
         AdminGrantPage: {
             items: components["schemas"]["AdminGrant"][];
@@ -9031,6 +9037,17 @@ export interface components {
                 /** @description Why the hold ends (5–2000 characters): the release note and the request’s reason. */
                 note: string;
             };
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminLegalHoldReviewDate: {
+            /**
+             * Format: date-time
+             * @description The new review date, in the future (rule 27).
+             */
+            review_at: string;
+            /** @description Why the date changes (5–2000 characters): the request’s reason. */
+            reason: string;
             /** Format: uuid */
             approver_id?: string;
         };

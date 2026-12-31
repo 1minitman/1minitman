@@ -1,5 +1,6 @@
 import {
   adminFeedbackListRoute,
+  adminFeedbackTicketCreateRoute,
   adminHelpArticleApproveRoute,
   adminHelpArticleArchiveRoute,
   adminHelpArticleCreateRoute,
@@ -178,6 +179,14 @@ export const mountHelpAdminRoutes = (router: Router, deps: HelpAdminRoutesDeps):
   router.on('PATCH', '/support/macros/:id', macroGuard, requireIfMatch(), once);
   router.on('DELETE', '/support/macros/:id', macroGuard, once);
   router.on('GET', '/feedback', guards.requireAdmin(FEEDBACK_PERMISSION, { scoped: true }));
+  // P-1323 (GAP-MOD14-43): open a ticket from a feedback row; `support.tickets` asks for no
+  // reason or step-up (its seed), so none here.
+  router.on(
+    'POST',
+    '/feedback/:id/ticket',
+    guards.requireAdmin(FEEDBACK_PERMISSION, { scoped: true }),
+    once,
+  );
 
   const actor = (c: Context<AppEnv>, permission: string, reason: string): HelpAdminActor => ({
     adminId: currentAdmin(c).adminId,
@@ -399,6 +408,23 @@ export const mountHelpAdminRoutes = (router: Router, deps: HelpAdminRoutesDeps):
       } as never,
       200,
     );
+  });
+
+  // P-1323 (GAP-MOD14-43, [ADM A27] "Create ticket from feedback"): one `feedback` ticket per row.
+  router.openapi(adminFeedbackTicketCreateRoute, async (c) => {
+    const ctx = c as unknown as Context<AppEnv>;
+    const { store, scopesOf } = feedback();
+    const adminId = currentAdmin(ctx).adminId;
+    const opened = await store.openTicket(
+      {
+        adminId,
+        permission: FEEDBACK_PERMISSION,
+        context: auditContextFrom(ctx, { permissionKey: FEEDBACK_PERMISSION }),
+      },
+      await scopesOf(adminId, FEEDBACK_PERMISSION),
+      c.req.valid('param').id,
+    );
+    return c.json(opened as never, 201);
   });
 
   return router;
