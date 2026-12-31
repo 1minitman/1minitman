@@ -228,7 +228,7 @@ describe('the Premium trial (GAP-MOD10-38)', () => {
   });
 });
 
-describe('the trial needs the API and the store to agree (reviewer, #1285)', () => {
+describe('the trial needs the API and the store to agree (reviewer, pull request 1285)', () => {
   beforeEach(() => {
     jest.mocked(billingCalls.trial).mockResolvedValue(ELIGIBLE);
     packageFor.mockImplementation(async (_plan, _plans, _os, trial) => (trial ? TRIAL_PACK : PACK));

@@ -243,7 +243,7 @@ describe('the store sheet and what came of it', () => {
   });
 });
 
-describe("the store's own trial (reviewer, #1285)", () => {
+describe("the store's own trial (reviewer, pull request 1285)", () => {
   const product = (over: object) =>
     ({ identifier: 'premium_trial', introPrice: null, defaultOption: null, ...over }) as never;
   const intro = (price: number, unit: string, units: number, cycles = 1) => ({
