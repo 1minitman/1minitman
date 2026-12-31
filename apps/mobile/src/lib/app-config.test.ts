@@ -78,6 +78,10 @@ describe('the native plugins (P-0364)', () => {
       'android.permission.WRITE_EXTERNAL_STORAGE',
       'android.permission.READ_MEDIA_IMAGES',
     ]);
+    // P-1341: Google Play's purchase sheet needs BILLING, which the store SDK's manifest adds;
+    // nothing here may block it.
+    expect(config.android?.blockedPermissions).not.toContain('com.android.vending.BILLING');
+    expect(JSON.stringify(config.android ?? {})).not.toMatch(/vending\.BILLING/);
     // The purposes the app does use keep their text (the owner's copy, unchanged here).
     expect(plugin('expo-location')?.[1]).toMatchObject({
       locationWhenInUsePermission: LOCATION_PURPOSE,

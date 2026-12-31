@@ -94,5 +94,9 @@
   "billing.lapse.renew": "Renew instead",
   "billing.lapse.renewNote": "Your plan keeps going where you pay for it, and nothing is hidden.",
   "billing.purchase.unavailable": "Buying a plan isn't available in this app yet.",
-  "billing.payment.manageOnWeb": "Manage your payment on the 1minitman website."
+  "billing.payment.manageOnWeb": "Manage your payment on the 1minitman website.",
+  "billing.restore": "Restore purchases",
+  "billing.restore.requested": "We're checking the store for your purchases. Your plan updates here within a minute.",
+  "billing.restore.alreadyRequested": "We already checked the store for your purchases in the last hour. Your plan updates here once that's done.",
+  "billing.restore.storeFailed": "We couldn't reach the store. Check your connection and try again."
 }
