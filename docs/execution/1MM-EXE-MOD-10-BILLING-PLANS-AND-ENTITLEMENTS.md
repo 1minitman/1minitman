@@ -404,6 +404,13 @@ change reaches the site on the next publish [WEB W22]. Offer states stay hidden 
   `upsell` value [TR §8.1]. An unverified member goes to B0 first [UF §9].
 - **Store actions.** Change and cancel for store plans open the store; refunds follow rule 13 (iOS
   members are guided to Apple); "Restore purchases" calls the API [TR §4.6].
+- **Store packages (P-1341, TRX-1116; coordinator, 31 Dec 2026).** `GET /v1/plans` returns no
+  product id, so the app finds the RevenueCat package that sells a plan by name in the current
+  offering: `<plan code>_<interval>` (`premium_month`, `gold_month`), and `<plan code>_<interval>_trial`
+  for the Premium trial product (GAP-MOD10-38). The plan must also have a live price in the
+  platform's store in `GET /v1/plans` (none while its product id is a `TBD:` placeholder); either
+  missing, P5 or GD5 says the plan cannot be bought in the app. The owner names the packages so
+  when loading the store products. RevenueCat's app user id is the member's id (TRX-296).
 - **Offline.** Purchases and plan changes are never queued; they fail visibly with a retry. BL1 and
   BL2 show the last loaded data with the offline banner (MOD-00 ES5).
 - **Restricted and suspended.** Billing screens stay readable; the plan is paused while suspended
