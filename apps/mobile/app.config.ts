@@ -230,9 +230,10 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
       // notifications after a restart; the app schedules none (push needs nothing of it).
       // Unblock it if local notifications are ever scheduled.
       'android.permission.RECEIVE_BOOT_COMPLETED',
-      // P-1275: expo-screen-capture adds this for its screenshot listener (Android 14+); the app
-      // only prevents capture (`usePreventScreenCapture`), which needs no permission.
-      'android.permission.DETECT_SCREEN_CAPTURE',
+      // P-1369 (TRX-1144): DETECT_SCREEN_CAPTURE is NOT blocked. expo-screen-capture registers
+      // a screen-capture callback as soon as its module is created on Android 14+, whether or not
+      // the app listens for screenshots, and without the permission that call throws: the app
+      // stopped at start-up (P-1275 had blocked it). An install-time permission, no prompt.
     ],
   },
   web: { favicon: './assets/images/favicon.png' },
