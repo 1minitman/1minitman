@@ -1,8 +1,8 @@
 // The `conversation.closed` frame rule as cases (MOD-09-WRK-02, P-0497; coordinator, 14 Dec 2026).
-// The rule lives twice until GAP-MOD09-52 moves it to a shared package: in the API
-// (apps/api/src/modules/messaging/domain/close.ts, `closedFrames`) and in the worker
-// (apps/worker/src/realtime/closed-frames.ts). Both copies' tests run every case below, so the two
-// cannot drift apart unnoticed. Members are labels: `a` and `b` are the pair in stored order.
+// The rule is one function, `closedFrames` in ./closed-frames.ts, which the API and the worker both
+// import (GAP-MOD09-52, P-1371). Its own test and both apps' tests run every case below, and each
+// app's test checks it uses that function itself. Members are labels: `a` and `b` are the pair in
+// stored order.
 
 export type ClosedFrameMember = 'a' | 'b';
 

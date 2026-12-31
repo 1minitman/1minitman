@@ -735,6 +735,9 @@ GRANT EXECUTE ON FUNCTION record_store_trial(uuid, payment_provider_t, uuid, tim
 GRANT EXECUTE ON FUNCTION meetup_visible(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION meetup_share_view(sha256_hash) TO app_api;
 GRANT EXECUTE ON FUNCTION meetup_share_viewed(sha256_hash) TO app_api;
+-- 0366 (P-1365): who a meetup.updated frame goes to, and a pair's dates a block just cancelled, for the member API, the console's API and the worker.
+GRANT EXECUTE ON FUNCTION meetup_update_audience(uuid) TO app_api, app_admin_api, app_worker;
+GRANT EXECUTE ON FUNCTION meetup_pair_cancelled_now(uuid, uuid) TO app_api, app_admin_api, app_worker;
 -- Meet-up writes (migration 0154, P-0555, TRX-340): the member's only write paths for meet-ups,
 -- answers, proposals and cancels, and rule 29's cancel for a pair (MOD-09's block, in the blocker's
 -- request). meetup_actor_guard() and meetup_visible_to() have no grant: only these definers call them.

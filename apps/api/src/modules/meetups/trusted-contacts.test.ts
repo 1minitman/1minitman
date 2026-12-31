@@ -312,3 +312,46 @@ describe('LG4: trusted contacts', () => {
     expect(JSON.stringify(lines)).not.toContain(PHONE.slice(1));
   });
 });
+
+describe('trusted_contact.updated (P-1365, GAP-MOD13-11)', () => {
+  const ORIGIN = { ip: null, userAgent: null };
+  const sentBy = (store: TrustedContactsStore) => {
+    const sent: unknown[] = [];
+    const contacts = createTrustedContacts({
+      store,
+      privacyVersion: () => Promise.resolve(VERSION),
+      updated: (memberId, contactId, status) => {
+        sent.push({ memberId, contactId, status });
+        return Promise.resolve();
+      },
+    });
+    return { contacts, sent };
+  };
+
+  test('an add sends the new contact’s status to its member, once', async () => {
+    const { contacts, sent } = sentBy(fake().store);
+    await contacts.add(ME, { name: 'Sister', phone: '+2348000000001', channel: 'sms' }, ORIGIN);
+    expect(sent).toEqual([{ memberId: ME, contactId: ID, status: 'waiting_opt_in' }]);
+  });
+
+  test('a remove sends `removed` once; repeating it, or a refused remove, sends nothing', async () => {
+    let status = 'active';
+    const { contacts, sent } = sentBy(
+      fake({
+        read: () => Promise.resolve(row({ status })),
+        remove: () => {
+          status = 'removed';
+          return Promise.resolve(ok(undefined));
+        },
+      }).store,
+    );
+    await contacts.remove(ME, ID, ORIGIN);
+    await contacts.remove(ME, ID, ORIGIN);
+    expect(sent).toEqual([{ memberId: ME, contactId: ID, status: 'removed' }]);
+    const refused = sentBy(fake({ remove: () => Promise.resolve(no('not_found')) }).store);
+    await expect(refused.contacts.remove(ME, ID, ORIGIN)).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    expect(refused.sent).toEqual([]);
+  });
+});

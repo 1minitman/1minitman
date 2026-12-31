@@ -68,6 +68,7 @@ import {
   faceMatcherForMediaRun,
   faceReconcileForRun,
   faceTemplateDeleteForRun,
+  keptFacesForRun,
   livenessTemplateSettingsForRun,
   livenessVendorForRun,
   mediaProvidersForRun,
@@ -344,6 +345,8 @@ export const jobs: JobDefinition[] = [
     log: erasureLogFromProcess,
     // Read at run time, with no default: a missing APP_ENV must not read as `local` (fail closed).
     appEnv: () => process.env.APP_ENV,
+    // P-1363 (GAP-MOD06-38): a FaceId still kept on a face check session is deleted at AWS first.
+    faces: keptFacesForRun,
   }),
   // Member data exports (MOD-16-WRK-01, P-0691): the archive and its purge.
   createExportBuild({ storage: exportStorageFromProcess, media: mediaStorageFromProcess }),

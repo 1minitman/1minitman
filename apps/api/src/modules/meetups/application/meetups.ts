@@ -39,6 +39,12 @@ export interface MeetupsDeps {
     posted(actorId: string, groupId: string, messageId: string): Promise<void>;
     unpinned(actorId: string, groupId: string): Promise<void>;
   };
+  /**
+   * P-1365 (GAP-MOD13-11): `meetup.updated` after a write that changed the meet-up's status has
+   * committed; never for one that left it as it was. Absent, no frame goes; a failure never fails
+   * the member's request.
+   */
+  updated?: (actorId: string, meetupId: string, status: string) => Promise<void>;
 }
 
 export interface CreateMeetupBody {
@@ -205,6 +211,25 @@ export const detailView = (d: MeetupDetailRow, memberId: string) => {
 };
 
 export const createMeetups = (deps: MeetupsDeps) => {
+  /** The status the member reads now, or null when they read none (the write then refuses). */
+  const statusNow = async (memberId: string, meetupId: string) =>
+    deps.updated ? ((await deps.store.read(memberId, meetupId))?.status ?? null) : null;
+
+  /** P-1365: the frame when the status moved, after the commit; best effort. */
+  const changed = async (
+    memberId: string,
+    meetupId: string,
+    before: string | null,
+    after: string,
+  ) => {
+    if (!deps.updated || before === after) return;
+    try {
+      await deps.updated(memberId, meetupId, after);
+    } catch {
+      // Best effort (P-1365): a frame never fails the request.
+    }
+  };
+
   const read = async (memberId: string, meetupId: string) => {
     const row = await deps.store.read(memberId, meetupId);
     if (!row) throw new ProblemError('not_found');
@@ -267,6 +292,7 @@ export const createMeetups = (deps: MeetupsDeps) => {
     meetupId: string,
     body: { status: RsvpAnswer; added_to_calendar: boolean },
   ) => {
+    const before = await statusNow(memberId, meetupId);
     const written = await deps.store.respond(
       memberId,
       meetupId,
@@ -274,6 +300,7 @@ export const createMeetups = (deps: MeetupsDeps) => {
       body.added_to_calendar,
     );
     if (!written.ok) throw problemFor(written.refusal);
+    await changed(memberId, meetupId, before, written.value.meetupStatus);
     const rsvp = await deps.store.rsvp(memberId, meetupId);
     if (!rsvp) throw new ProblemError('not_found');
     return { rsvp: rsvpView(rsvp, memberId), meetup_status: written.value.meetupStatus };
@@ -281,11 +308,13 @@ export const createMeetups = (deps: MeetupsDeps) => {
 
   /** POST /v1/meetups/{id}/proposals (rule 6). */
   const propose = async (memberId: string, meetupId: string, body: { starts_at: string }) => {
+    const before = await statusNow(memberId, meetupId);
     const written = await deps.store.propose(memberId, meetupId, new Date(body.starts_at));
     if (!written.ok) throw problemFor(written.refusal);
     const proposal = await deps.store.proposal(memberId, written.value);
     if (!proposal) throw new ProblemError('not_found');
     const meetup = await read(memberId, meetupId);
+    await changed(memberId, meetupId, before, meetup.status);
     return { proposal: proposalView(proposal), meetup_status: meetup.status };
   };
 
@@ -295,13 +324,16 @@ export const createMeetups = (deps: MeetupsDeps) => {
     meetupId: string,
     body: { reason?: string | undefined },
   ) => {
+    const before = await statusNow(memberId, meetupId);
     const written = await deps.store.cancel(memberId, meetupId, body.reason ?? null);
     if (!written.ok) throw problemFor(written.refusal);
     const { groupId, cardUnpinned } = written.value;
     if (groupId && cardUnpinned) {
       await deps.groupCards?.unpinned(memberId, groupId).catch(() => {});
     }
-    return meetupView(await read(memberId, meetupId), memberId);
+    const after = await read(memberId, meetupId);
+    await changed(memberId, meetupId, before, after.status);
+    return meetupView(after, memberId);
   };
 
   /**
@@ -311,7 +343,15 @@ export const createMeetups = (deps: MeetupsDeps) => {
   const cancelMeetupsForPair = async (memberId: string, otherId: string) => {
     const written = await deps.store.cancelForPair(memberId, otherId);
     if (!written.ok) throw problemFor(written.refusal);
-    return written.value;
+    // P-1365: each date this cancelled, to whoever can still read it (after a block, its creator).
+    for (const meetupId of written.value.cancelled) {
+      try {
+        await deps.updated?.(memberId, meetupId, 'cancelled');
+      } catch {
+        // Best effort (P-1365): a frame never fails the request.
+      }
+    }
+    return written.value.count;
   };
 
   const ownCheckin = async (memberId: string, meetupId: string) => {

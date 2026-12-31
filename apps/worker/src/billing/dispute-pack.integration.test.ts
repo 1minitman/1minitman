@@ -3,7 +3,15 @@ import { createDatabase, type Database } from '@1minitman/db';
 import { startLocalS3 } from '@1minitman/storage/testing';
 import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
-import { disputePackKey, runDisputePacks } from './dispute-pack';
+import { postgresFailureNotifier } from '../platform/failure-notifier';
+import { testAdminHolding } from '../platform/test-admins';
+import {
+  DISPUTE_PACK_ALERT_AFTER,
+  DISPUTE_PACK_BATCH,
+  DISPUTE_PACK_JOB,
+  disputePackKey,
+  runDisputePacks,
+} from './dispute-pack';
 
 // P-1330 (TRX-1104; GAP-MOD10-81) on PostgreSQL with a stand-in bucket: a declined dispute's kept
 // evidence sections are rendered once and stored, and `evidence_pdf_storage_key` is set; an
@@ -143,5 +151,75 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('dispute evidence pack PDF
       await runDisputePacks({ database: worker, target: null }, { onlyDisputes: [declined] }),
     ).toEqual({ rendered: 0, failed: 0 });
     expect(await keyOf(declined)).toBeNull();
+  });
+  test('P-1356: 50 disputes that always fail do not block the 51st; the next run takes it first', async () => {
+    const all: string[] = [];
+    for (let i = 0; i < DISPUTE_PACK_BATCH + 1; i += 1) all.push(await dispute('declined'));
+    const failing = new Set(all.slice(0, DISPUTE_PACK_BATCH));
+    const last = all[DISPUTE_PACK_BATCH]!;
+    const s3 = startLocalS3();
+    const target = {
+      endpoint: s3.endpoint,
+      credentials: { ...s3.credentials, region: 'auto' },
+      bucket: 'evidence',
+      fetch: (async (input: string | URL | Request, init?: RequestInit) =>
+        [...failing].some((id) => String(input).includes(id))
+          ? new Response(null, { status: 500 })
+          : fetch(input, init)) as typeof fetch,
+    };
+    const only = { onlyDisputes: all };
+    try {
+      // The first run takes the 50 oldest, never tried: all fail, the 51st is not reached.
+      expect(await runDisputePacks({ database: worker, target }, only)).toEqual({
+        rendered: 0,
+        failed: DISPUTE_PACK_BATCH,
+      });
+      expect(await keyOf(last)).toBeNull();
+      // The next run takes the never-tried 51st first.
+      const second = await runDisputePacks({ database: worker, target }, only);
+      expect(second.rendered).toBe(1);
+      expect(await keyOf(last)).not.toBeNull();
+    } finally {
+      await s3.stop();
+    }
+  });
+
+  test('P-1356: the fifth failure in a row raises one alert, none before and none again; a success resets the count', async () => {
+    const watcher = await testAdminHolding(worker.sql, ['jobs.read']);
+    const stuck = await dispute('declined');
+    const s3 = startLocalS3();
+    let failing = true;
+    const target = {
+      endpoint: s3.endpoint,
+      credentials: { ...s3.credentials, region: 'auto' },
+      bucket: 'evidence',
+      fetch: (async (input: string | URL | Request, init?: RequestInit) =>
+        failing ? new Response(null, { status: 500 }) : fetch(input, init)) as typeof fetch,
+    };
+    const deps = { database: worker, target, notifier: postgresFailureNotifier(worker) };
+    const only = { onlyDisputes: [stuck] };
+    const failuresOf = async () =>
+      (
+        await owner<{ n: number }[]>`
+          SELECT evidence_pdf_failures AS n FROM disputes WHERE id = ${stuck}::uuid`
+      )[0]!.n;
+    const alerts = () => watcher.jobFailed(DISPUTE_PACK_JOB, `dispute-pack:${stuck}`);
+    try {
+      for (let run = 1; run < DISPUTE_PACK_ALERT_AFTER; run += 1) {
+        await runDisputePacks(deps, only);
+      }
+      expect(await failuresOf()).toBe(DISPUTE_PACK_ALERT_AFTER - 1);
+      expect(await alerts()).toBe(0);
+      await runDisputePacks(deps, only);
+      expect(await alerts()).toBe(1);
+      await runDisputePacks(deps, only);
+      expect(await alerts()).toBe(1);
+      failing = false;
+      expect(await runDisputePacks(deps, only)).toEqual({ rendered: 1, failed: 0 });
+      expect(await failuresOf()).toBe(0);
+    } finally {
+      await s3.stop();
+      await watcher.remove();
+    }
   });
 });

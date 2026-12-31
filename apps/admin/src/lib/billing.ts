@@ -7,6 +7,7 @@ import {
   REVIEW_FLAGS,
   TRIAL_FLAGS,
 } from '@1minitman/contracts';
+import { formatCharged, formatUsd } from '@1minitman/i18n';
 import type { z } from 'zod';
 
 // Admin spec A19's ledger (MOD-10-ADM-01, P-0888; MOD-10 plan §4.1; TRX-663; coordinator rulings
@@ -179,14 +180,12 @@ export const invoiceQuery = (search: InvoiceSearch, cursor?: string) => ({
 export const isFiltered = (search: object) =>
   Object.entries(search).some(([key, value]) => key !== 'oldest' && value !== undefined);
 
-/** US cents as dollars, two decimals, never summed across currencies ("$9.75"; "−$1.67"). */
-export const usd = (cents: number) => {
-  const amount = (Math.abs(cents) / 100).toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return `${cents < 0 ? '−' : ''}$${amount}`;
-};
+/**
+ * US cents in the brand format, two decimals and thousands grouped, never summed across currencies
+ * ("$9.75", "$1,000.00", "-$1.67"): the shared `formatUsd` (P-1373, TRX-1148; owner, 31 Dec 2026),
+ * so the console writes money as the API, the web app and the app do.
+ */
+export const usd = (cents: number) => formatUsd(Math.round(cents));
 
 /** The same amount in words, for a screen reader ("9 dollars 75 cents"). */
 export const usdWords = (cents: number) => {
@@ -197,33 +196,13 @@ export const usdWords = (cents: number) => {
 };
 
 /**
- * How many decimal places `currency` has (ISO 4217: JPY 0, NGN 2, KWD 3), from the engine's own
- * currency data; an unknown code is taken as 2 (P-1094, survey A-3).
+ * The local charge as the provider took it, for reference only (never summed): the shared
+ * `formatCharged` (P-1373), so it reads as the API's `charged_display` does: the amount by the
+ * currency's own ISO 4217 exponent, the whole part grouped, then the code ("15,600.00 NGN",
+ * "1,200 JPY", "1.250 KWD"). Nothing when either is missing or the code is not a known currency.
  */
-export const minorDigits = (currency: string): number => {
-  try {
-    return (
-      new Intl.NumberFormat('en-US', { style: 'currency', currency }).resolvedOptions()
-        .maximumFractionDigits ?? 2
-    );
-  } catch {
-    return 2;
-  }
-};
-
-/**
- * The local charge as the provider took it, for reference only (never summed): the amount in the
- * currency's minor units, scaled by that currency's own exponent and shown with its decimals
- * ("JPY 1,200", "NGN 4,500.00", "KWD 1.250"), and its code.
- */
-export const chargedText = (minor: number | null, currency: string | null) => {
-  if (minor === null || currency === null) return null;
-  const digits = minorDigits(currency);
-  return `${currency} ${(minor / 10 ** digits).toLocaleString('en-US', {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  })}`;
-};
+export const chargedText = (minor: number | null, currency: string | null) =>
+  formatCharged(minor, currency);
 
 /** "billedVia decides every action": the stores bill these, so our server changes nothing. */
 export const isStoreBilled = (provider: string) =>

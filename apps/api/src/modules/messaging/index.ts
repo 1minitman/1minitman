@@ -119,7 +119,8 @@ export type { AnswerContext, DirectSpecStore, InboxRow } from './application/dir
 export { mountDirectSpecRoutes, type DirectSpecRoutesDeps } from './http/direct-spec-routes';
 export { postgresDirectSpecStore, requestsCodec } from './infrastructure/direct-spec-store';
 // MOD-08-API-09 (P-0453, TRX-266): unmatch and the one close path (closeConversation for MOD-09).
-export { closedFrames, type ClosedFrame } from './domain/close';
+// The conversation.closed frame rule lives in @1minitman/db, shared with the worker (P-1371).
+export { closedFrames, type ClosedFrame } from '@1minitman/db';
 export {
   createConversationCloser,
   type ConversationCloser,

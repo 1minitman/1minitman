@@ -34,6 +34,12 @@ export interface AdminEventsRoutesDeps {
   scopesOf: (adminId: string, permission: string) => Promise<Scope[]>;
   /** Absent (documents, tests of other modules): every route answers 503. */
   events?: AdminEvents;
+  /**
+   * P-1365 (GAP-MOD13-11): `meetup.updated` (`cancelled`) after a cancel has committed. A second
+   * cancel is 409 and an idempotent replay never reaches the handler, so each cancel sends once.
+   * Absent, no frame goes; a failure never fails the request.
+   */
+  cancelled?: (meetupId: string) => Promise<void>;
 }
 
 export const mountAdminEventsRoutes = (router: Router, deps: AdminEventsRoutesDeps): Router => {
@@ -72,14 +78,14 @@ export const mountAdminEventsRoutes = (router: Router, deps: AdminEventsRoutesDe
   router.openapi(adminMeetupEventCancelRoute, async (c) => {
     const store = service();
     const { reason, ...input } = c.req.valid('json');
-    return c.json(
-      (await store.cancelEvent(
-        await actor(c, EVENTS_PERMISSION, reason),
-        c.req.valid('param').id,
-        input,
-      )) as never,
-      200,
-    );
+    const id = c.req.valid('param').id;
+    const body = await store.cancelEvent(await actor(c, EVENTS_PERMISSION, reason), id, input);
+    try {
+      await deps.cancelled?.(id);
+    } catch {
+      // Best effort (P-1365): a frame never fails the request.
+    }
+    return c.json(body as never, 200);
   });
 
   router.openapi(adminVenuesListRoute, async (c) => {
