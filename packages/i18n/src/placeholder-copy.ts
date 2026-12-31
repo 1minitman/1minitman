@@ -375,8 +375,9 @@ export const PLACEHOLDER_COPY = {
   'likesFilter.applyCount': 'GAP-STD17-05',
   'pm1.upload.refused.too_long_seconds': 'GAP-STD17-05',
   'requests.daysLeftCount': 'GAP-STD17-05',
-  // GAP-MOD10-122: 19 (P-1110, the words when the app offers no web purchase or payment link;
-  // P-1341, BL1's "Restore purchases" and its three outcomes, and P5 and GD5's pay states)
+  // GAP-MOD10-122: 22 (P-1110, the words when the app offers no web purchase or payment link;
+  // P-1341, BL1's "Restore purchases" and its three outcomes, P5 and GD5's pay states, and the
+  // Premium trial offer)
   'billing.purchase.unavailable': 'GAP-MOD10-122',
   'billing.payment.manageOnWeb': 'GAP-MOD10-122',
   'billing.restore': 'GAP-MOD10-122',
@@ -396,6 +397,9 @@ export const PLACEHOLDER_COPY = {
   'billing.pay.offline': 'GAP-MOD10-122',
   'billing.pay.done': 'GAP-MOD10-122',
   'billing.pay.planFallback': 'GAP-MOD10-122',
+  'billing.pay.trial': 'GAP-MOD10-122',
+  'billing.pay.startTrial': 'GAP-MOD10-122',
+  'billing.trial.start': 'GAP-MOD10-122',
   // GAP-MOD16-68: 2 (P-1111, the legal viewer's version and effective-date lines)
   'legal.version': 'GAP-MOD16-68',
   'legal.versionEffective': 'GAP-MOD16-68',
