@@ -377,6 +377,23 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     expect(statuses).toEqual([202, 202, 429]);
   });
 
+  // P-1332 (TRX-1106): an address that is not one is stored as null, and the start goes on.
+  test('P-1332: a malformed caller address starts a reset; the reset and its code keep no address', async () => {
+    const { email, id } = await member();
+    // Five parts: it passes a character filter, but it is not an address.
+    const bad = { 'cf-connecting-ip': '198.51.100.7.1' };
+    expect((await post('start', { email }, app, bad)).status).toBe(202);
+    const [row] = await admin.db.execute<{ resets: number; reset_ips: number; code_ips: number }>(
+      sql`SELECT count(*)::int AS resets, count(r.requested_ip)::int AS reset_ips,
+                 count(c.ip)::int AS code_ips
+            FROM password_resets r JOIN otp_challenges c ON c.id = r.otp_challenge_id
+           WHERE r.user_id = ${id}::uuid`,
+    );
+    expect(row).toEqual({ resets: 1, reset_ips: 0, code_ips: 0 });
+    // The code it sent still verifies.
+    expect((await post('verify', { email, code: codeFor(email) }, app, bad)).status).toBe(200);
+  });
+
   test('verify: a wrong code says so alike for an account and for nobody; a right one gives a token once', async () => {
     const { email } = await member();
     const nobody = address();

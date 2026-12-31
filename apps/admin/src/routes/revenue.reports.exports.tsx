@@ -18,6 +18,7 @@ import { SentNotices, useSent } from '../access/rbac-ui';
 import { isStepUpCancelled, useStepUp } from '../auth/step-up';
 import { api } from '../lib/api';
 import { exportReasonError } from '../lib/audit-export';
+import { useDisplayZone } from '../lib/display-zone';
 import { t, type MessageKey } from '../lib/i18n';
 import { useActionKey } from '../lib/idempotency';
 import { call, problemMessage, problemOf } from '../lib/problem';
@@ -53,7 +54,8 @@ const rangeError = (from: string, to: string, today: string): MessageKey | undef
 
 function ReportExports() {
   const { holds } = useHolds();
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // P-1348: the console's display zone (admin.display_timezone), else the browser's.
+  const { zone } = useDisplayZone();
   const canRevenue = holds('analytics.export');
   const canLedger = holds('billing.export');
   return (
