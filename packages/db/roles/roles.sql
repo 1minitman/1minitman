@@ -110,6 +110,9 @@ GRANT SELECT, DELETE ON waitlist_unsubscribe_tokens TO app_worker;
 -- worker removes expired ones in `retention.purge`.
 REVOKE ALL ON waitlist_rejoins FROM app_api, app_admin_api, app_worker;
 GRANT SELECT, DELETE ON waitlist_rejoins TO app_worker;
+-- Resend bounce and complaint suppressions (migration 0362, P-1354): the worker writes them only
+-- through record_email_suppression(); it keeps SELECT for the send-time check and the broadcast plan.
+REVOKE INSERT ON email_suppressions FROM app_worker;
 -- Trust signals are never shown to members (MOD-09 rule 33, migration 0098, TRX-275): the member
 -- API only writes them; the admin API and the worker read them.
 REVOKE SELECT, UPDATE, DELETE ON trust_signals FROM app_api;
@@ -476,6 +479,9 @@ GRANT EXECUTE ON FUNCTION mark_likes_seen(uuid[]) TO app_api;
 GRANT EXECUTE ON FUNCTION issue_email_unsubscribe_token(uuid, text, sha256_hash) TO app_worker;
 GRANT EXECUTE ON FUNCTION email_unsubscribe_target(sha256_hash) TO app_api;
 GRANT EXECUTE ON FUNCTION suppress_marketing_email(uuid) TO app_api;
+-- P-1354 (TRX-1129, migration 0362): notifications.deliver puts a Resend hard bounce or complaint on
+-- the suppression list only through this definer.
+GRANT EXECUTE ON FUNCTION record_email_suppression(citext, text) TO app_worker;
 -- P-1159 (TRX-933; migration 0337) · The member's own users.last_active_at, at most once in 15
 -- minutes, from startSession and refresh. Granted here too: a fresh cluster runs the migrations
 -- before this file creates app_api, so the migration's own grant is skipped there.

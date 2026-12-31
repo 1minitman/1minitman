@@ -9,6 +9,7 @@ import {
   migrationUrl,
   workerUrl,
 } from '../platform/test-database';
+import type { RetentionOutput } from '../platform/job';
 import { recordingLogger } from '../platform/test-support';
 import { partitionsRetain, purgeExpiredRows } from './partitions-retain';
 
@@ -101,7 +102,15 @@ describe.skipIf(!ready)('partitions.retain', () => {
     'drops only partitions whose month is past retention, and a rerun changes nothing',
     locking(async () => {
       const logger = recordingLogger();
-      await partitionsRetain.handle({}, { database: worker, logger });
+      const output = (await partitionsRetain.handle(
+        {},
+        { database: worker, logger },
+      )) as RetentionOutput;
+      // P-1336: a rule whose table dropped a partition is left out (its rows were not counted);
+      // the messages tables count under no rule of this job.
+      expect(output.rows_affected).not.toHaveProperty('feed_notifications');
+      expect(output.rows_affected).not.toHaveProperty('request_logs');
+      expect(output.rows_affected).not.toHaveProperty('messages');
 
       expect(await exists(`api_request_samples_p${suffix(OLD)}`)).toBe(false);
       expect(await exists(`api_request_samples_p${suffix(monthsAgo(2))}`)).toBe(false);

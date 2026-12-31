@@ -1,5 +1,5 @@
 import type { Database } from '@1minitman/db';
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 
 // `messages.purge` (MOD-08-WRK-04, P-0457; TRX-268; GAP-MOD08-07, GAP-MOD08-31): hourly,
 // destructive, never run on demand (worker_jobs, migration 0007). Each pass runs inside
@@ -80,7 +80,7 @@ export const purgeMessages = async (
 
 export const messagesPurge = defineJob({
   name: 'messages.purge',
-  async handle(_payload, { database, logger, signal }) {
+  async handle(_payload, { database, logger, signal }): Promise<RetentionOutput> {
     const outcome = await purgeMessages(database, signal ? { signal } : {});
     if (outcome.off > 0) {
       logger.info('messages purge: retention not configured for some passes', { off: outcome.off });
@@ -94,5 +94,9 @@ export const messagesPurge = defineJob({
       media_checked: outcome.mediaChecked,
       batches: outcome.batches,
     });
+    // P-1336 (GAP-MOD16-56): messages deleted plus deleted messages' bodies erased. The client id
+    // count adds `message_client_ids` and `group_message_client_ids` together (pass c and c2 of
+    // `purge_messages()`), so it cannot be split per rule: both are left out (unknown), not guessed.
+    return { rows_affected: { messages: outcome.deleted + outcome.erased } };
   },
 });

@@ -24,11 +24,13 @@ describe('the job', () => {
     const logger = recordingLogger();
     const controller = new AbortController();
     controller.abort();
-    await safetyLocationPurge.handle({}, {
+    const output = await safetyLocationPurge.handle({}, {
       database: {} as Database,
       logger,
       signal: controller.signal,
     } as never);
+    // P-1336: stopped at once, so no location was cleared.
+    expect(output).toEqual({ rows_affected: { checkin_location: 0 } });
     expect(logger.lines.find((l) => l.message === 'check-in locations purged')?.fields).toEqual({
       cleared: 0,
       batches: 0,

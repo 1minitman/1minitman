@@ -239,7 +239,10 @@ describe.skipIf(!databaseTestsReady)('liveness.purge', () => {
     const job = createLivenessPurge({ vendor: () => recordingVendor(new Set()).vendor });
     expect(job.name).toBe('liveness.purge');
     const logger = recordingLogger();
-    await job.handle({}, { database: worker, logger, signal: aborted.signal });
+    // P-1336: stopped before any video, so the rule's count is 0.
+    expect(await job.handle({}, { database: worker, logger, signal: aborted.signal })).toEqual({
+      rows_affected: { liveness_media: 0 },
+    });
     expect(logger.lines.at(-1)?.message).toBe('liveness.purge finished');
     expect(livenessVendorFromProcess().name).toBe('placeholder');
   });
