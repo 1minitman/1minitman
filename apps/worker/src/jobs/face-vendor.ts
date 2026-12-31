@@ -1,9 +1,11 @@
 import type { Database } from '@1minitman/db';
+import type { KeptFaces } from '../erasure/kept-faces';
 import { placeholderProvidersFromProcess } from '../media/placeholders';
 import type { FaceMatcher, MediaProviders } from '../media/ports';
 import {
   awsLivenessVendor,
   awsTemplateSource,
+  fieldCipherFromEnv,
   faceMatcherForRun,
   rekognitionFromEnv,
 } from '../verification/aws-face';
@@ -77,3 +79,9 @@ export const faceMatcherForMediaRun = (
   database: Database,
   env: Record<string, string | undefined> = process.env,
 ): FaceMatcher => mediaProvidersForRun(database, env).faceMatcher;
+
+/** erasure.run (P-1363, GAP-MOD06-38): the deletion and field cipher for a FaceId kept on a session. */
+export const keptFacesForRun = (
+  database: Database,
+  env: Record<string, string | undefined> = process.env,
+): KeptFaces => ({ vendor: livenessVendorForRun(database, env), cipher: fieldCipherFromEnv(env) });
