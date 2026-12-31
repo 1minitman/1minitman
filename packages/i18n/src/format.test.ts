@@ -51,6 +51,20 @@ describe('formatting by 1MM-STD-17 §6 (P-1083)', () => {
     ]);
     expect(() => formatUsd(1.5)).toThrow();
   });
+
+  test('P-1373: thousands grouped with commas, the same in every locale (owner, 31 Dec 2026)', () => {
+    expect(
+      [99_999, 100_000, 123_456, 100_000_000, 123_456_789_01, -100_000, -123_456].map(formatUsd),
+    ).toEqual([
+      '$999.99',
+      '$1,000.00',
+      '$1,234.56',
+      '$1,000,000.00',
+      '$123,456,789.01',
+      '-$1,000.00',
+      '-$1,234.56',
+    ]);
+  });
 });
 
 // P-1085 (TRX-861): plurals.
@@ -134,12 +148,32 @@ describe('P-1331: formatCharged (TRX-030, GAP-STD15-02)', () => {
     ]).toEqual([
       '$9.75',
       '$9.75',
-      '15000.00 NGN',
+      '15,000.00 NGN',
       '0.05 NGN',
       '500 JPY',
       '12.345 KWD',
       '-2.50 EUR',
       '0.00 GHS',
+    ]);
+  });
+
+  test('P-1373: the whole part grouped with commas, then the code', () => {
+    expect([
+      formatCharged(100_000_000, 'NGN'),
+      formatCharged(-1_500_000, 'NGN'),
+      formatCharged(1_200, 'JPY'),
+      formatCharged(1_234_567, 'JPY'),
+      formatCharged(1_234_567, 'KWD'),
+      formatCharged(99_999, 'NGN'),
+      formatCharged(100_000, 'USD'),
+    ]).toEqual([
+      '1,000,000.00 NGN',
+      '-15,000.00 NGN',
+      '1,200 JPY',
+      '1,234,567 JPY',
+      '1,234.567 KWD',
+      '999.99 NGN',
+      '$1,000.00',
     ]);
   });
 

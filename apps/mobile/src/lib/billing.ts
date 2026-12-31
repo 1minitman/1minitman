@@ -6,6 +6,7 @@ import {
   MemberTrialSchema,
   TrialEligibilitySchema,
 } from '@1minitman/contracts';
+import { formatUsd } from '@1minitman/i18n';
 import { z } from 'zod';
 import { api, parseResponse } from './api';
 import { dateLocale } from './format';
@@ -178,9 +179,13 @@ export const longDate = (iso: string, locale: string): string =>
     new Date(iso),
   );
 
-/** Amounts are US cents (rule 16): "$12.99"; a refund shows as a negative amount. */
-export const money = (cents: number, locale: string): string =>
-  new Intl.NumberFormat(tagOf(locale), { style: 'currency', currency: 'USD' }).format(cents / 100);
+/**
+ * Amounts are US cents (rule 16), in the brand format in every language: "$12.99", "$1,000.00",
+ * a refund as "-$5.00" (1MM-STD-17 §6; P-1373, TRX-1148: the shared `formatUsd`, as the API, the
+ * web app and the console write money). The locale is kept for the callers; the French currency
+ * format is GAP-STD17-02.
+ */
+export const money = (cents: number, _locale?: string): string => formatUsd(Math.round(cents));
 
 /**
  * The web checkout the app may open to buy or renew a plan (P-1110, TRX-884): `billing.web_app_url`

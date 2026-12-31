@@ -107,7 +107,7 @@ describe('money', () => {
       '$8.08',
       '$0.00',
       '$1,234.56',
-      '−$1.67',
+      '-$1.67',
     ]);
   });
 
@@ -117,12 +117,13 @@ describe('money', () => {
     expect(usdWords(-167)).toBe('minus 1 dollar 67 cents');
   });
 
-  it('the local charge for reference: two decimals and the currency, or nothing', () => {
-    expect(chargedText(1560000, 'NGN')).toBe('NGN 15,600.00');
+  it('the local charge for reference: grouped, then the code, as the API writes it (P-1373)', () => {
+    expect(chargedText(1560000, 'NGN')).toBe('15,600.00 NGN');
     // P-1094 (survey A-3): each currency's own exponent, not a blanket 100.
-    expect(chargedText(1200, 'JPY')).toBe('JPY 1,200');
-    expect(chargedText(1250, 'KWD')).toBe('KWD 1.250');
-    expect(chargedText(999, 'XXQ')).toBe('XXQ 9.99');
+    expect(chargedText(1200, 'JPY')).toBe('1,200 JPY');
+    expect(chargedText(1250, 'KWD')).toBe('1.250 KWD');
+    // A code no currency table knows: nothing, as the API's charged_display.
+    expect(chargedText(999, 'XXQ')).toBeNull();
     expect(chargedText(null, 'NGN')).toBeNull();
     expect(chargedText(500, null)).toBeNull();
   });

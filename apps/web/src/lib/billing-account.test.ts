@@ -117,10 +117,10 @@ describe('BL2 (P-0904)', () => {
     expect(usd(-250)).toBe('-$2.50');
   });
 
-  test('the charged amount in its own currency and decimals; nothing for USD or none', () => {
-    // Intl keeps the code with its amount by a no-break space.
-    expect(charged(375_000, 'NGN')?.replace(/\u00a0/g, ' ')).toBe('NGN 3,750.00');
-    expect(charged(500, 'jpy')?.replace(/\u00a0/g, ' ')).toBe('JPY 500');
+  test('the charged amount in its own currency and decimals, grouped, then the code (P-1373); nothing for USD or none', () => {
+    expect(charged(375_000, 'NGN')).toBe('3,750.00 NGN');
+    expect(charged(500, 'jpy')).toBe('500 JPY');
+    expect(charged(123_456_700, 'NGN')).toBe('1,234,567.00 NGN');
     expect(charged(250, 'USD')).toBeNull();
     expect(charged(null, 'NGN')).toBeNull();
     expect(charged(100, null)).toBeNull();

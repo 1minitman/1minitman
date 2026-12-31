@@ -724,7 +724,7 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
       transaction: {
         charged_amount_minor: 1462500,
         charged_currency: 'NGN',
-        charged_display: '14625.00 NGN',
+        charged_display: '14,625.00 NGN',
       },
     });
     expect((await get(finance, `/billing/transactions/${plain}`)).body).toMatchObject({
