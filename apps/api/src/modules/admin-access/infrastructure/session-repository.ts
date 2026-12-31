@@ -85,6 +85,8 @@ export const loginAttemptConditions = (filter: LoginAttemptFilter): SQL[] => {
   if (filter.from) conditions.push(gte(adminLoginAttempts.createdAt, filter.from));
   if (filter.to) conditions.push(lt(adminLoginAttempts.createdAt, filter.to));
   if (filter.network) {
+    // Already parsed: the route takes `network` through `AdminLoginNetworkSchema` (an address or
+    // a CIDR block), so it reaches the cast only in a form `inet` takes.
     conditions.push(sql`${adminLoginAttempts.ip} <<= ${filter.network}::inet`);
   }
   return conditions;

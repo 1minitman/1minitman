@@ -16,6 +16,7 @@ import type { Caller, SignInFactor, SignInRepository } from '../application/sign
 import type { AlertMailer } from './alert-mail';
 import { withAuditedAdminTx, type AuditContext } from './audit-writer';
 import { clampReauthWindowMinutes, reauthWindowFromConfig } from './pipeline-ports';
+import { inetOrNull } from '../../../platform/inet';
 
 // Database side of sign-in (MOD-01-API-04b). Attempts are written on the admin pool outside any
 // audit transaction: a refused step must still leave its row (rule 9).
@@ -166,7 +167,7 @@ export const createSignInRepository = (
     },
     async consumeRecoveryCode(adminId, digest, ip) {
       const rows = await db.execute<{ ok: boolean }>(
-        sql`SELECT admin_consume_recovery_code(${adminId}, ${Buffer.from(digest)}, ${ip}::inet) AS ok`,
+        sql`SELECT admin_consume_recovery_code(${adminId}, ${Buffer.from(digest)}, ${inetOrNull(ip)}::inet) AS ok`,
       );
       return rows[0]?.ok === true;
     },

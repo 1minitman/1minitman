@@ -263,6 +263,16 @@ describe.skipIf(!ready)('IP rules on PostgreSQL (MOD-17-API-04)', () => {
       ),
     ).toMatchObject({ state: 'live', cidr });
 
+    // P-1355: an address the schema does not take is refused before any inet cast (422).
+    for (const bad of ['fe80::1%eth0', '999.1.1.1', '198.19.0.0/24']) {
+      const refused = await call(
+        reader,
+        'GET',
+        `/network/ip-rules?contains=${encodeURIComponent(bad)}&state=live`,
+      );
+      expect({ bad, status: refused.status }).toEqual({ bad, status: 422 });
+    }
+
     const audits = await auditsOf(approvalId);
     expect(audits.map((a) => a.action)).toContain('security.ip_rule.create');
     const executed = audits.find((a) => a.action === 'security.ip_rule.create')!;

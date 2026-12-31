@@ -675,6 +675,23 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     },
   );
 
+  test('P-1355: a recovery code is used from an address inet does not take, the use kept without it', async () => {
+    const admin = await makeAdmin('recovery-zone');
+    const { codes, digests } = newRecoveryCodes();
+    await withAdminTx(database, (tx) =>
+      tx.execute(
+        sql`SELECT admin_issue_recovery_codes(${admin.adminId}::uuid, ARRAY[${sql.join(
+          digests.map((d) => sql`${Buffer.from(d)}::bytea`),
+          sql`, `,
+        )}])`,
+      ),
+    );
+    const from = 'fe80::1%eth0';
+    const pending = cookiesOf(await signInPassword(admin.email, from));
+    const res = await call('/auth/recovery-code', { code: codes[0]! }, from, pending);
+    expect(res.status).toBe(204);
+  });
+
   test('a recovery code signs in once, for factor enrolment only (rule 15)', async () => {
     const admin = await makeAdmin('recovery');
     const { codes, digests } = newRecoveryCodes();
@@ -2730,6 +2747,16 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
           'g',
         ]);
         expect(keysOf(await list(`network=${encodeURIComponent(`${net}::2`)}`))).toEqual(['b']);
+        // P-1355: a network the schema does not take is refused before any inet cast (422).
+        for (const bad of ['fe80::1%eth0', '999.1.1.1', '10.0.0.0/33']) {
+          const refused = await send(
+            'GET',
+            `/admin-login-attempts?network=${encodeURIComponent(bad)}`,
+            from,
+            readerSession,
+          );
+          expect({ bad, status: refused.status }).toEqual({ bad, status: 422 });
+        }
         expect(
           keysOf(await list(`admin_id=${a.adminId}&from=${encodeURIComponent(at(0))}`)),
         ).toEqual(['f', 'e', 'b', 'a']);
