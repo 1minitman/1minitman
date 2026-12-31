@@ -105,7 +105,10 @@ describe.skipIf(!ready)('the waitlist jobs', () => {
     const logger = recordingLogger();
     const job = createWaitlistPurge({ onlyIds: [...due, ...kept], batchSize: 2 });
     expect(job.name).toBe(WAITLIST_PURGE_JOB);
-    await job.handle({}, { database: worker, logger } as never);
+    // P-1336: the run's output counts the deleted entries under the registry rule.
+    expect(await job.handle({}, { database: worker, logger } as never)).toEqual({
+      rows_affected: { waitlist: 3 },
+    });
     for (const id of due) expect(await has('waitlist_entries', id)).toBe(false);
     for (const id of kept) expect(await has('waitlist_entries', id)).toBe(true);
     expect(logger.lines.find((line) => line.message === 'waitlist entries purged')?.fields).toEqual(

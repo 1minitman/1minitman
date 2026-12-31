@@ -1,5 +1,5 @@
 import type { Database } from '@1minitman/db';
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 
 // `newsletter.purge` (MOD-11-API-07, P-0559; TRX-344; MOD-11 plan §4.2; [TR §11]; DB-06): daily
 // at 03:30 (0033), destructive and never run on demand. Deletes website newsletter subscribers
@@ -88,8 +88,10 @@ export const purgeNewsletter = async (
 
 export const newsletterPurge = defineJob({
   name: 'newsletter.purge',
-  async handle(_payload, { database, logger, signal }) {
+  async handle(_payload, { database, logger, signal }): Promise<RetentionOutput> {
     const outcome = await purgeNewsletter(database, signal ? { signal } : {});
     logger.info('newsletter subscribers purged', { ...outcome });
+    // P-1336 (GAP-MOD16-56): the subscribers deleted, unconfirmed and unsubscribed.
+    return { rows_affected: { newsletter: outcome.unconfirmed + outcome.unsubscribed } };
   },
 });

@@ -96,7 +96,10 @@ describe.skipIf(!ready)('ip_rollups.purge', () => {
       expect(line?.fields?.dropped).toEqual(expect.arrayContaining(['2025-01', '2025-02']));
 
       const again = recordingLogger();
-      await ipRollupsPurge.handle({}, { database: worker, logger: again });
+      // P-1336: the rerun deleted nothing, and says so under the registry rule.
+      expect(await ipRollupsPurge.handle({}, { database: worker, logger: again })).toEqual({
+        rows_affected: { request_logs: 0 },
+      });
       expect(again.lines).toContainEqual({
         level: 'info',
         message: 'ip rollups purged',

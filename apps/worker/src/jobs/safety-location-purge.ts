@@ -1,6 +1,6 @@
 import { expiredCheckinLocations, withWorkerTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 
 // `safety.location.purge` (MOD-13-WRK-04, P-0735, TRX-513; GAP-MOD13-26; 1MM-DB-06 §5 row 9), daily
 // (catalogue: baseline row, cron from 0141). A safety check-in's coarse location is deleted 30 days
@@ -76,11 +76,13 @@ export const purgeCheckinLocations = async (
 /** `safety.location.purge`: every expired, unheld check-in location, deleted. */
 export const safetyLocationPurge = defineJob({
   name: SAFETY_LOCATION_PURGE_JOB,
-  async handle(_payload, { database, logger, signal }) {
+  async handle(_payload, { database, logger, signal }): Promise<RetentionOutput> {
     const outcome = await purgeCheckinLocations(database, { signal });
     logger.info('check-in locations purged', {
       cleared: outcome.cleared,
       batches: outcome.batches,
     });
+    // P-1336 (GAP-MOD16-56): the check-ins whose location was cleared.
+    return { rows_affected: { checkin_location: outcome.cleared } };
   },
 });

@@ -966,7 +966,10 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
       'erasure.run is not configured: set R2_BUCKET_ORIGINALS, R2_BUCKET_EXPORTS, R2_BACKUPS_ACCESS_KEY_ID',
     );
     // Local without storage: a warning, then a run (stopped at once here: the run is cancelled).
-    await job('local', false).handle({}, { database: worker, logger: quiet, signal: aborted });
+    // P-1336: the cancelled run erased no one; it counts profiles (deletions), not other rules.
+    expect(
+      await job('local', false).handle({}, { database: worker, logger: quiet, signal: aborted }),
+    ).toEqual({ rows_affected: { profile: 0 } });
     expect(quiet.lines.some((line) => line.message.includes('objects skipped'))).toBe(true);
   });
 
