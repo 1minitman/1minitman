@@ -41,6 +41,16 @@ export {
   type KmsDataKeyClient,
 } from './kms';
 export {
+  createRekognitionClient,
+  DEFAULT_REKOGNITION_TIMEOUT_MS,
+  REKOGNITION_TARGET_PREFIX,
+  RekognitionError,
+  rekognitionConfigFromEnv,
+  type RekognitionClient,
+  type RekognitionConfig,
+  type RekognitionEnv,
+} from './rekognition';
+export {
   createFieldCipher,
   DATA_KEY_TTL_MS,
   FIELD_CIPHER_VERSION,
