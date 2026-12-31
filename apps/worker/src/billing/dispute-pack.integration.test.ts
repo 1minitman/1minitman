@@ -38,9 +38,12 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('dispute evidence pack PDF
     await worker.close();
   });
 
+  const DECIDED_AT = new Date('2027-01-02T09:30:00.000Z');
   const dispute = async (
     decision: 'declined' | 'accepted' | null,
     sections: unknown[] = [],
+    /** P-1386: a decision time of its own, so an order test never rests on an id tie. */
+    decidedAt: Date = DECIDED_AT,
   ): Promise<string> => {
     const user = crypto.randomUUID();
     members.push(user);
@@ -64,7 +67,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('dispute evidence pack PDF
                             evidence_due_by, decision, decided_at, evidence_sections)
       VALUES (${tx!.id}, ${`cb-${crypto.randomUUID()}`}, 'fraudulent', 250,
               now() + interval '7 days', ${decision},
-              ${decision ? new Date('2027-01-02T09:30:00.000Z') : null},
+              ${decision ? decidedAt : null},
               ${owner.json(sections as postgres.JSONValue)})
       RETURNING id::text AS id`;
     return row!.id;
@@ -153,8 +156,13 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('dispute evidence pack PDF
     expect(await keyOf(declined)).toBeNull();
   });
   test('P-1356: 50 disputes that always fail do not block the 51st; the next run takes it first', async () => {
+    // P-1386 (TRX-1161): each a second after the one before, so the 51st is strictly the last by
+    // decision. With one shared decision time the order fell to the ids, and uuid_v7 orders ids
+    // within a millisecond at random (the control below): the 51st could sort into the first 50.
     const all: string[] = [];
-    for (let i = 0; i < DISPUTE_PACK_BATCH + 1; i += 1) all.push(await dispute('declined'));
+    for (let i = 0; i < DISPUTE_PACK_BATCH + 1; i += 1) {
+      all.push(await dispute('declined', [], new Date(DECIDED_AT.getTime() + i * 1000)));
+    }
     const failing = new Set(all.slice(0, DISPUTE_PACK_BATCH));
     const last = all[DISPUTE_PACK_BATCH]!;
     const s3 = startLocalS3();
@@ -221,5 +229,18 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('dispute evidence pack PDF
       await s3.stop();
       await watcher.remove();
     }
+  });
+  test('P-1386 control: uuid_v7 ids made in one millisecond are not in the order they were made', async () => {
+    // Why the rotation test gives each dispute its own decision time: a tie on decided_at falls to
+    // the id, and within a millisecond uuid_v7 is random after the time prefix.
+    const ids = await owner<{ id: string }[]>`
+      SELECT uuid_v7(TIMESTAMPTZ '2027-01-02 09:30:00+00')::text AS id FROM generate_series(1, 200)
+      ORDER BY 1`;
+    const made = await owner<{ id: string }[]>`
+      SELECT uuid_v7(TIMESTAMPTZ '2027-01-02 09:30:00+00')::text AS id FROM generate_series(1, 200)`;
+    const sorted = [...made.map((r) => r.id)].sort();
+    expect(made.map((r) => r.id)).not.toEqual(sorted);
+    // The same millisecond prefix throughout: only the random part tells them apart.
+    expect(new Set(ids.map((r) => r.id.slice(0, 13))).size).toBe(1);
   });
 });
