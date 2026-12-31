@@ -1,10 +1,14 @@
 import { NativeModules } from 'react-native';
 import {
+  packageIdFor,
   resetStoreForTests,
   restoreStorePurchases,
   storeAvailable,
+  storeBuy,
   storeKeyFor,
   storeMember,
+  storePackageFor,
+  storeProviderFor,
   storeSdk,
   storeSignIn,
   storeSignOut,
@@ -26,6 +30,8 @@ const mockSdk = {
   logIn: jest.fn(async () => ({})),
   logOut: jest.fn(async () => ({})),
   restorePurchases: jest.fn(async () => ({})),
+  getOfferings: jest.fn(),
+  purchasePackage: jest.fn(),
 };
 jest.mock('react-native-purchases', () => ({ __esModule: true, default: mockSdk }));
 
@@ -147,5 +153,88 @@ describe('restore purchases', () => {
     await expect(
       restoreStorePurchases({ restore: jest.fn(async () => Promise.reject(refused)) }),
     ).rejects.toBe(refused);
+  });
+});
+
+describe('the package that sells a plan (coordinator, 31 Dec 2026)', () => {
+  const price = (provider: string, interval = 'month') => ({
+    provider,
+    amount_usd_cents: 999,
+    currency: 'USD',
+    interval,
+    trial_days: 0,
+  });
+  const plans = (prices: unknown[] | null) =>
+    ({
+      plans: [
+        { code: 'premium', prices },
+        { code: 'gold', prices: [price('app_store')] },
+      ],
+    }) as never;
+  const pack = (identifier: string) => ({ identifier, product: { priceString: '$9.99' } });
+  const offering = (...ids: string[]) => ({ current: { availablePackages: ids.map(pack) } });
+
+  test('named <plan>_<interval>, and _trial for the trial product', () => {
+    expect(packageIdFor('premium', 'month')).toBe('premium_month');
+    expect(packageIdFor('premium', 'month', true)).toBe('premium_month_trial');
+    expect(storeProviderFor('ios')).toBe('app_store');
+    expect(storeProviderFor('android')).toBe('google_play');
+    expect(storeProviderFor('web')).toBeNull();
+  });
+
+  test("found in the current offering by the price's interval in this platform's store", async () => {
+    await storeSignIn(MEMBER);
+    mockSdk.getOfferings.mockResolvedValue(offering('gold_month', 'premium_month'));
+    const found = await storePackageFor('premium', plans([price('app_store')]), 'ios');
+    expect(found?.identifier).toBe('premium_month');
+    const trial = await storePackageFor('premium', plans([price('app_store')]), 'ios', true);
+    expect(trial).toBeNull();
+  });
+
+  test('not offered: no price in this store, a placeholder price, no package, or nobody signed in', async () => {
+    mockSdk.getOfferings.mockResolvedValue(offering('premium_month'));
+    expect(await storePackageFor('premium', plans([price('app_store')]), 'ios')).toBeNull();
+    await storeSignIn(MEMBER);
+    // Only Play sells it, and this is iOS.
+    expect(await storePackageFor('premium', plans([price('google_play')]), 'ios')).toBeNull();
+    // "Price not set" (every store product id still a placeholder, GAP-MOD10-30).
+    expect(await storePackageFor('premium', plans(null), 'ios')).toBeNull();
+    // A one-off price is no subscription package, even if a package carries its name.
+    mockSdk.getOfferings.mockResolvedValue(offering('premium_month', 'premium_none'));
+    expect(await storePackageFor('premium', plans([price('app_store', 'none')]), 'ios')).toBeNull();
+    // Priced, but the owner has not named a package for it.
+    mockSdk.getOfferings.mockResolvedValue(offering('gold_month'));
+    expect(await storePackageFor('premium', plans([price('app_store')]), 'ios')).toBeNull();
+    mockSdk.getOfferings.mockResolvedValue({ current: null });
+    expect(await storePackageFor('premium', plans([price('app_store')]), 'ios')).toBeNull();
+  });
+});
+
+describe('the store sheet and what came of it', () => {
+  const pack = { identifier: 'premium_month' } as never;
+  const refused = (code: string, userCancelled = false) =>
+    Object.assign(new Error('refused'), { code, userCancelled });
+
+  test('paid, closed by the member, pending, or declined with why', async () => {
+    await storeSignIn(MEMBER);
+    mockSdk.purchasePackage.mockResolvedValueOnce({});
+    expect(await storeBuy(pack)).toEqual({ kind: 'paid' });
+    mockSdk.purchasePackage.mockRejectedValueOnce(refused('1', true));
+    expect(await storeBuy(pack)).toEqual({ kind: 'cancelled' });
+    mockSdk.purchasePackage.mockRejectedValueOnce(refused('1'));
+    expect(await storeBuy(pack)).toEqual({ kind: 'cancelled' });
+    mockSdk.purchasePackage.mockRejectedValueOnce(refused('20'));
+    expect(await storeBuy(pack)).toEqual({ kind: 'pending' });
+    mockSdk.purchasePackage.mockRejectedValueOnce(refused('10'));
+    expect(await storeBuy(pack)).toEqual({ kind: 'declined', why: 'network' });
+    mockSdk.purchasePackage.mockRejectedValueOnce(refused('7'));
+    expect(await storeBuy(pack)).toEqual({ kind: 'declined', why: 'other_account' });
+    mockSdk.purchasePackage.mockRejectedValueOnce(refused('3'));
+    expect(await storeBuy(pack)).toEqual({ kind: 'declined', why: 'other' });
+  });
+
+  test('nobody signed in: no sheet', async () => {
+    expect(await storeBuy(pack)).toEqual({ kind: 'declined', why: 'other' });
+    expect(mockSdk.purchasePackage).not.toHaveBeenCalled();
   });
 });

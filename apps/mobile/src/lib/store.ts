@@ -1,5 +1,7 @@
 import { NativeModules, Platform, type PlatformOSType } from 'react-native';
 import type PurchasesModule from 'react-native-purchases';
+import type { PurchasesPackage } from 'react-native-purchases';
+import type { PlanList } from '@1minitman/contracts';
 import type { BillingCalls, MemberBilling } from './billing';
 import { env } from './env';
 
@@ -105,6 +107,76 @@ export const restoreStorePurchases = async (
   }
   const answer = await calls.restore();
   return { kind: answer.restore, billing: answer.billing };
+};
+
+/** The store this platform buys through, as `GET /v1/plans` names its prices. */
+export const storeProviderFor = (os: PlatformOSType) =>
+  os === 'ios' ? 'app_store' : os === 'android' ? 'google_play' : null;
+
+/**
+ * P-1341 part 2 (coordinator's ruling, 31 Dec 2026; MOD-10 §6): the RevenueCat package that sells
+ * a plan is named `<plan code>_<interval>` in the current offering (`premium_month`), and
+ * `<plan code>_<interval>_trial` for the trial product (part 3). The owner names the packages so
+ * when loading the store products.
+ */
+export const packageIdFor = (plan: string, interval: string, trial = false) =>
+  `${plan}_${interval}${trial ? '_trial' : ''}`;
+
+/**
+ * The package to sell `plan` with, or null: the plan must have a live price in this platform's
+ * store in `GET /v1/plans` (none while its product id is a placeholder, GAP-MOD10-30), and the
+ * current offering a package named for it. Either missing: the plan is not offered (unavailable).
+ */
+export const storePackageFor = async (
+  plan: string,
+  plans: PlanList,
+  os: PlatformOSType = Platform.OS,
+  trial = false,
+): Promise<PurchasesPackage | null> => {
+  const sdk = storeSdk();
+  const provider = storeProviderFor(os);
+  if (!sdk || !provider || member === null) return null;
+  const price = plans.plans
+    .find((entry) => entry.code === plan)
+    ?.prices?.find((entry) => entry.provider === provider && entry.interval !== 'none');
+  if (!price) return null;
+  const offerings = await sdk.getOfferings();
+  const id = packageIdFor(plan, price.interval, trial);
+  return offerings.current?.availablePackages.find((entry) => entry.identifier === id) ?? null;
+};
+
+export type BuyOutcome =
+  /** The store took the payment; the plan arrives with the webhook (poll, then P6 or GD6). */
+  | { kind: 'paid' }
+  /** The member closed the sheet: back to ready, no error. */
+  | { kind: 'cancelled' }
+  /** Ask to Buy, or a Play payment still being made: the plan starts once it is approved. */
+  | { kind: 'pending' }
+  /** Not paid: why, for the line under the button. */
+  | { kind: 'declined'; why: 'network' | 'other_account' | 'other' };
+
+// RevenueCat's error codes (PURCHASES_ERROR_CODE), as the SDK rejects with them.
+const CANCELLED = '1';
+const RECEIPT_IN_USE = '7';
+const NETWORK = '10';
+const PENDING = '20';
+
+/** The store sheet for `pack`; never queued, never retried by itself (MOD-10 §7). */
+export const storeBuy = async (pack: PurchasesPackage): Promise<BuyOutcome> => {
+  const sdk = storeSdk();
+  if (!sdk || member === null) return { kind: 'declined', why: 'other' };
+  try {
+    await sdk.purchasePackage(pack);
+    return { kind: 'paid' };
+  } catch (thrown) {
+    const error = thrown as { code?: string; userCancelled?: boolean | null };
+    if (error.userCancelled || error.code === CANCELLED) return { kind: 'cancelled' };
+    if (error.code === PENDING) return { kind: 'pending' };
+    if (error.code === NETWORK) return { kind: 'declined', why: 'network' };
+    // The store account already pays for another member (MOD-10's test list).
+    if (error.code === RECEIPT_IN_USE) return { kind: 'declined', why: 'other_account' };
+    return { kind: 'declined', why: 'other' };
+  }
 };
 
 /** For tests: forget the lookup and the identity. */
