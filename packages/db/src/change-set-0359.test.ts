@@ -5,7 +5,7 @@ import { OVERVIEW_RANGES_DAYS, overviewRangesDays } from './analytics-cells';
 import { createDatabase } from './client';
 import { databaseReady } from './test-env';
 
-// Proves migration 0360_console_zone_and_overview_ranges.sql (P-1348, TRX-1123; GAP-MOD00-05's
+// Proves migration 0359_console_zone_and_overview_ranges.sql (P-1348, TRX-1123; GAP-MOD00-05's
 // admin half and GAP-MOD18-05's last key, settled by TRX-052): the console's display zone and the
 // overview's ranges are admin-managed keys at the spec's values, non-public, and the overview read
 // keeps only whole days within rule 15's 90-day bound. Writes run as the owner and are rolled back.
@@ -19,7 +19,7 @@ afterAll(async () => {
 
 class Rollback extends Error {}
 
-describe.skipIf(!ready)('migration 0360: console zone and overview ranges', () => {
+describe.skipIf(!ready)('migration 0359: console zone and overview ranges', () => {
   test('both keys are seeded at the spec values, non-public, in their groups', async () => {
     const rows = (
       await owner<

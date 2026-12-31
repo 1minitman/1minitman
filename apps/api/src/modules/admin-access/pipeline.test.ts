@@ -516,7 +516,7 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
       session_idle_warning_minutes: 5,
       reauth_window_minutes: 5,
       recovery_codes_low_water: 2,
-      // P-1348 (0360): the console's display zone, seeded WAT.
+      // P-1348 (0359): the console's display zone, seeded WAT.
       display_timezone: 'Africa/Lagos',
       password_max_length: ADMIN_PASSWORD_MAX_LENGTH,
       password_banned_word: BRAND_WORD,

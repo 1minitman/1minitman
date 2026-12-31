@@ -1,4 +1,4 @@
--- 0360 · Two console values the spec names, as admin-managed keys (P-1348; TRX-1123;
+-- 0359 · Two console values the spec names, as admin-managed keys (P-1348; TRX-1123;
 -- GAP-MOD00-05, admin half; GAP-MOD18-05, last key; settled by TRX-052; coordinator, 30 Dec 2026).
 --
 --   admin.display_timezone        "Africa/Lagos": the time zone of dates in the admin console
