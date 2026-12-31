@@ -2361,6 +2361,22 @@
           },
           "coarse_area": {
             "$ref": "#/components/schemas/CoarseArea"
+          },
+          "emergency_country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Z]{2}$"
+          },
+          "emergency_number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "emergency_number_verified": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -2369,7 +2385,10 @@
           "venue",
           "match",
           "member_phone",
-          "coarse_area"
+          "coarse_area",
+          "emergency_country",
+          "emergency_number",
+          "emergency_number_verified"
         ]
       },
       "VenuePoint": {
