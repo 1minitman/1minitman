@@ -246,3 +246,42 @@ describe('R2_ENDPOINT on this machine (P-1294)', () => {
     expect(loadEnv({ ...base, APP_ENV: 'staging', R2_ENDPOINT: ' ' }).R2_ENDPOINT).toBeUndefined();
   });
 });
+
+describe('AWS_REKOGNITION_COLLECTION_ID (P-1360; GAP-MOD06-19)', () => {
+  const mail = { RESEND_API_KEY: 're_synthetic', EMAIL_FROM: '1minitman <no-reply@example.test>' };
+  const production = {
+    ...base,
+    ...mail,
+    APP_ENV: 'production',
+    BACKUP_ENCRYPTION: 'kms',
+    ADMIN_CONSOLE_ORIGIN: 'https://admin.example.test',
+    PUBLIC_SITE_URL: 'https://www.example.test',
+    REDIS_URL: 'rediss://default:synthetic@redis.example.test:6379',
+  };
+  const keys = {
+    AWS_REGION: 'eu-west-1',
+    AWS_ACCESS_KEY_ID: 'AKIDSYNTHETIC',
+    AWS_SECRET_ACCESS_KEY: 'synthetic-secret',
+  };
+
+  test('optional, and blank reads as unset', () => {
+    expect(
+      loadEnv({ ...base, AWS_REKOGNITION_COLLECTION_ID: ' ' }).AWS_REKOGNITION_COLLECTION_ID,
+    ).toBe(undefined);
+  });
+
+  test('production refuses a collection without the region and a complete key', () => {
+    expect(() =>
+      loadEnv({ ...production, AWS_REKOGNITION_COLLECTION_ID: 'faces', AWS_ACCESS_KEY_ID: 'AKID' }),
+    ).toThrow(/AWS_REKOGNITION_COLLECTION_ID/);
+    expect(
+      loadEnv({ ...production, ...keys, AWS_REKOGNITION_COLLECTION_ID: 'faces' })
+        .AWS_REKOGNITION_COLLECTION_ID,
+    ).toBe('faces');
+    // Outside production a partial setting is accepted here and reads as unset at run time.
+    expect(
+      loadEnv({ ...base, APP_ENV: 'staging', AWS_REKOGNITION_COLLECTION_ID: 'faces' })
+        .AWS_REKOGNITION_COLLECTION_ID,
+    ).toBe('faces');
+  });
+});

@@ -65,9 +65,10 @@ interface AssetRow {
 }
 
 export interface LivenessTemplateDeps {
-  settings: () => LivenessTemplateSettings;
+  /** P-1360: the settings and the matcher are given the run's database (AWS timeouts, FaceIds). */
+  settings: (database: Database) => LivenessTemplateSettings;
   storage: () => MediaStorage;
-  faceMatcher: () => FaceMatcher;
+  faceMatcher: (database: Database) => FaceMatcher;
 }
 
 const loadSession = async (database: Database, id: string): Promise<SessionRow | null> => {
@@ -141,7 +142,7 @@ export const createLivenessTemplate = (deps: LivenessTemplateDeps) =>
       await rematch((due ?? unfinished)!, linked);
 
       async function storeTemplate(session: SessionRow) {
-        const { cipher, source } = deps.settings();
+        const { cipher, source } = deps.settings(database);
         if (!cipher)
           throw new Error('field encryption is not configured: the template cannot be sealed');
         const fetched = await source.fetchTemplate({
@@ -214,7 +215,7 @@ export const createLivenessTemplate = (deps: LivenessTemplateDeps) =>
       // The re-match: media accepted before there was a template to match against.
       async function rematch(session: SessionRow, linked: { links: number; banned: boolean }) {
         const storage = deps.storage();
-        const matcher = deps.faceMatcher();
+        const matcher = deps.faceMatcher(database);
         let mismatched = 0;
         for (const asset of await activeMedia(database, session.user_id)) {
           if (!asset.review_key || !storage.ok) continue;
