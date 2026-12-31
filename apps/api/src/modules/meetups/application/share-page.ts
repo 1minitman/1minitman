@@ -22,6 +22,9 @@ export interface ShareViewRow {
   memberPhone: string | null;
   coarseLatitude: number | null;
   coarseLongitude: number | null;
+  /** P-1366: the member's country's emergency number (null when none) and whether it is verified. */
+  emergencyNumber: string | null;
+  emergencyNumberVerified: boolean;
 }
 
 export interface ShareStore {
@@ -45,6 +48,8 @@ export const sharePageView = (r: ShareViewRow) => ({
     r.coarseLatitude === null || r.coarseLongitude === null
       ? null
       : { latitude: r.coarseLatitude, longitude: r.coarseLongitude },
+  emergency_number: r.emergencyNumber,
+  emergency_number_verified: r.emergencyNumber !== null && r.emergencyNumberVerified,
 });
 
 export const createSharePage = (deps: { store: ShareStore }) => ({

@@ -4008,6 +4008,8 @@ export interface components {
             };
             member_phone: string | null;
             coarse_area: components["schemas"]["CoarseArea"];
+            emergency_number: string | null;
+            emergency_number_verified: boolean;
         };
         VenuePoint: {
             latitude: number;

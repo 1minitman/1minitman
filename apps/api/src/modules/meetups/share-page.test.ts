@@ -28,6 +28,8 @@ const row = (over: Partial<ShareViewRow> = {}): ShareViewRow => ({
   memberPhone: null,
   coarseLatitude: null,
   coarseLongitude: null,
+  emergencyNumber: '112',
+  emergencyNumberVerified: true,
   ...over,
 });
 
@@ -108,6 +110,8 @@ describe('LG5: the trusted contact’s page', () => {
       match: { nickname: 'Bee', first_name: null, verified: true },
       member_phone: null,
       coarse_area: null,
+      emergency_number: '112',
+      emergency_number_verified: true,
     });
     expect(seen).toEqual({ view: [hash.toString('hex')], viewed: [hash.toString('hex')] });
   });
@@ -129,6 +133,32 @@ describe('LG5: the trusted contact’s page', () => {
       kind: 'missed_checkin',
       member_phone: '+2348031234567',
       coarse_area: { latitude: 6.43, longitude: 3.42 },
+    });
+  });
+
+  test('P-1366 (rule 21): no number is null and unverified; a number not confirmed says so; never verified without a number', async () => {
+    const read = async (over: Partial<ShareViewRow>) => {
+      const { token } = mintShareToken();
+      const { store } = fake(row(over));
+      const body = (await (
+        await appWith(createSharePage({ store })).request(`/public/v1/share/${token}`)
+      ).json()) as Record<string, unknown>;
+      return {
+        emergency_number: body.emergency_number,
+        emergency_number_verified: body.emergency_number_verified,
+      };
+    };
+    expect(await read({ emergencyNumber: null, emergencyNumberVerified: false })).toEqual({
+      emergency_number: null,
+      emergency_number_verified: false,
+    });
+    expect(await read({ emergencyNumber: '199', emergencyNumberVerified: false })).toEqual({
+      emergency_number: '199',
+      emergency_number_verified: false,
+    });
+    expect(await read({ emergencyNumber: null, emergencyNumberVerified: true })).toEqual({
+      emergency_number: null,
+      emergency_number_verified: false,
     });
   });
 
