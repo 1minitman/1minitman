@@ -398,6 +398,31 @@ describe.skipIf(!ready)('A36 legal holds on PostgreSQL (MOD-16-API-05a)', () => 
     expect((await release(crypto.randomUUID())).status).toBe(404);
   });
 
+  test('P-1325 (TRX-1099): a hold may name a security incident, which it then protects; a missing incident is refused', async () => {
+    const [incident] = await owner<{ id: string }[]>`
+      INSERT INTO security_incidents (title, severity, category, status, contained_at, resolved_at)
+      VALUES ('Synthetic incident for a hold', 3, 'other', 'resolved', now() - interval '8 years',
+              now() - interval '8 years')
+      RETURNING id::text AS id`;
+    // The suite's clean-up removes every hold on its subjects; the incident is one of them.
+    users.push(incident!.id);
+    try {
+      const asked = await place(incident!.id, requester, { scope_kind: 'security_incident' });
+      expect(asked.status).toBe(202);
+      expect(await approve((await json(asked)).approval_id as string)).toMatchObject({ ok: true });
+      const [held] = await owner<{ held: boolean }[]>`
+        SELECT has_legal_hold('security_incident', ${incident!.id}::uuid) AS held`;
+      expect(held!.held).toBe(true);
+      const missing = await place(crypto.randomUUID(), requester, {
+        scope_kind: 'security_incident',
+      });
+      expect(missing.status).toBe(409);
+    } finally {
+      await owner`DELETE FROM legal_holds WHERE scope_id = ${incident!.id}::uuid`;
+      await owner`DELETE FROM security_incidents WHERE id = ${incident!.id}::uuid`;
+    }
+  });
+
   test('P-1058: a hold may name a job application; a missing application is refused', async () => {
     const run = crypto.randomUUID().slice(0, 8);
     const [made] = await owner.begin(async (tx) => {

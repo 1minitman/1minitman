@@ -9013,7 +9013,7 @@ export interface components {
             release_note: string | null;
         };
         /** @enum {string} */
-        LegalHoldScope: "user" | "report" | "conversation" | "contact_submission" | "job_application";
+        LegalHoldScope: "user" | "report" | "conversation" | "contact_submission" | "job_application" | "security_incident";
         /** @enum {string} */
         LegalHoldStatus: "pending_approval" | "live" | "rejected" | "released";
         AdminLegalHoldPlace: {
