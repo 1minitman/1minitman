@@ -5,7 +5,7 @@ import {
   postgresFailureNotifier,
   type FailureNotifier,
 } from '../platform/failure-notifier';
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 import type { Logger } from '../platform/logger';
 import { raiseStuckItems, STUCK_ITEM_HOURS } from '../platform/stuck-items';
 import {
@@ -158,17 +158,17 @@ const purgePass = async (
   }
 };
 
-export const createLivenessPurge = (options: {
-  vendor: (database: Database) => LivenessVendorDeletion;
-}) =>
+export const createLivenessPurge = (options: { vendor: () => LivenessVendorDeletion }) =>
   defineJob({
     name: LIVENESS_PURGE_JOB,
-    async handle(_payload, { database, logger, signal }) {
-      const outcome = await purgeLivenessVideos(database, options.vendor(database), logger, {
+    async handle(_payload, { database, logger, signal }): Promise<RetentionOutput> {
+      const outcome = await purgeLivenessVideos(database, options.vendor(), logger, {
         ...(signal ? { signal } : {}),
         notifier: postgresFailureNotifier(database),
       });
       logger.info('liveness.purge finished', { ...outcome });
+      // P-1336 (GAP-MOD16-56): the session videos deleted at the vendor and marked with us.
+      return { rows_affected: { liveness_media: outcome.deleted } };
     },
   });
 
