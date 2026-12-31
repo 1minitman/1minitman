@@ -1,4 +1,5 @@
 import type { Environment, WebUploadPurpose } from '@1minitman/contracts';
+import { PDF_SANITISER_READY } from '../../../platform/pdf-sanitiser';
 
 // The limits of a website upload (MOD-14-API-06, P-0562; TRX-347; migration 0160, ruled by
 // api-coordinator on 15 Dec 2026, GAP-MOD14-29) and the PDF rule (GAP-MOD04-43, GAP-MOD14-30).
@@ -16,13 +17,6 @@ export const WEB_UPLOAD_SCHEMA_TYPES = [
 ] as const;
 /** The URL life's seeded bounds (0160). */
 export const URL_TTL_RANGE = { min: 60, max: 3600 } as const;
-
-/**
- * No PDF sanitiser exists yet (GAP-MOD04-43): in production a PDF of safety evidence is refused,
- * as member evidence is (P-0503's `PDF_SANITISER_READY`). The two flags fold into one when P-0503
- * lands (GAP-MOD14-30); closing GAP-MOD04-43 sets it to true.
- */
-export const WEB_PDF_SANITISER_READY = false;
 
 export interface WebUploadLimits {
   maxBytes: number;
@@ -68,12 +62,17 @@ export const parseLimits = (values: {
   },
 });
 
-/** Whether a PDF of safety evidence is refused here: in production, until the sanitiser exists. */
+/**
+ * Whether a PDF of safety evidence is refused here: in production, until the sanitiser exists.
+ * No PDF sanitiser exists yet (GAP-MOD04-43), so website evidence follows member evidence's one
+ * flag, the platform's `PDF_SANITISER_READY` (GAP-MOD14-30, P-1370): closing GAP-MOD04-43 sets it to
+ * true and opens both.
+ */
 export const pdfRefused = (
   appEnv: Environment,
   purpose: WebUploadPurpose,
   mimeType: string,
-  sanitiserReady: boolean = WEB_PDF_SANITISER_READY,
+  sanitiserReady: boolean = PDF_SANITISER_READY,
 ): boolean =>
   !sanitiserReady &&
   appEnv === 'production' &&
