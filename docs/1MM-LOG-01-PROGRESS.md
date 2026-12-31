@@ -34,7 +34,7 @@ States: Not started → API in progress → API gate passed → Admin → Web �
 | [MOD-07 Discovery, reactions, matching and Spotlight](execution/1MM-EXE-MOD-07-DISCOVERY-AND-MATCHING.md)                | API gate passed | 18 Dec 2026 | P-1293     | 4         |
 | [MOD-08 1-Minute Intro, chat, Direct Specs and calls](execution/1MM-EXE-MOD-08-INTRO-CHAT-AND-DIRECT-SPECS.md)           | API gate passed | 21 Dec 2026 | P-1290     | 4         |
 | [MOD-09 Trust and safety](execution/1MM-EXE-MOD-09-TRUST-AND-SAFETY.md)                                                  | API gate passed | 21 Dec 2026 | P-1309     | 9         |
-| [MOD-10 Billing, plans and entitlements](execution/1MM-EXE-MOD-10-BILLING-PLANS-AND-ENTITLEMENTS.md)                     | API gate passed | 23 Dec 2026 | P-1313     | 16        |
+| [MOD-10 Billing, plans and entitlements](execution/1MM-EXE-MOD-10-BILLING-PLANS-AND-ENTITLEMENTS.md)                     | API gate passed | 23 Dec 2026 | P-1342     | 20        |
 | [MOD-11 Notifications and communications](execution/1MM-EXE-MOD-11-NOTIFICATIONS-AND-COMMUNICATIONS.md)                  | API in progress | 6 Dec 2026  | P-1118     | 10        |
 | [MOD-12 Groups](execution/1MM-EXE-MOD-12-GROUPS.md)                                                                      | API gate passed | 22 Dec 2026 | P-1319     | 5         |
 | [MOD-13 Meet-ups and personal safety](execution/1MM-EXE-MOD-13-MEETUPS-AND-PERSONAL-SAFETY.md)                           | API in progress | 16 Dec 2026 | P-1310     | 9         |
