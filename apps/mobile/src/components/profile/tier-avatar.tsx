@@ -54,6 +54,8 @@ export const TierAvatar = ({
       {uri ? (
         <RemoteImage
           uri={uri}
+          // The avatar's View carries the label; the photo itself is not a separate stop.
+          accessible={false}
           testID={`${testID}.photo`}
           style={{ width: size, height: size, borderRadius: size / 2 }}
         />

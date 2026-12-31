@@ -68,6 +68,7 @@ const GroupMessageRowView = ({
       <Pressable
         className={`max-w-[85%] rounded-lg px-3 py-2 ${mine ? 'bg-inverse-bg' : 'bg-surface'}`}
         accessible
+        accessibilityRole="text"
         accessibilityLabel={label}
         accessibilityHint={item.deleted_at ? undefined : t('chat.actionsHint')}
         accessibilityActions={
