@@ -268,10 +268,15 @@ describe('PUT /v1/me/status after commit', () => {
   test('a failing after-step leaves the saved status answering 200; a refused save never runs it', async () => {
     const warned: unknown[] = [];
     const logger = { warn: (...args: unknown[]) => warned.push(args) } as unknown as Logger;
-    expect((await put(ok, () => Promise.reject(new Error('redis down')), logger)).status).toBe(200);
+    // P-1328: a canary in the message; the log line carries the error's name only.
+    const failed = () =>
+      Promise.reject(new Error('redis down canary.member@example.com +447700900123'));
+    expect((await put(ok, failed, logger)).status).toBe(200);
     expect(warned).toEqual([
-      ['live presence not updated after a status change', { error: 'redis down' }],
+      ['live presence not updated after a status change', { error: 'Error' }],
     ]);
+    expect(JSON.stringify(warned)).not.toContain('canary.member@example.com');
+    expect(JSON.stringify(warned)).not.toContain('447700900123');
     expect((await put(ok, () => Promise.reject('not an error'))).status).toBe(200);
     let ran = 0;
     const refused: MemberStatusService = {

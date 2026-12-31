@@ -1,5 +1,5 @@
-import { isIP } from 'node:net';
 import type { Scope } from '../../admin-access';
+import { inetOrNull } from '../../../platform/inet';
 
 // A17 risk views and device bans as rules without a database (MOD-09-API-09b, P-0499; plan §4.1
 // A17 rows, rules 31 and 33; [ADM A17]; TRX-289): who sees which rows, the version a related-
@@ -92,7 +92,8 @@ export const riskCursor = (list: string, idKind: 'hash' | 'ip') => ({
     const { l, s, k, i } = raw as Record<string, unknown>;
     if (l !== list || s !== sort || typeof k !== 'string' || typeof i !== 'string') return null;
     if (kind === 'numeric' ? !NUMBER.test(k) : Number.isNaN(Date.parse(k))) return null;
-    if (idKind === 'hash' ? !HASH.test(i) : isIP(i) === 0) return null;
+    // P-1355: an address id as `inet` takes it (a client can send any cursor).
+    if (idKind === 'hash' ? !HASH.test(i) : inetOrNull(i) === null) return null;
     return { sort: s, key: k, id: i };
   },
 });

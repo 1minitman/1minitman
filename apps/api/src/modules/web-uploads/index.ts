@@ -5,7 +5,6 @@ export {
   parseLimits,
   pdfRefused,
   URL_TTL_RANGE,
-  WEB_PDF_SANITISER_READY,
   WEB_UPLOAD_BYTES_CEILING,
 } from './domain/limits';
 export type { WebUploadLimits } from './domain/limits';

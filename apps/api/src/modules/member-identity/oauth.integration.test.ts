@@ -3,7 +3,7 @@ import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
-import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, randomInt, sign } from 'node:crypto';
 import { createMemberGuards, createRedisSessionDenyList } from '../../platform/auth';
 import { edgeCity, requestContext } from '../../platform/http/middleware';
 import { errorHandler, notFoundHandler } from '../../platform/http/problem';
@@ -13,7 +13,9 @@ import { hashPassword } from '../../platform/passwords';
 import {
   createPolicyStore,
   createRedisRateLimiter,
+  ipCounterKey,
   postgresPolicySource,
+  rateLimitKeys,
   type RateLimits,
 } from '../../platform/rate-limit';
 import type { CodeEmailSender } from './application/credential-ports';
@@ -78,6 +80,23 @@ const keysDown: Fetch = () => Promise.reject(new Error('ECONNREFUSED'));
 
 const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
+// P-1361 (TRX-1136): a case's own address comes from a counter over one random base per run,
+// never a fresh random draw, and its per-address counters are cleared before the case uses it. A
+// random draw could hand a case an address an earlier run had used within the limit's window.
+// The base only keeps runs apart; inside a run no two addresses repeat.
+const IP_BASE = randomInt(0, 65_536 - 1_024);
+let ipCount = 0;
+/** The next address in 198.19.0.0/16 (RFC 2544) that no other case in this run uses. */
+const nextIp = () => {
+  ipCount += 1;
+  const k = IP_BASE + ipCount;
+  return `198.19.${k >> 8}.${k & 255}`;
+};
+/** Every Redis key the per-address policies of these routes keep for `ip`, hashed as they are. */
+const ipLimitKeys = (ip: string) => {
+  const { counter, lock } = rateLimitKeys('login.ip', sha(ipCounterKey(ip)));
+  return [counter, lock];
+};
 
 /** The codes the fake sender was asked to send, newest last. */
 const sent: { to: string; code: string; purpose: string }[] = [];
@@ -111,7 +130,17 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
   let registrationOpen = true;
   const emails: string[] = [];
   const subs: string[] = [];
-  const redisKeys = new Set<string>([`rl:login.ip:${IP}`, `lock:login.ip:${IP}`]);
+  const redisKeys = new Set<string>(ipLimitKeys(IP));
+  /** `ip`, its per-address counters cleared, so a key left by an earlier run cannot count here. */
+  const cleared = async (ip: string) => {
+    for (const key of ipLimitKeys(ip)) {
+      redisKeys.add(key);
+      await redis.del(key);
+    }
+    return ip;
+  };
+  /** An address of the case's own (`nextIp`), so a per-address limit never adds up across cases. */
+  const freshIp = () => cleared(nextIp());
   const { privateKey: jwtPrivate, publicKey: jwtPublic } = generateKeyPairSync('ed25519');
   const access = createAccessTokens(
     accessTokenKeysFromEnv({
@@ -303,6 +332,8 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
     const policies = createPolicyStore(postgresPolicySource(database));
     await policies.reload();
     rateLimits = { policies, limiter: createRedisRateLimiter(redis) };
+    // P-1361: the run's default address starts with empty counters.
+    for (const key of ipLimitKeys(IP)) await redis.del(key);
     app = appWith(true);
   });
 
@@ -343,8 +374,7 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
     const unban = await banDevice(admin, fingerprintHash(deviceId)!);
     try {
       // Its own test address, so the run's `login.ip` budget is left to the tests after it.
-      const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-      redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+      const ip = await freshIp();
       const res = await post(
         '/auth/oauth/google',
         { ...token('google', person()), intent: 'sign_in', device_id: deviceId },
@@ -357,6 +387,42 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
     } finally {
       await unban();
     }
+  });
+
+  // P-1332 (TRX-1106): an address that is not one is stored as null, and the sign-up goes on.
+  test('P-1332: sign-up with a malformed caller address; the device, session and attempt keep no address', async () => {
+    // Five parts: it passes a character filter, but it is not an address.
+    const bad = await cleared(`${nextIp()}.7`);
+    const who = person();
+    const res = await post(
+      '/auth/oauth/google',
+      {
+        ...token('google', {
+          sub: who.sub,
+          email: who.email,
+          email_verified: true,
+          given_name: 'Ada',
+        }),
+        intent: 'sign_up',
+        locale: 'fr',
+        device_id: device(),
+      },
+      'ios',
+      { 'cf-connecting-ip': bad },
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: 'signed_in' });
+    const [rows] = await admin.db.execute<Record<string, number>>(sql`
+      WITH u AS (SELECT id FROM users WHERE email = ${who.email})
+      SELECT (SELECT count(*)::int FROM devices WHERE user_id = (SELECT id FROM u)) AS devices,
+             (SELECT count(last_ip)::int FROM devices WHERE user_id = (SELECT id FROM u)) AS device_ips,
+             (SELECT count(*)::int FROM sessions WHERE user_id = (SELECT id FROM u)) AS sessions,
+             (SELECT count(ip)::int FROM sessions WHERE user_id = (SELECT id FROM u)) AS session_ips`);
+    expect(rows).toEqual({ devices: 1, device_ips: 0, sessions: 1, session_ips: 0 });
+    const [attempt] = await admin.db.execute<{ attempts: number; ips: number }>(sql`
+      SELECT count(*)::int AS attempts, count(ip)::int AS ips FROM login_attempts
+       WHERE identifier_hash = ${Buffer.from(subjectHash(who.sub), 'hex')}`);
+    expect(attempt).toEqual({ attempts: 1, ips: 0 });
   });
 
   test('sign-up with Google: the account at step 3, its identity, device and session', async () => {
@@ -410,8 +476,7 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
     };
     const webApp = appWith(true, fetchKeys, WEB_OPTIONS);
     // An address of its own, so these calls stay out of the file's `login.ip` budget.
-    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const ip = await freshIp();
     const webHeaders = {
       'content-type': 'application/json',
       'x-client-platform': 'web',
@@ -605,8 +670,7 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
   test('P-1006: the module passes redisTimeoutMs to the nonce ledger: a nonce SET past it fails closed', async () => {
     const live = app;
     // Its own test address, so the run's `login.ip` budget is left to the tests after it.
-    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const ip = await freshIp();
     const signIn = async (claims: Record<string, unknown>) => {
       const res = await post(
         '/auth/oauth/google',
@@ -778,8 +842,7 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
   // safe side, in its row and its token.
   test('P-0517: a link token stored without a kind signs in as an app session', async () => {
     // An address of its own, so these calls stay out of the file's `login.ip` budget.
-    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const ip = await freshIp();
     const own = { 'cf-connecting-ip': ip };
     const member = await signedUpMember();
     const who = person(member.email);

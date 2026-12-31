@@ -1,4 +1,5 @@
 import { act, render, screen } from '@testing-library/react-native';
+import { palette } from '@1minitman/tokens';
 import * as Haptics from 'expo-haptics';
 import type { ReactElement, ReactNode } from 'react';
 import type * as ReactNative from 'react-native';
@@ -218,19 +219,19 @@ describe('tab shell', () => {
     if (!label) throw new Error('no label');
 
     const { rerender } = await render(
-      label({ focused: true, color: '#111111', children: 'Likes' }),
+      label({ focused: true, color: palette.ink, children: 'Likes' }),
     );
     expect(screen.getByText('Likes')).toHaveStyle({
       fontFamily: 'Manrope_800ExtraBold',
-      color: '#111111',
+      color: palette.ink,
       fontSize: 12,
       lineHeight: 14,
     });
 
-    await rerender(label({ focused: false, color: '#777777', children: 'Likes' }));
+    await rerender(label({ focused: false, color: palette.n500, children: 'Likes' }));
     expect(screen.getByText('Likes')).toHaveStyle({
       fontFamily: 'Manrope_600SemiBold',
-      color: '#777777',
+      color: palette.n500,
     });
   });
 
@@ -274,7 +275,7 @@ describe('tab shell', () => {
       const label = mockShell.screens.likes?.tabBarLabel;
       if (!label) throw new Error('no label');
       await view.unmount();
-      const shown = await render(label({ focused: false, color: '#777777', children: 'Likes' }));
+      const shown = await render(label({ focused: false, color: palette.n500, children: 'Likes' }));
       const props = shown.getByText('Likes').props;
       await shown.unmount();
       return props;

@@ -219,7 +219,7 @@ describe('the storage-backed jobs without storage settings', () => {
   test('are skipped with a warning on a local machine, before any query', async () => {
     for (const job of jobs('local')) {
       const logger = recordingLogger();
-      await job.handle({}, { database: unusedDatabase, logger });
+      const output = await job.handle({}, { database: unusedDatabase, logger });
       expect(logger.lines).toEqual([
         {
           level: 'warn',
@@ -227,6 +227,8 @@ describe('the storage-backed jobs without storage settings', () => {
           fields: { missing: ['R2_ACCESS_KEY_ID'] },
         },
       ]);
+      // P-1336: the two purges ran nothing, so they count no rule; the scan is no retention job.
+      if (job.name !== 'web_uploads.scan') expect(output).toEqual({ rows_affected: {} });
     }
   });
 

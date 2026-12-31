@@ -1,7 +1,7 @@
 import { forgetEndedSessionsPushTokens, withMemberTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 import type { SessionEnder, SessionStarter } from '../application/password-reset';
 import type { SessionTokens } from './token-sessions';
 
@@ -32,7 +32,7 @@ export const resetSessionPorts = (deps: {
           await deps.tokens.deny(ids);
         } catch (error) {
           deps.logger?.error('session deny list not written, password reset refused', {
-            error: error instanceof Error ? error.message : String(error),
+            error: errorLabel(error),
           });
           throw new ProblemError('dependency_unavailable');
         }

@@ -295,14 +295,18 @@ describe('MOD-09-API-04: filing a report', () => {
     const errors: unknown[] = [];
     const h = harness({
       closed: [{ id: 'conv-1', userA: ME, userB: THEM }],
-      announce: async () => Promise.reject(new Error('gateway down')),
+      // P-1328: a canary in the message; the log line carries the error's name only.
+      announce: async () =>
+        Promise.reject(new TypeError('gateway down canary.member@example.com +447700900123')),
       logger: { ...silent, error: (...args) => void errors.push(args) },
     });
     expect((await h.reports.file(ME, input({ also_block: true }))).public_ref).toBe('R-7');
     expect(h.announced).toEqual([['conv-1', 'blocked', ME]]);
     expect(errors).toEqual([
-      ['closed conversation not announced', { conversation: 'conv-1', error: 'gateway down' }],
+      ['closed conversation not announced', { conversation: 'conv-1', error: 'TypeError' }],
     ]);
+    expect(JSON.stringify(errors)).not.toContain('canary.member@example.com');
+    expect(JSON.stringify(errors)).not.toContain('447700900123');
     const none = harness();
     await none.reports.file(ME, input());
     expect(none.announced).toEqual([]);
@@ -366,7 +370,13 @@ describe('MOD-09-API-04: filing a report', () => {
   test('rule 8: a failing rule check after the report never fails the report', async () => {
     const errors: unknown[] = [];
     const h = harness({
-      abuse: async () => Promise.reject(new Error('down')),
+      // P-1328: a canary in the message; the log line carries the driver code only.
+      abuse: async () =>
+        Promise.reject(
+          Object.assign(new Error('down canary.member@example.com +447700900123'), {
+            code: '57014',
+          }),
+        ),
       logger: { ...silent, error: (...args) => void errors.push(args) },
     });
     expect(await h.reports.file(ME, input({ reason_key: 'money' }))).toEqual({
@@ -374,8 +384,10 @@ describe('MOD-09-API-04: filing a report', () => {
       status: 'open',
     });
     expect(errors).toEqual([
-      ['money report rule not evaluated', { report: 'report-1', error: 'down' }],
+      ['money report rule not evaluated', { report: 'report-1', error: '57014' }],
     ]);
+    expect(JSON.stringify(errors)).not.toContain('canary.member@example.com');
+    expect(JSON.stringify(errors)).not.toContain('447700900123');
   });
 
   test('the own-reports list comes from the store unchanged', async () => {

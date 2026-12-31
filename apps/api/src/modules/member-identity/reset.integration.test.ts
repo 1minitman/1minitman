@@ -2,6 +2,7 @@ import { createDatabase, type Database } from '@1minitman/db';
 import { RedisClient } from 'bun';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
+import { createHash, randomInt } from 'node:crypto';
 import { requestContext } from '../../platform/http/middleware';
 import { errorHandler, notFoundHandler } from '../../platform/http/problem';
 import { createRouter, type Router } from '../../platform/http/router';
@@ -10,12 +11,14 @@ import {
   createMemoryRateLimiter,
   createPolicyStore,
   createRedisRateLimiter,
+  ipCounterKey,
   postgresPolicySource,
+  rateLimitKeys,
   type RateLimits,
 } from '../../platform/rate-limit';
 import type { CodeEmailSender } from './application/credential-ports';
 import { createPasswordReset, type PasswordResetDeps } from './application/password-reset';
-import { destinationHash } from './domain/otp';
+import { destinationHash, OTP_VERIFY_IP_POLICY } from './domain/otp';
 import { mountResetRoutes } from './http/reset-routes';
 import type { WebSessionOptions } from './http/web-session';
 import { createCredentialCore } from './index';
@@ -35,6 +38,25 @@ const ready = Boolean(databaseUrl && adminUrl && redisUrl);
 const run = crypto.randomUUID().replaceAll('-', '').slice(0, 10);
 const BREACHED = 'a breached synthetic passphrase';
 const NEW_PASSWORD = 'a fresh synthetic passphrase';
+const sha = (value: string) => createHash('sha256').update(value).digest('hex');
+// P-1361 (TRX-1136): an address that meets the Redis-backed `reset.start.ip` limit (10 an hour)
+// comes from a counter over one random base per run, never a fresh random draw. A random draw
+// could hand this run an address an earlier run had already used up within the hour, and its
+// start answered 429 before the cap. The base only keeps runs apart; inside a run no two repeat.
+const IP_BASE = randomInt(0, 65_536 - 1_024);
+let ipCount = 0;
+/** The next address in 198.19.0.0/16 (RFC 2544) that no other case in this run uses. */
+const nextIp = () => {
+  ipCount += 1;
+  const k = IP_BASE + ipCount;
+  return `198.19.${k >> 8}.${k & 255}`;
+};
+/** Every Redis key the per-address policies of these routes keep for `ip`, hashed as they are. */
+const ipLimitKeys = (ip: string) =>
+  ['reset.start.ip', OTP_VERIFY_IP_POLICY].flatMap((policy) => {
+    const { counter, lock } = rateLimitKeys(policy, sha(ipCounterKey(ip)));
+    return [counter, lock];
+  });
 
 describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)', () => {
   let database: Database;
@@ -47,6 +69,8 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
   const endings: { memberId: string; oldPassword: boolean }[] = [];
   const started: string[] = [];
   const addresses: string[] = [];
+  /** The limiter keys of every address a case used, deleted after the run. */
+  const ipKeys = new Set<string>();
   let failEnd = false;
 
   const sender: CodeEmailSender = {
@@ -141,6 +165,18 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     addresses.push(email);
     return email;
   };
+  /**
+   * An address of the case's own (`nextIp`), so a per-address limit never adds up across cases.
+   * Its counters are cleared first, so a key left by an earlier run cannot count here either.
+   */
+  const freshIp = async () => {
+    const ip = nextIp();
+    for (const key of ipLimitKeys(ip)) {
+      ipKeys.add(key);
+      await redis.del(key);
+    }
+    return ip;
+  };
   const member = async (status = 'active', withPassword = true) => {
     const email = address();
     const [row] = await admin.db.execute<{ id: string }>(sql`
@@ -202,6 +238,7 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
         await redis.del(key);
       }
     }
+    for (const key of ipKeys) await redis.del(key);
     await admin.db.execute(sql`DELETE FROM users WHERE email LIKE ${`reset.${run}.%`}`);
     redis.close();
     await database.close();
@@ -331,20 +368,16 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
 
   test('P-1049: the start is capped per address (reset.start.ip, 10 an hour); another address goes on', async () => {
     const capped = appWith({}, true, undefined, true);
-    const ip = `198.51.100.${Math.floor(Math.random() * 200) + 20}`;
-    const from = { 'cf-connecting-ip': ip };
+    // P-1361: both addresses from the run's counter, their counters cleared before the loop.
+    const from = { 'cf-connecting-ip': await freshIp() };
+    const other = { 'cf-connecting-ip': await freshIp() };
     const statuses: number[] = [];
     for (let i = 0; i < 11; i += 1) {
-      statuses.push(
-        (await post('start', { email: `nobody.${i}.${ip}@example.test` }, capped, from)).status,
-      );
+      statuses.push((await post('start', { email: address() }, capped, from)).status);
     }
     expect(statuses.slice(0, 10).every((status) => status === 202)).toBe(true);
     expect(statuses[10]).toBe(429);
-    const other = { 'cf-connecting-ip': `203.0.113.${Math.floor(Math.random() * 200) + 20}` };
-    expect(
-      (await post('start', { email: `nobody.other.${ip}@example.test` }, capped, other)).status,
-    ).toBe(202);
+    expect((await post('start', { email: address() }, capped, other)).status).toBe(202);
   });
 
   test('P-1049: the start has one ceiling for every caller (reset.start.global); a third address is refused', async () => {
@@ -375,6 +408,23 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
       statuses.push((await post('start', { email: address() }, capped, from)).status);
     }
     expect(statuses).toEqual([202, 202, 429]);
+  });
+
+  // P-1332 (TRX-1106): an address that is not one is stored as null, and the start goes on.
+  test('P-1332: a malformed caller address starts a reset; the reset and its code keep no address', async () => {
+    const { email, id } = await member();
+    // Five parts: it passes a character filter, but it is not an address.
+    const bad = { 'cf-connecting-ip': '198.51.100.7.1' };
+    expect((await post('start', { email }, app, bad)).status).toBe(202);
+    const [row] = await admin.db.execute<{ resets: number; reset_ips: number; code_ips: number }>(
+      sql`SELECT count(*)::int AS resets, count(r.requested_ip)::int AS reset_ips,
+                 count(c.ip)::int AS code_ips
+            FROM password_resets r JOIN otp_challenges c ON c.id = r.otp_challenge_id
+           WHERE r.user_id = ${id}::uuid`,
+    );
+    expect(row).toEqual({ resets: 1, reset_ips: 0, code_ips: 0 });
+    // The code it sent still verifies.
+    expect((await post('verify', { email, code: codeFor(email) }, app, bad)).status).toBe(200);
   });
 
   test('verify: a wrong code says so alike for an account and for nobody; a right one gives a token once', async () => {

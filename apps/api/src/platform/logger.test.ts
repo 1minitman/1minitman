@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
-import { createLogger } from './logger';
+import { createLogger, errorLabel } from './logger';
 
 const log = spyOn(console, 'log').mockImplementation(() => {});
 const error = spyOn(console, 'error').mockImplementation(() => {});
@@ -79,4 +79,16 @@ describe('createLogger redaction (MOD-00 behaviour 16)', () => {
       duration_ms: 3,
     });
   });
+});
+
+// P-1328 (TRX-1102): the same function as the worker's logger.
+test('errorLabel() gives a driver code or a name, never the message', () => {
+  const quoted = 'invalid input syntax for type uuid: "canary.member@example.com +447700900123"';
+  const pg = Object.assign(new Error(quoted), { code: '22P02' });
+  expect(errorLabel(pg)).toBe('22P02');
+  expect(errorLabel(new Error('Failed query', { cause: pg }))).toBe('22P02');
+  expect(errorLabel(new Error(quoted, { cause: { code: 'ECONNREFUSED' } }))).toBe('ECONNREFUSED');
+  expect(errorLabel(new TypeError(quoted))).toBe('TypeError');
+  expect(errorLabel(quoted)).toBe('unknown');
+  expect(errorLabel(null)).toBe('unknown');
 });

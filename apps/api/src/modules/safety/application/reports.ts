@@ -1,7 +1,7 @@
 import { REPORT_SCREENSHOTS_MAX, type ReportCreate } from '@1minitman/contracts';
 import type { ClosedConversation } from '@1minitman/db';
 import { ProblemError } from '../../../platform/errors';
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 import { asksForMessages, isMoneyReason, slaDueAt } from '../domain/reports';
 import type { AbuseRuleEvaluator } from './abuse-rules';
 import type { ReportStore } from './report-ports';
@@ -161,7 +161,7 @@ export const createReports = (deps: ReportsDeps): Reports => {
         } catch (error) {
           deps.logger.error('closed conversation not announced', {
             conversation: conversation.id,
-            error: error instanceof Error ? error.message : String(error),
+            error: errorLabel(error),
           });
         }
       }
@@ -179,7 +179,7 @@ export const createReports = (deps: ReportsDeps): Reports => {
         } catch (error) {
           deps.logger.error('money report rule not evaluated', {
             report: filed.report.id,
-            error: error instanceof Error ? error.message : String(error),
+            error: errorLabel(error),
           });
         }
       }

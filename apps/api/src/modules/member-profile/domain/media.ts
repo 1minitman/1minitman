@@ -6,6 +6,7 @@ import {
   type MessagingUploadKind,
   type ProfileUploadKind,
 } from '@1minitman/contracts';
+import { PDF_SANITISER_READY } from '../../../platform/pdf-sanitiser';
 
 // The member's media (MOD-04-API-04; MOD-04 plan §4.3 rules 6–13; TRX-204). Pure: the limits from
 // remote config, and the slot arithmetic of order, main and delete.
@@ -223,12 +224,8 @@ export const matchesSignature = (mime: string, head: Uint8Array): boolean => {
 export const hasSignature = (mime: string): boolean =>
   Object.hasOwn(SIGNATURES, mime.trim().toLowerCase());
 
-/**
- * GAP-MOD04-43 (SECURITY): no transcoder sanitises a PDF yet (scripts, attachments, metadata), so
- * PDF evidence is refused in production. Closing the gap, with a sanitiser in `media.process`, is
- * what turns this to true; staging and development take PDFs already, through the placeholder.
- */
-export const PDF_SANITISER_READY = false;
+// GAP-MOD04-43: the one PDF sanitiser flag, shared with the website's uploads (P-1370).
+export { PDF_SANITISER_READY };
 
 /** Whether `POST /v1/media/upload-url` refuses this evidence type in this environment (422). */
 export const pdfEvidenceRefused = (

@@ -40,14 +40,24 @@ type Row = {
 type StoredLink = { kind?: string; type?: string; id?: string } & Record<string, unknown>;
 
 /**
+ * Kinds stored under another name (P-1352, TRX-1127): "This wasn't me" wrote its alert link as
+ * `admin_security_alert` before it wrote the register's `security_alert`; rows already written
+ * keep the old name and are answered by the register's.
+ */
+const STORED_KINDS: Readonly<Record<string, string>> = { admin_security_alert: 'security_alert' };
+
+/**
  * A stored link in the answer's shape (P-0699, TRX-477): `closeBreakGlass` (packages/db) names
  * the kind `type`; the rest of the link is kept as written.
  */
 export const linkView = (link: StoredLink) => {
   const { type, ...rest } = link;
-  return (
-    rest.kind === undefined ? { ...rest, kind: type } : rest
-  ) as IncidentView['links'][number];
+  const kind = rest.kind ?? type;
+  return {
+    ...rest,
+    // Own keys only (P-1357, TRX-1132): an inherited name such as `constructor` is not a rename.
+    kind: kind !== undefined && Object.hasOwn(STORED_KINDS, kind) ? STORED_KINDS[kind] : kind,
+  } as IncidentView['links'][number];
 };
 
 const iso = (column: SQL) => sql`to_json(${column}) #>> '{}'`;
@@ -122,7 +132,7 @@ const claimLinks = async (
 
 /** The links already held plus new ones, each once. */
 const mergeLinks = (held: StoredLink[], added: readonly StoredLink[]): StoredLink[] => {
-  const key = (l: StoredLink) => `${l.kind ?? l.type}:${l.id}`;
+  const key = (l: StoredLink) => `${linkView(l).kind}:${l.id}`;
   const seen = new Set(held.map(key));
   const kept = [...held];
   for (const link of added) {

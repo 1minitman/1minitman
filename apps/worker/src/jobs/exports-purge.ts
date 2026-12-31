@@ -2,7 +2,7 @@ import { withWorkerTx, type Database } from '@1minitman/db';
 import { deleteObject, listObjects, type ObjectTarget } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
 import type { ExportStorage } from '../exports/settings';
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 
 /** Rows handled per statement; each stage loops until none is left. */
 export const MEMBER_EXPORT_PURGE_BATCH = 100;
@@ -156,12 +156,13 @@ export interface ExportsPurgeDeps {
 export const createExportsPurge = (deps: ExportsPurgeDeps) =>
   defineJob({
     name: 'exports.purge',
-    async handle(_payload, { database, logger, signal }) {
+    async handle(_payload, { database, logger, signal }): Promise<RetentionOutput> {
       const storage = deps.storage();
       if (!storage.ok) {
         if (deps.appEnv === 'local') {
           logger.warn('exports.purge skipped: not configured', { missing: storage.missing });
-          return;
+          // Nothing was purged (P-1336).
+          return { rows_affected: {} };
         }
         throw new Error(`exports.purge is not configured: set ${storage.missing.join(', ')}`);
       }
@@ -229,5 +230,8 @@ export const createExportsPurge = (deps: ExportsPurgeDeps) =>
       } else if (orphans.deleted > 0 || orphans.malformed > 0) {
         logger.info('member export orphans swept', { ...orphans });
       }
+      // P-1336 (GAP-MOD16-56): the three stages' counts added, as retention.purge adds a part's:
+      // exports expired (file deleted), rows deleted, orphan archives deleted.
+      return { rows_affected: { member_exports: expired + deleted + orphans.deleted } };
     },
   });

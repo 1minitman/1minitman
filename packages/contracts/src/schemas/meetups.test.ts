@@ -199,8 +199,19 @@ describe('rule 20: no member location in a member or public schema', () => {
       ].sort(),
     );
     const shape = PublicShareSchema.shape;
+    // P-1366: the country's emergency number and its verified flag are not a location.
     expect(Object.keys(shape).sort()).toEqual(
-      ['kind', 'meetup', 'venue', 'match', 'member_phone', 'coarse_area'].sort(),
+      [
+        'kind',
+        'meetup',
+        'venue',
+        'match',
+        'member_phone',
+        'coarse_area',
+        'emergency_country',
+        'emergency_number',
+        'emergency_number_verified',
+      ].sort(),
     );
   });
   test('13 admin routes in the package', () => {

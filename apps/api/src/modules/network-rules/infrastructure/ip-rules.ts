@@ -139,6 +139,8 @@ export const createIpRuleReads = (database: Database): IpRuleReads => ({
         sql`ip_access_rules.removed_at IS NULL AND (ip_access_rules.expires_at IS NULL OR ip_access_rules.expires_at > now())`,
       );
     }
+    // Already parsed: the route takes `contains` as an IPv4 or IPv6 address (the list query's
+    // schema), so it reaches the cast only in a form `inet` takes.
     if (contains) filters.push(sql`ip_access_rules.cidr >>= ${contains}::inet`);
     if (page.where) filters.push(page.where);
     const found = await rows(

@@ -335,7 +335,7 @@ export const ERASURE_MANIFEST: readonly ErasureManifestRow[] = [
     table: 'liveness_sessions',
     columns: ['user_id'],
     action: 'delete',
-    note: 'delete',
+    note: 'delete; a FaceId still kept or orphaned on a session is deleted at AWS first (P-1363)',
     source: 'proposal (biometric session)',
     counsel: false,
     counselSigned: false,

@@ -11,9 +11,21 @@
 //   pnpm dev --core             API + admin + website + Metro
 //   pnpm dev --only api,admin   pick apps: api, worker, admin, web, site, mobile
 //   pnpm dev --skip-services    do not touch docker (you run the database yourself)
+//   pnpm dev --media            also a local S3 store for media (P-1294; `pnpm dev:media`):
+//                               SeaweedFS on this machine, its buckets, and R2_* set to it
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
+import {
+  bucketCommands,
+  DEV_MEDIA_BUCKETS,
+  mediaEndpoint,
+  mediaEnv,
+  mediaPort,
+  mediaStackRefusal,
+  missingBuckets,
+} from './dev-media.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const args = process.argv.slice(2);
@@ -36,8 +48,8 @@ if (unknown.length > 0) {
 }
 
 const say = (message) => console.log(`\x1b[1m[dev]\x1b[0m ${message}`);
-const run = (command, commandArgs, { quiet = false } = {}) =>
-  spawnSync(command, commandArgs, { cwd: root, stdio: quiet ? 'ignore' : 'inherit' });
+const run = (command, commandArgs, { quiet = false, env = process.env } = {}) =>
+  spawnSync(command, commandArgs, { cwd: root, stdio: quiet ? 'ignore' : 'inherit', env });
 const fail = (message) => {
   console.error(`\x1b[1m[dev]\x1b[0m ${message}`);
   process.exit(1);
@@ -58,15 +70,57 @@ if (!existsSync(`${root}/.env.development`)) {
   say('Created .env.development from .env.example (local defaults work as they are).');
 }
 
-// 2 + 3. Services and schema: needed by the API and the worker only.
-const needsServices = selected.some((name) => name === 'api' || name === 'worker');
+// 1b. Local media store (P-1294): the guard runs before docker is touched. The apps read
+// .env.development through Bun's --env-file, which never replaces a variable the process already
+// has, so the R2_* values below reach them over the file's.
+const media = flag('--media');
+let appEnv = process.env;
+if (media) {
+  if (flag('--skip-services')) fail('--media starts the local services; drop --skip-services.');
+  const sources = {
+    fileEnv: parseEnv(readFileSync(`${root}/.env.development`, 'utf8')),
+    processEnv: process.env,
+  };
+  const refusal = mediaStackRefusal(sources);
+  if (refusal) fail(`Refused to start the local media store. ${refusal}`);
+  const port = mediaPort(sources);
+  appEnv = { ...process.env, ...mediaEnv(port) };
+  // docker compose reads the process environment (and a root .env), not .env.development.
+  appEnv.SEAWEEDFS_S3_PORT = String(port);
+}
+
+// 2 + 3. Services and schema: needed by the API and the worker only (and always with --media).
+const needsServices = media || selected.some((name) => name === 'api' || name === 'worker');
 if (needsServices && !flag('--skip-services')) {
   if (run('docker', ['info'], { quiet: true }).status !== 0) {
     fail('Docker is not running. Start Docker Desktop, then run `pnpm dev` again.');
   }
-  say('Starting PostgreSQL and Redis…');
-  if (run('docker', ['compose', 'up', '-d', '--wait']).status !== 0) {
-    fail('Could not start the local services. Is another program using port 5432 or 6379?');
+  if (media) {
+    say('Starting PostgreSQL, Redis and the local media store (SeaweedFS)…');
+    const up = ['compose', '--profile', 'media', 'up', '-d', '--wait'];
+    if (run('docker', up, { env: appEnv }).status !== 0) {
+      fail(
+        `Could not start the local services. Is another program using port 5432, 6379 or ${appEnv.SEAWEEDFS_S3_PORT}?`,
+      );
+    }
+    say('Creating the media buckets…');
+    // The store's own shell, inside its container; it reports an existing bucket and keeps it.
+    const shell = spawnSync(
+      'docker',
+      ['compose', '--profile', 'media', 'exec', '-T', 'seaweedfs', 'weed', 'shell'],
+      { cwd: root, env: appEnv, input: bucketCommands(), encoding: 'utf8' },
+    );
+    const missing = shell.status === 0 ? missingBuckets(shell.stdout) : ['(weed shell failed)'];
+    if (missing.length > 0) {
+      fail(`Could not create the media buckets: ${missing.join(', ')}. ${shell.stderr ?? ''}`);
+    }
+    say(`Media store ${mediaEndpoint(appEnv.SEAWEEDFS_S3_PORT)} (this machine only); buckets:`);
+    say(`  ${Object.values(DEV_MEDIA_BUCKETS).join(', ')}`);
+  } else {
+    say('Starting PostgreSQL and Redis…');
+    if (run('docker', ['compose', 'up', '-d', '--wait']).status !== 0) {
+      fail('Could not start the local services. Is another program using port 5432 or 6379?');
+    }
   }
   say('Applying database migrations…');
   if (run('pnpm', ['--silent', 'db:migrate']).status !== 0)
@@ -98,7 +152,8 @@ const turbo = (apps, ui) =>
       `--ui=${ui}`,
       ...apps.flatMap((name) => ['--filter', `@1minitman/${name}`]),
     ],
-    { cwd: root, stdio: 'inherit' },
+    // With --media, the R2_* settings of the local store (passed through: turbo.json `dev`).
+    { cwd: root, stdio: 'inherit', env: appEnv },
   );
 
 // Metro is interactive (press i / a / r), which needs Turborepo's terminal UI and a real terminal.

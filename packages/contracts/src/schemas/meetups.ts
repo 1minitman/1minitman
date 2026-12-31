@@ -515,6 +515,16 @@ export const PublicShareSchema = z
     }),
     member_phone: E164Schema.nullable(),
     coarse_area: CoarseAreaSchema.nullable(),
+    // P-1366 (GAP-MOD13-14, rule 21): the emergency number where help is needed, the venue's
+    // country (the member's when the venue has none), shown whatever the check-in state, with the
+    // country's code so the page can say whose number it is; null when there is none. `false`
+    // makes the page say the number is unverified (always false with no number).
+    emergency_country: z
+      .string()
+      .regex(/^[A-Z]{2}$/)
+      .nullable(),
+    emergency_number: z.string().nullable(),
+    emergency_number_verified: z.boolean(),
   })
   .openapi('PublicShare');
 

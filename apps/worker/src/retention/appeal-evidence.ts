@@ -8,7 +8,7 @@ import {
   type FrozenCopyDeps,
   type FrozenCopyTarget,
 } from './frozen-copies';
-import type { RetentionPart } from './parts';
+import { rowsByRuleOf, type RetentionPart } from './parts';
 import { readReportEvidenceMonths, REPORT_EVIDENCE_BATCH } from './report-evidence';
 
 // The appeal-evidence part of `retention.purge` (P-0655; TRX-436; coordinator, 18 Dec 2026).
@@ -165,6 +165,9 @@ export const appealEvidenceRetentionPart = ({
   name: 'appeal-evidence',
   // The retention registry rule it enforces (1MM-DB-06 §5; P-0736).
   rules: ['evidence'],
+  // P-1333: the evidence rows deleted; not `assetsReleased` (soft-deleted for the media part, which
+  // deletes them later) or `held` (kept).
+  rowsByRule: rowsByRuleOf({ evidence: ['evidence'] }),
   owner: 'MOD-09',
   async run(context: JobContext) {
     const deps: FrozenCopyDeps = {

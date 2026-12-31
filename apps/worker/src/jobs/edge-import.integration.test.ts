@@ -7,6 +7,7 @@ import { fakeSecurityEvents } from '../edge/security-events-fake.test-support';
 import { databaseTestsReady, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import {
+  addressOf,
   countryOf,
   createEdgeImport,
   EDGE_IMPORT_EXPIRE_SECONDS,
@@ -23,6 +24,14 @@ const CHROME =
   'Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
 describe('the reductions before storage', () => {
+  test('P-1355: an address is kept only as inet takes it', () => {
+    expect(addressOf('198.51.100.7')).toBe('198.51.100.7');
+    expect(addressOf('2001:db8::1')).toBe('2001:db8::1');
+    for (const bad of ['fe80::1%eth0', '999.1.1.1', '1.2.3', 'unknown', '', undefined]) {
+      expect(addressOf(bad)).toBeNull();
+    }
+  });
+
   test('a path loses its query string and fragment; a country is two letters, XX and T1 none', () => {
     expect(pathOnly('/v1/me?email=someone%40example.test#x')).toBe('/v1/me');
     expect(pathOnly('/v1/me#frag')).toBe('/v1/me');

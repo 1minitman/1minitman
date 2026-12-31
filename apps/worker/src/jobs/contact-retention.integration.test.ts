@@ -106,11 +106,16 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('contact.retention', () =>
     const past = await insertSubmission(worker, made, -2);
     const job = createContactRetention({ storage, appEnv: 'staging', onlyIds: [past] });
     const first = recordingLogger();
-    await job.handle({}, { database: worker, logger: first });
+    // P-1336: the run's output counts the deleted submission under its registry rule.
+    expect(await job.handle({}, { database: worker, logger: first })).toEqual({
+      rows_affected: { applications_contacts: 1 },
+    });
     expect(await submissionExists(past)).toBe(false);
     const mark = await auditMark(worker, CONTACT_RETENTION_ACTION);
     const second = recordingLogger();
-    await job.handle({}, { database: worker, logger: second });
+    expect(await job.handle({}, { database: worker, logger: second })).toEqual({
+      rows_affected: { applications_contacts: 0 },
+    });
     const message = 'contact submissions past retention deleted';
     expect(first.lines.find((l) => l.message === message)?.fields).toEqual({
       submissions: 1,

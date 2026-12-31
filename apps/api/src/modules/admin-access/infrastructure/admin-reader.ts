@@ -19,6 +19,7 @@ import {
 import type { Scope } from '../domain/scope';
 import { deviceRequiredSql } from './device-enforcement';
 import { clampReauthWindowMinutes } from './pipeline-ports';
+import { displayTimeZoneOf } from '../domain/display-timezone';
 
 // Reads for `GET /me` and for routes that need the scopes a permission is held in.
 
@@ -164,10 +165,12 @@ export const readAdminMe = async (
     reauth_window_minutes: 'admin.reauth_window_minutes',
     recovery_codes_low_water: 'admin.recovery_codes_low_water',
   } as const;
+  // P-1348 (TRX-1123; GAP-MOD00-05): the console's display time zone, a string key.
+  const TIMEZONE_KEY = 'admin.display_timezone';
   const configRows = await database.db
     .select({ key: remoteConfig.key, value: remoteConfig.value })
     .from(remoteConfig)
-    .where(inArray(remoteConfig.key, Object.values(settingKeys)));
+    .where(inArray(remoteConfig.key, [...Object.values(settingKeys), TIMEZONE_KEY]));
   const configValue = (key: string) => {
     const value = Number(configRows.find((row) => row.key === key)?.value);
     return Number.isInteger(value) ? value : null;
@@ -231,6 +234,9 @@ export const readAdminMe = async (
       session_idle_warning_minutes: configValue(settingKeys.session_idle_warning_minutes),
       reauth_window_minutes: window,
       recovery_codes_low_water: configValue(settingKeys.recovery_codes_low_water),
+      display_timezone: displayTimeZoneOf(
+        configRows.find((row) => row.key === TIMEZONE_KEY)?.value,
+      ),
       // Fixed in `password-policy.ts`, the same values `passwordProblem` judges by (GAP-MOD01-27).
       password_max_length: ADMIN_PASSWORD_MAX_LENGTH,
       password_banned_word: BRAND_WORD,

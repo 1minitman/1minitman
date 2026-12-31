@@ -33,6 +33,7 @@ import {
 import type { AlertMailer } from './alert-mail';
 import { withAuditedAdminTx, type AuditContext } from './audit-writer';
 import { liveSessionAt } from './live-session';
+import { inetOrNull } from '../../../platform/inet';
 
 // The database side of the sign-in alerts (MOD-01-API-09 (a), [ADM A03], rules 22 and 23,
 // TRX-121). Each alert is one audited transaction: the alert row, a bell row for every
@@ -232,8 +233,13 @@ export const createAlertsRepository = (
     return new Map(rows.map((r) => [r.key, r.value as unknown]));
   };
 
-  /** The network of an address: its /v4 or /v6 prefix, as `cidr` text. */
-  const networkOf = async (ip: string, prefix: { v4: number; v6: number }) => {
+  /**
+   * The network of an address: its /v4 or /v6 prefix, as `cidr` text. Null for an address
+   * `inet` does not take (P-1355): the rules that group by network then skip that attempt.
+   */
+  const networkOf = async (raw: string, prefix: { v4: number; v6: number }) => {
+    const ip = inetOrNull(raw);
+    if (!ip) return null;
     const [row] = await db.execute<{ network: string }>(sql`
       SELECT network(set_masklen(${ip}::inet,
                CASE family(${ip}::inet) WHEN 4 THEN ${prefix.v4}::int ELSE ${prefix.v6}::int END)
@@ -271,6 +277,7 @@ export const createAlertsRepository = (
     const prefix = networkPrefix(prefixValue);
     if (!rule || !prefix || !caller.ip) return null;
     const network = await networkOf(caller.ip, prefix);
+    if (!network) return null;
     const since = sql`now() - make_interval(mins => ${rule.windowMinutes}::int)`;
     const [row] = await db.execute<{ emails: number }>(sql`
       SELECT count(DISTINCT email_hash)::int AS emails FROM admin_login_attempts
@@ -459,7 +466,9 @@ export const createAlertsRepository = (
                 .values({
                   ...INCIDENT,
                   createdBy: responder.adminId,
-                  links: [{ type: 'admin_security_alert', id: alertId }],
+                  // The register's own link kind for this table (TRX-477; P-1352): the incident
+                  // list answers it as written, and the alert row keeps the incident's id below.
+                  links: [{ kind: 'security_alert', id: alertId }],
                 })
                 .returning({ id: securityIncidents.id, publicRef: securityIncidents.publicRef });
               incidentId = incident!.id;

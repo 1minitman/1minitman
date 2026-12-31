@@ -1,5 +1,5 @@
 import type { Database } from '@1minitman/db';
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 import {
   openWebUploadStore,
   uuidList,
@@ -147,9 +147,10 @@ export interface WebUploadsPurgeDeps {
 export const createWebUploadsPurge = (deps: WebUploadsPurgeDeps) =>
   defineJob({
     name: 'web_uploads.purge',
-    async handle(_payload, { database, logger, signal }) {
+    async handle(_payload, { database, logger, signal }): Promise<RetentionOutput> {
       const store = openWebUploadStore('web_uploads.purge', deps.storage(), deps.appEnv, logger);
-      if (!store) return;
+      // No storage settings: nothing was purged (P-1336).
+      if (!store) return { rows_affected: {} };
       const outcome = await purgeWebUploads(database, store, {
         ...(signal ? { signal } : {}),
         ...(deps.onlyIds ? { onlyIds: deps.onlyIds } : {}),
@@ -164,5 +165,9 @@ export const createWebUploadsPurge = (deps: WebUploadsPurgeDeps) =>
         infected: outcome.infected,
         rejected_type: outcome.rejectedType,
       });
+      // P-1336 (GAP-MOD16-56): the uploads deleted, orphaned, infected and of a refused type.
+      return {
+        rows_affected: { web_uploads: outcome.orphans + outcome.infected + outcome.rejectedType },
+      };
     },
   });

@@ -1,6 +1,6 @@
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 
 /** Requests handled per run; the next run takes the rest. */
 export const SENSITIVE_ERASE_BATCH = 100;
@@ -135,12 +135,14 @@ export const sensitiveErase = defineJob({
   name: 'sensitive.erase',
   // P-1300 (TRX-1074): never at the same time as the other nightly data-destruction jobs.
   exclusive: 'data-destruction',
-  async handle(_payload, { database, logger, signal, lockAlive }) {
+  async handle(_payload, { database, logger, signal, lockAlive }): Promise<RetentionOutput> {
     const counts = await runSensitiveErase(database, {
       ...(signal ? { signal } : {}),
       ...(lockAlive ? { lockAlive } : {}),
     });
     if (counts.completed > 0 || counts.held > 0)
       logger.info('sensitive answers erased', { ...counts });
+    // P-1336 (GAP-MOD16-56): the answer, option and deal-breaker rows erased (not the requests).
+    return { rows_affected: { sensitive_answers: counts.erased } };
   },
 });

@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm';
 import { readWholeSetting, type WholeSetting } from '../config/settings';
 import { writeErasureLogEntry, type ErasureLogStorage } from '../erasure/log';
 import { TOMBSTONE_RULED, unsignedCounselRows } from '../erasure/manifest';
+import { assertNoKeptFaces, deleteKeptFaces, type KeptFaces } from '../erasure/kept-faces';
 import { eraseMemberRows, type StepCounts } from '../erasure/steps';
 import type { ExportStorage } from '../exports/settings';
 import { freezeEvidence } from '../evidence/freeze';
@@ -14,7 +15,7 @@ import {
   postgresFailureNotifier,
   type FailureNotifier,
 } from '../platform/failure-notifier';
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 import type { Logger } from '../platform/logger';
 import { raiseStuckItems } from '../platform/stuck-items';
 
@@ -80,6 +81,11 @@ export interface ErasureRunDeps {
   log: () => ErasureLogStorage;
   /** Read when each run starts (fail closed: unset or empty is gated like production). */
   appEnv: () => string | undefined;
+  /**
+   * P-1363 (GAP-MOD06-38): the vendor deletion and field cipher for a FaceId still kept on a
+   * session, read when each run starts. Absent, a member with one is not erased (retried).
+   */
+  faces?: (database: Database) => KeptFaces;
 }
 
 export interface ErasureRunCounts {
@@ -144,7 +150,7 @@ type Outcome =
  */
 const eraseOne = async (
   database: Database,
-  deps: { media: MediaStorage; exports: ExportStorage },
+  deps: { media: MediaStorage; exports: ExportStorage; faces?: KeptFaces },
   due: DueDeletion,
   signal?: AbortSignal,
   afterArchives?: () => Promise<void>,
@@ -174,6 +180,8 @@ const eraseOne = async (
     });
     if (frozen.failed > 0) throw new Error('evidence freeze failed');
   }
+  // P-1363 (GAP-MOD06-38): a face still kept on a session goes at AWS before the rows do.
+  await deleteKeptFaces(database, deps.faces, member, signal);
 
   const result = await withWorkerTx(database, async (tx) => {
     const [row] = (await tx.execute(sql`
@@ -184,6 +192,7 @@ const eraseOne = async (
     const [hold] = (await tx.execute(sql`
       SELECT has_legal_hold('user', ${member}::uuid) AS held`)) as unknown as { held: boolean }[];
     if (hold?.held) return 'held' as const;
+    await assertNoKeptFaces(tx, member);
     return eraseMemberRows(tx, {
       deletionId: due.id,
       member,
@@ -264,7 +273,7 @@ const logExecuted = async (
  */
 export const runErasure = async (
   database: Database,
-  deps: { media: MediaStorage; exports: ExportStorage; log?: ErasureLogStorage },
+  deps: { media: MediaStorage; exports: ExportStorage; log?: ErasureLogStorage; faces?: KeptFaces },
   {
     signal,
     logger,
@@ -399,18 +408,27 @@ export const createErasureRun = (deps: ErasureRunDeps) =>
     name: 'erasure.run',
     // P-1286 (GAP-MOD16-48): never at the same time as retention.purge, or as itself.
     exclusive: 'data-destruction',
-    async handle(_payload, { database, logger, signal, lockAlive }) {
+    async handle(_payload, { database, logger, signal, lockAlive }): Promise<RetentionOutput> {
       const appEnv = deps.appEnv() ?? '';
       const refusals = productionRefusals(appEnv);
       if (refusals.length > 0) throw new ErasureRefusedError(refusals);
       const storage = erasureStorage(deps, appEnv, logger);
-      const counts = await runErasure(database, storage, {
-        ...(signal ? { signal } : {}),
-        ...(lockAlive ? { lockAlive } : {}),
-        logger,
-        notifier: postgresFailureNotifier(database),
-      });
+      const faces = deps.faces?.(database);
+      const counts = await runErasure(
+        database,
+        { ...storage, ...(faces ? { faces } : {}) },
+        {
+          ...(signal ? { signal } : {}),
+          ...(lockAlive ? { lockAlive } : {}),
+          logger,
+          notifier: postgresFailureNotifier(database),
+        },
+      );
       if (counts.executed + counts.held + counts.failed > 0)
         logger.info('erasure run', { ...counts });
+      // P-1336 (GAP-MOD16-56): the run counts deletions, not rows: each executed one erased one
+      // member's profile. Its face template and messages are not counted per row here, so those
+      // rules are left out (unknown), never reported as 0.
+      return { rows_affected: { profile: counts.executed } };
     },
   });

@@ -922,6 +922,8 @@ export const Member360BillingTabSchema = tabSchema('billing', {
       fee_usd_cents: Cents.nullable(),
       charged_amount_minor: z.number().int().nullable(),
       charged_currency: z.string().nullable(),
+      /** P-1331 (TRX-030, GAP-STD15-02): the charged amount pre-formatted (`$9.75`, `15000.00 NGN`); null when it cannot be formatted. */
+      charged_display: z.string().nullable(),
       settlement_asset: z.string(),
       crypto_network: z.string().nullable(),
       payment_method: z.string(),

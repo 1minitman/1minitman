@@ -9,7 +9,7 @@ import {
   type MemberRole,
 } from '@1minitman/entitlements';
 import { ProblemError } from '../../../platform/errors';
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 import {
   DEFAULT_UPLOAD_URL_SECONDS,
   verifyUpload,
@@ -283,7 +283,7 @@ export const createMediaService = (deps: MediaServiceDeps) => {
       await deps.storage.delete({ bucket: 'quarantine', key });
     } catch (error) {
       deps.logger.warn('could not delete a mismatched upload; it stays in quarantine', {
-        error: error instanceof Error ? error.message : String(error),
+        error: errorLabel(error),
       });
     }
   };

@@ -3,6 +3,7 @@ import { parseSanctionDurations } from '../domain/sanctions';
 import type { AccountSignal } from './account-signal';
 import type { BillingPort, MemberScope, SessionDenyList } from './member-actions-ports';
 import type { SanctionActor, SanctionOutcome } from './sanction-ports';
+import { errorLabel } from '../../../platform/logger';
 
 // A11 restrict, suspend and lift as a service (MOD-05-API-05, P-0401, TRX-214). The store's
 // transaction first; then what must follow a commit and never undo it: the revoked sessions on the
@@ -55,7 +56,7 @@ export const createSanctions = (deps: SanctionsDeps) => {
         await step();
       } catch (error) {
         deps.warn?.('sanction follow-up failed after commit', {
-          error: error instanceof Error ? error.message : String(error),
+          error: errorLabel(error),
         });
       }
     }

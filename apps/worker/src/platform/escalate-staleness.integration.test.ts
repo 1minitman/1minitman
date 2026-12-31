@@ -23,6 +23,8 @@ const catalogue = (isActive: boolean): Pick<Catalogue, 'get'> => ({
       isActive,
       runNowAllowed: false,
       isDestructive: false,
+      retryLimit: 2,
+      retryDelaySeconds: 1,
     }),
 });
 const MINUTE = 60_000;

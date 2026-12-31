@@ -41,11 +41,20 @@ export const RETRY_POLICY = {
   retentionSeconds: QUEUE_RETENTION_SECONDS,
 } as const;
 
-/** The queue options of one job: the retry policy, and its own expiry when it sets one. */
-export const queuePolicy = (job: Pick<JobDefinition, 'expireInSeconds'>) =>
-  job.expireInSeconds === undefined
-    ? RETRY_POLICY
-    : { ...RETRY_POLICY, expireInSeconds: job.expireInSeconds };
+/**
+ * The queue options of one job: the retry policy with the job's own retries from its catalogue
+ * row (P-1334, GAP-MOD00-32: `retry_limit`, `retry_delay_seconds`), and its own expiry when it
+ * sets one.
+ */
+export const queuePolicy = (
+  job: Pick<JobDefinition, 'expireInSeconds'>,
+  row: Pick<CatalogueRow, 'retryLimit' | 'retryDelaySeconds'>,
+) => ({
+  ...RETRY_POLICY,
+  retryLimit: row.retryLimit,
+  retryDelay: row.retryDelaySeconds,
+  ...(job.expireInSeconds === undefined ? {} : { expireInSeconds: job.expireInSeconds }),
+});
 
 /**
  * Applies the catalogue schedule of every registered job: `cron` when the row is active and has
@@ -116,8 +125,10 @@ export const startRunner = async (
     });
   }
 
+  const byName = new Map(rows.map((row) => [row.name, row]));
   for (const job of jobs) {
-    const policy = queuePolicy(job);
+    // Every handler has a row: the mismatch check above throws otherwise.
+    const policy = queuePolicy(job, byName.get(job.name)!);
     if (await queue.getQueue(job.name)) await queue.updateQueue(job.name, policy);
     else await queue.createQueue(job.name, policy);
     await queue.work(
@@ -132,8 +143,13 @@ export const startRunner = async (
       async (batch) => {
         const results: JobResult[] = [];
         for (const item of batch) {
-          const { status } = await runAttempt(job, item, deps);
-          results.push({ id: item.id, status });
+          const result = await runAttempt(job, item, deps);
+          // P-1333: a completed job's output is stored on it (`pgboss.job.output`).
+          results.push({
+            id: item.id,
+            status: result.status,
+            ...(result.status === 'completed' && result.output ? { output: result.output } : {}),
+          });
         }
         return results;
       },

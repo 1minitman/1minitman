@@ -12,6 +12,7 @@ import type { FaceMatcher } from '../media/ports';
 import type { MediaStorage } from '../media/settings';
 import { defineJob } from '../platform/job';
 import {
+  FaceNotKeptError,
   FACE_TEMPLATE_REF_COLUMN,
   type LivenessTemplateSettings,
 } from '../verification/liveness-template';
@@ -41,7 +42,7 @@ export const LivenessTemplateJobSchema = z.strictObject({ session_id: z.uuid() }
  * new grant does not count (review on #413).
  */
 export const TEMPLATE_DUE = sql`
-  ls.status = 'pass' AND ls.completed_at IS NOT NULL
+  ls.status = 'pass' AND ls.completed_at IS NOT NULL AND ls.face_index_failed_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM face_templates f
                    WHERE f.user_id = ls.user_id AND f.deleted_at IS NULL
                      AND COALESCE(f.rotated_at, f.created_at) >= ls.completed_at)
@@ -65,9 +66,10 @@ interface AssetRow {
 }
 
 export interface LivenessTemplateDeps {
-  settings: () => LivenessTemplateSettings;
+  /** P-1360: the settings and the matcher are given the run's database (AWS timeouts, FaceIds). */
+  settings: (database: Database) => LivenessTemplateSettings;
   storage: () => MediaStorage;
-  faceMatcher: () => FaceMatcher;
+  faceMatcher: (database: Database) => FaceMatcher;
 }
 
 const loadSession = async (database: Database, id: string): Promise<SessionRow | null> => {
@@ -141,14 +143,30 @@ export const createLivenessTemplate = (deps: LivenessTemplateDeps) =>
       await rematch((due ?? unfinished)!, linked);
 
       async function storeTemplate(session: SessionRow) {
-        const { cipher, source } = deps.settings();
+        const { cipher, source } = deps.settings(database);
         if (!cipher)
           throw new Error('field encryption is not configured: the template cannot be sealed');
-        const fetched = await source.fetchTemplate({
-          vendor: session.vendor,
-          vendorSessionId: session.vendor_session_id,
-          ...(signal ? { signal } : {}),
-        });
+        let fetched: Awaited<ReturnType<typeof source.fetchTemplate>>;
+        try {
+          fetched = await source.fetchTemplate({
+            vendor: session.vendor,
+            vendorSessionId: session.vendor_session_id,
+            ...(signal ? { signal } : {}),
+          });
+        } catch (error) {
+          if (!(error instanceof FaceNotKeptError)) throw error;
+          // P-1362 (TRX-1137): the face cannot be had any more (AWS keeps it three minutes): a
+          // person decides, the poller raises one alert, and the session is never due again.
+          await withWorkerTx(database, (tx) =>
+            tx.execute(sql`
+              UPDATE liveness_sessions
+                 SET face_index_failed_at = COALESCE(face_index_failed_at, now()),
+                     sent_to_manual_review = true
+               WHERE id = ${session.id}::uuid`),
+          );
+          logger.warn('liveness face not kept', { session_id: session.id, reason: error.reason });
+          return null;
+        }
         const sealed = await cipher.encrypt(
           FACE_TEMPLATE_REF_COLUMN,
           session.user_id,
@@ -175,6 +193,10 @@ export const createLivenessTemplate = (deps: LivenessTemplateDeps) =>
              SET vendor = EXCLUDED.vendor, vendor_template_ref_enc = EXCLUDED.vendor_template_ref_enc,
                  dedupe_fingerprint = EXCLUDED.dedupe_fingerprint,
                  consent_record_id = EXCLUDED.consent_record_id, rotated_at = now(), deleted_at = NULL`);
+          // P-1362: the sealed FaceId has moved into face_templates; the session keeps no copy.
+          await tx.execute(sql`
+          UPDATE liveness_sessions SET vendor_face_ref_enc = NULL
+           WHERE id = ${session.id}::uuid AND vendor_face_ref_enc IS NOT NULL`);
           if (!fingerprint) return { links: 0, banned: false };
           const matches = await tx.execute<{ user_id: string; banned: boolean }>(sql`
           SELECT user_id::text AS user_id, (deleted_at IS NOT NULL AND retained_for_ban) AS banned
@@ -214,7 +236,7 @@ export const createLivenessTemplate = (deps: LivenessTemplateDeps) =>
       // The re-match: media accepted before there was a template to match against.
       async function rematch(session: SessionRow, linked: { links: number; banned: boolean }) {
         const storage = deps.storage();
-        const matcher = deps.faceMatcher();
+        const matcher = deps.faceMatcher(database);
         let mismatched = 0;
         for (const asset of await activeMedia(database, session.user_id)) {
           if (!asset.review_key || !storage.ok) continue;
