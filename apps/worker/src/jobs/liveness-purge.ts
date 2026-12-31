@@ -158,11 +158,13 @@ const purgePass = async (
   }
 };
 
-export const createLivenessPurge = (options: { vendor: () => LivenessVendorDeletion }) =>
+export const createLivenessPurge = (options: {
+  vendor: (database: Database) => LivenessVendorDeletion;
+}) =>
   defineJob({
     name: LIVENESS_PURGE_JOB,
     async handle(_payload, { database, logger, signal }): Promise<RetentionOutput> {
-      const outcome = await purgeLivenessVideos(database, options.vendor(), logger, {
+      const outcome = await purgeLivenessVideos(database, options.vendor(database), logger, {
         ...(signal ? { signal } : {}),
         notifier: postgresFailureNotifier(database),
       });

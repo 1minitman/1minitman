@@ -231,11 +231,13 @@ export const faceTemplateDeleteFromProcess = (
   };
 };
 
-export const createFaceTemplateDelete = (options: { deps: () => FaceTemplateDeleteDeps }) =>
+export const createFaceTemplateDelete = (options: {
+  deps: (database: Database) => FaceTemplateDeleteDeps;
+}) =>
   defineJob({
     name: FACE_TEMPLATE_DELETE_JOB,
     async handle(_payload, { database, logger, signal }): Promise<RetentionOutput> {
-      const outcome = await deleteWithdrawnTemplates(database, options.deps(), logger, {
+      const outcome = await deleteWithdrawnTemplates(database, options.deps(database), logger, {
         ...(signal ? { signal } : {}),
         notifier: postgresFailureNotifier(database),
       });
