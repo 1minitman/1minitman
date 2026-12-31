@@ -1,6 +1,6 @@
 import type { Database } from '@1minitman/db';
+import type { KeptFaces } from '../erasure/kept-faces';
 import { placeholderProvidersFromProcess } from '../media/placeholders';
-import type { FaceReconcileDeps } from '../verification/face-reconcile';
 import type { FaceMatcher, MediaProviders } from '../media/ports';
 import {
   awsLivenessVendor,
@@ -80,11 +80,8 @@ export const faceMatcherForMediaRun = (
   env: Record<string, string | undefined> = process.env,
 ): FaceMatcher => mediaProvidersForRun(database, env).faceMatcher;
 
-/** faces.reconcile (P-1368, TRX-1143): the Rekognition client and field cipher for one run. */
-export const faceReconcileForRun = (
+/** erasure.run (P-1363, GAP-MOD06-38): the deletion and field cipher for a FaceId kept on a session. */
+export const keptFacesForRun = (
   database: Database,
   env: Record<string, string | undefined> = process.env,
-): FaceReconcileDeps => ({
-  client: rekognitionFromEnv(database, env),
-  cipher: fieldCipherFromEnv(env),
-});
+): KeptFaces => ({ vendor: livenessVendorForRun(database, env), cipher: fieldCipherFromEnv(env) });
