@@ -359,6 +359,43 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
     }
   });
 
+  // P-1332 (TRX-1106): an address that is not one is stored as null, and the sign-up goes on.
+  test('P-1332: sign-up with a malformed caller address; the device, session and attempt keep no address', async () => {
+    // Five parts: it passes a character filter, but it is not an address.
+    const bad = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}.7`;
+    redisKeys.add(`rl:login.ip:${sha(bad)}`).add(`lock:login.ip:${sha(bad)}`);
+    const who = person();
+    const res = await post(
+      '/auth/oauth/google',
+      {
+        ...token('google', {
+          sub: who.sub,
+          email: who.email,
+          email_verified: true,
+          given_name: 'Ada',
+        }),
+        intent: 'sign_up',
+        locale: 'fr',
+        device_id: device(),
+      },
+      'ios',
+      { 'cf-connecting-ip': bad },
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: 'signed_in' });
+    const [rows] = await admin.db.execute<Record<string, number>>(sql`
+      WITH u AS (SELECT id FROM users WHERE email = ${who.email})
+      SELECT (SELECT count(*)::int FROM devices WHERE user_id = (SELECT id FROM u)) AS devices,
+             (SELECT count(last_ip)::int FROM devices WHERE user_id = (SELECT id FROM u)) AS device_ips,
+             (SELECT count(*)::int FROM sessions WHERE user_id = (SELECT id FROM u)) AS sessions,
+             (SELECT count(ip)::int FROM sessions WHERE user_id = (SELECT id FROM u)) AS session_ips`);
+    expect(rows).toEqual({ devices: 1, device_ips: 0, sessions: 1, session_ips: 0 });
+    const [attempt] = await admin.db.execute<{ attempts: number; ips: number }>(sql`
+      SELECT count(*)::int AS attempts, count(ip)::int AS ips FROM login_attempts
+       WHERE identifier_hash = ${Buffer.from(subjectHash(who.sub), 'hex')}`);
+    expect(attempt).toEqual({ attempts: 1, ips: 0 });
+  });
+
   test('sign-up with Google: the account at step 3, its identity, device and session', async () => {
     const who = person();
     const res = await oauth(

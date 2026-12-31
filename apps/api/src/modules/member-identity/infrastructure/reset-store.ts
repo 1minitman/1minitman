@@ -2,6 +2,7 @@ import { enqueueNotification, withMemberTx, type Database } from '@1minitman/db'
 import type { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
+import { inetOrNull } from '../../../platform/http/inet';
 import { withTimeout } from '../../../platform/realtime';
 import type { LiveNumber } from '../../../platform/settings';
 import {
@@ -31,7 +32,7 @@ export const createResetStore = (database: Database): ResetStore => ({
   async recordRequest(input) {
     const [row] = await database.db.execute<{ id: string }>(sql`
       INSERT INTO password_resets (user_id, otp_challenge_id, requested_ip, source)
-      VALUES (${input.userId}::uuid, ${input.challengeId}::uuid, ${input.ip}::inet, 'forgot')
+      VALUES (${input.userId}::uuid, ${input.challengeId}::uuid, ${inetOrNull(input.ip)}::inet, 'forgot')
       RETURNING id::text AS id`);
     return row!.id;
   },
