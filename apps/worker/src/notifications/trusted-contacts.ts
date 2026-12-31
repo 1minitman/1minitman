@@ -3,6 +3,8 @@ import { mintShareToken, type Database, type Tx } from '@1minitman/db';
 import { SenderError, type SmsSender } from '@1minitman/messaging';
 import { sql } from 'drizzle-orm';
 import { readWholeSetting } from '../config/settings';
+import { trustedContactsChangedNow } from '../realtime/meetup-frames';
+import type { MemberEvents, MemberFrame } from '../realtime/member-events';
 
 // MOD-13-WRK-03 (P-0582; MOD-13 plan §8.2 row, rules 14–16, 28; TRX-367; TRX-058): the trusted-
 // contact sender, a second pass of `notifications.deliver`, which drains `trusted_contact_messages`.
@@ -134,6 +136,11 @@ export interface TrustedDeps {
   now?: () => Date;
   /** The `trusted_contacts.*` retry keys, read when the run starts (P-1008); else the constants. */
   retry?: TrustedRetry;
+  /**
+   * P-1367: the member channel for `trusted_contact.updated` (a reply's opt-in or opt-out, or the
+   * carrier's 21610 opting a number out), sent after the commit. Absent, no frame goes.
+   */
+  events?: MemberEvents | null;
   /** Tests only: take only these messages (the database is shared). */
   onlyIds?: readonly string[];
 }
@@ -304,13 +311,13 @@ export const deliverTrustedOne = async (
         ? { kind: 'failed', error: reason }
         : { kind: 'retry', error: reason };
   }
-  await run(async (tx) => {
+  const frames = await run(async (tx): Promise<MemberFrame[]> => {
     if (outcome.kind === 'sent') {
       await tx.execute(sql`
         UPDATE trusted_contact_messages
            SET status = 'sent', provider_msg_id = ${providerId}, lease_until = NULL, last_error = NULL
          WHERE id = ${step.id}::uuid AND status = 'queued'`);
-      return;
+      return [];
     }
     const error = outcome.kind === 'retry' || outcome.kind === 'failed' ? outcome.error : null;
     if (outcome.kind === 'retry') {
@@ -319,7 +326,7 @@ export const deliverTrustedOne = async (
            SET lease_until = NULL, last_error = ${error},
                next_attempt_at = ${at}::timestamptz + ${`${backoffMs(send.attempts, deps.retry)} milliseconds`}::interval
          WHERE id = ${step.id}::uuid AND status = 'queued'`);
-      return;
+      return [];
     }
     await tx.execute(sql`
       UPDATE trusted_contact_messages
@@ -329,6 +336,8 @@ export const deliverTrustedOne = async (
       // After the row is failed: the number's other queued messages are suppressed with it.
       await tx.execute(sql`SELECT opt_out_trusted_number(${send.to}::e164)`);
     }
+    // P-1367: each contact the opt-out just changed, to its member (built here, sent below).
+    const changed = optedOut && deps.events ? await trustedContactsChangedNow(tx) : [];
     if (step.messageKind === 'missed_checkin') {
       // The desk must know the contact was not reached (coordinator, 15 Dec 2026).
       await tx.execute(sql`
@@ -345,7 +354,10 @@ export const deliverTrustedOne = async (
          WHERE u.status = 'active'
         ON CONFLICT (admin_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`);
     }
+    return changed;
   });
+  // After the commit; best effort (the contact's status is written; the app refetches).
+  if (deps.events && frames.length > 0) await deps.events.publish(frames);
   return { ...step, outcome };
 };
 
