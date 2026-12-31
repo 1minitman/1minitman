@@ -205,3 +205,44 @@ describe('WORKER_DATABASE_POOL_MAX (P-1271)', () => {
     }
   });
 });
+
+// P-1294 (TRX-1068): the local media store of `pnpm dev:media` is for this machine only.
+describe('R2_ENDPOINT on this machine (P-1294)', () => {
+  test('a local store on this machine, over http, is accepted in local', () => {
+    for (const R2_ENDPOINT of [
+      'http://localhost:8333',
+      'http://127.0.0.1:8333',
+      'http://[::1]:8333',
+    ]) {
+      expect(loadEnv({ ...base, R2_ENDPOINT }).R2_ENDPOINT).toBe(R2_ENDPOINT);
+    }
+  });
+
+  test.each(['dev', 'demo', 'staging', 'production'])(
+    '%s refuses an endpoint on this machine or over http, naming R2_ENDPOINT only',
+    (APP_ENV) => {
+      for (const R2_ENDPOINT of [
+        'http://localhost:8333',
+        'https://localhost:8333',
+        'http://127.0.0.1:8333',
+        'https://[::1]:8333',
+        'http://acct.r2.cloudflarestorage.com',
+      ]) {
+        let message = '';
+        try {
+          loadEnv({ ...base, APP_ENV, R2_ENDPOINT });
+        } catch (error) {
+          message = (error as Error).message;
+        }
+        expect(message).toContain('R2_ENDPOINT: must be an https endpoint off this machine');
+        expect(message).not.toContain(R2_ENDPOINT);
+      }
+    },
+  );
+
+  test('staging keeps an https endpoint off this machine, and an empty one', () => {
+    const r2 = 'https://acct.eu.r2.cloudflarestorage.com';
+    expect(loadEnv({ ...base, APP_ENV: 'staging', R2_ENDPOINT: r2 }).R2_ENDPOINT).toBe(r2);
+    expect(loadEnv({ ...base, APP_ENV: 'staging', R2_ENDPOINT: ' ' }).R2_ENDPOINT).toBeUndefined();
+  });
+});

@@ -1,4 +1,5 @@
 import { render } from '@testing-library/react-native';
+import { palette } from '@1minitman/tokens';
 import { PairMark } from './pair-mark';
 import { nodesOfType } from './test-tree';
 
@@ -9,7 +10,7 @@ const box = () => nodesOfType('RNSVGSvgView')[0]!.props as { bbWidth: number; bb
 
 describe('PairMark', () => {
   it('draws the regular cut with the standard stroke when it is told neither', async () => {
-    await render(<PairMark height={136} color="#000000" />);
+    await render(<PairMark height={136} color={palette.black} />);
 
     const [solid, open] = heads();
     expect(solid?.r).toBe(17);
@@ -23,7 +24,7 @@ describe('PairMark', () => {
   ] as const)(
     'the %s cut has a bigger solid head and a smaller open one',
     async (cut, solidR, openR) => {
-      await render(<PairMark height={24} color="#000000" cut={cut} openStroke={9} />);
+      await render(<PairMark height={24} color={palette.black} cut={cut} openStroke={9} />);
 
       const [solid, open] = heads();
       expect(solid?.r).toBe(solidR);
@@ -33,7 +34,7 @@ describe('PairMark', () => {
   );
 
   it('keeps the artwork’s 88 by 136 box at any height', async () => {
-    await render(<PairMark height={68} color="#000000" />);
+    await render(<PairMark height={68} color={palette.black} />);
 
     expect(Number(box().bbHeight)).toBe(68);
     expect(Number(box().bbWidth)).toBe(44);

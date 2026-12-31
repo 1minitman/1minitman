@@ -32,3 +32,16 @@ export const trimTrailingSlashes = (value: string) => {
   while (end > 0 && value.charCodeAt(end - 1) === 0x2f) end -= 1;
   return value.slice(0, end);
 };
+
+/**
+ * The host names of this machine (as `packages/db/src/local-logins.ts` lists them). P-1294
+ * (TRX-1068): `pnpm dev:media` points R2_ENDPOINT at a local S3 store; a hosted API or worker
+ * refuses such an endpoint, so a copied local setting can never send media to a laptop.
+ */
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+/** True when the endpoint is a URL whose host is this machine; false for anything else. */
+export const isLoopbackEndpoint = (endpoint: string): boolean => {
+  if (!URL.canParse(endpoint)) return false;
+  return LOOPBACK_HOSTS.has(new URL(endpoint).hostname.toLowerCase());
+};

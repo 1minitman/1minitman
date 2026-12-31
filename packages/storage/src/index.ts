@@ -1,4 +1,4 @@
-export { assertObjectKey, trimTrailingSlashes } from './keys';
+export { assertObjectKey, isLoopbackEndpoint, trimTrailingSlashes } from './keys';
 export {
   deleteObject,
   getObjectBytes,

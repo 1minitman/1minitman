@@ -1,4 +1,5 @@
 import { EnvironmentSchema } from '@1minitman/contracts';
+import { isLoopbackEndpoint } from '@1minitman/storage';
 import { z } from 'zod';
 import { PWNED_RANGE_URL } from '../platform/passwords/breach';
 
@@ -412,6 +413,18 @@ const EnvSchema = z
           });
         }
       }
+    }
+    // P-1294 (TRX-1068): `pnpm dev:media` points R2_ENDPOINT at a store on this machine over
+    // http. A hosted API refuses both, so a copied local setting never sends media off R2.
+    if (
+      env.APP_ENV !== 'local' &&
+      (env.R2_ENDPOINT.startsWith('http:') || isLoopbackEndpoint(env.R2_ENDPOINT))
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['R2_ENDPOINT'],
+        message: 'must be an https endpoint off this machine outside local',
+      });
     }
     if (env.APP_ENV !== 'local' && env.ORIGIN_SHARED_SECRET.length < ORIGIN_SECRET_MIN_LENGTH) {
       ctx.addIssue({
