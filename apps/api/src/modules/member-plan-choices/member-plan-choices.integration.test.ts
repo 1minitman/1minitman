@@ -165,6 +165,38 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
     });
   });
 
+  test('P-1380: the hide end BL6 shows is the one the lapse sets, with a choice saved', async () => {
+    // A lapse due a minute from now: what the member sees, then the lapse itself.
+    const lapseAt = new Date(Date.now() + 60_000);
+    const { member } = await lapsingPremium(lapseAt);
+    const [photosMax] = await owner<{ value: number }[]>`
+      SELECT value FROM role_entitlements WHERE role = 'ACTIVE' AND entitlement_key = 'media.photos_max'`;
+    const photos = await media(member, Number(photosMax!.value) + 2);
+    await billing.saveLapseChoices(member, {
+      kept_media_ids: [photos[0]!],
+      kept_conversation_ids: [],
+    });
+    const shown = (await billing.readLapseChoices(member)).hide_until!;
+    // The lapse in a transaction that is rolled back: the member's real lapse is not this test's.
+    class Undo extends Error {}
+    let set: Date | null = null;
+    await owner
+      .begin(async (tx) => {
+        await tx`SELECT apply_plan_lapse(${member}::uuid, 'premium'::plan_t, 'ACTIVE'::member_role_t)`;
+        const [row] = await tx<{ until: Date | null }[]>`
+          SELECT max(hidden_until) AS until FROM profile_media
+           WHERE user_id = ${member} AND hidden_reason = 'plan_lapsed'`;
+        set = row!.until;
+        throw new Undo();
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof Undo)) throw error;
+      });
+    expect(set).not.toBeNull();
+    // The lapse ran up to a minute before the period end it was shown for; the same formula.
+    expect(Math.abs(new Date(set!).getTime() - Date.parse(shown))).toBeLessThan(2 * 60_000);
+  });
+
   test('P-0900: GET /v1/me/lapse-choices reads back the role after the lapse with its limits, then the saved choice; no lapse is 409', async () => {
     const lapseAt = new Date(Date.now() + 3 * DAY);
     const { member, subscription } = await lapsingPremium(lapseAt);
@@ -194,7 +226,13 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
       kept_conversation_ids: [],
     });
     const after = await billing.readLapseChoices(member);
-    expect([after.choice, after.hide_until]).toEqual([saved, saved.hide_until]);
+    // P-1380: the date shown is the one the lapse will set, from the period end, not the choice's.
+    const [expected] = await owner<{ end: Date }[]>`
+      SELECT lapse_hide_end(${lapseAt.toISOString()}::timestamptz) AS "end"`;
+    // The store writes microseconds ("…48.982000Z"): compared as instants.
+    expect(after.choice).toEqual(saved);
+    expect(Date.parse(after.hide_until!)).toBe(expected!.end.getTime());
+    expect(Date.parse(before.hide_until!)).toBe(expected!.end.getTime());
     expect(await refusal(billing.readLapseChoices(await newMember()))).toBe('illegal_state');
   });
 

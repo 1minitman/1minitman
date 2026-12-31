@@ -127,6 +127,14 @@ const billingTx = (
 
   hideExtrasDays: () => configInt(tx, 'lapse.hide_extras_days'),
 
+  async hideEnd(from) {
+    const [row] = await rows<{ end: string | null }>(
+      tx,
+      sql`SELECT ${iso(sql`lapse_hide_end(${from.toISOString()}::timestamptz)`)} AS "end"`,
+    );
+    return row?.end ?? null;
+  },
+
   async ownMedia(ids) {
     if (ids.length === 0) return [];
     return rows<{ id: string; kind: 'photo' | 'clip'; main: boolean }>(

@@ -115,8 +115,10 @@ export const createMemberPlanChoices = (deps: {
   /**
    * `GET /v1/me/lapse-choices` (BL6 read-back; P-0900, TRX-675): the role after the lapse and its
    * limits (`role_after_lapse`, so a Black Badge member's are right), the saved choice or null, and
-   * `hide_until`: the saved choice's, else what a save now would get, null while
-   * `lapse.hide_extras_days` is unset. No lapse coming: 409, as the PUT answers.
+   * `hide_until`: when the lapse will end the hide, the period end plus `lapse.hide_extras_days`
+   * (at most 90), by the formula the lapse itself uses (P-1380, TRX-1155: `lapse_hide_end`, so the
+   * date shown is the date the lapse sets, with a choice saved or not); null while the key is
+   * unset. No lapse coming: 409, as the PUT answers.
    */
   const readLapseChoices = (memberId: string) =>
     deps.store.inTransaction(memberId, async (tx) => {
@@ -127,14 +129,11 @@ export const createMemberPlanChoices = (deps: {
         });
       }
       const toRole = await tx.roleAfterLapse(lapsing.id, lapsing.lapseAt);
-      const [limits, choice, hideDays] = await Promise.all([
+      const [limits, choice, hideUntil] = await Promise.all([
         tx.limitsOf(toRole),
         tx.savedLapseChoice(lapsing.id),
-        tx.hideExtrasDays(),
+        tx.hideEnd(lapsing.lapseAt),
       ]);
-      const hideUntil =
-        choice?.hide_until ??
-        (hideDays === null ? null : hideUntilOf(lapsing.lapseAt, hideDays, now()).toISOString());
       return {
         subscription_id: lapsing.id,
         lapse_at: lapsing.lapseAt.toISOString(),

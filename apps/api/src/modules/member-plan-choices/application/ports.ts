@@ -60,6 +60,12 @@ export interface MemberPlanChoicesTx {
   limitsOf(role: MemberRole): Promise<LapseLimits>;
   /** `lapse.hide_extras_days`; `null` while not set. */
   hideExtrasDays(): Promise<number | null>;
+  /**
+   * P-1380 (TRX-1155): when a lapse at `from` ends its hide, by the database's own formula
+   * (`lapse_hide_end`, migration 0370: `from` + LEAST(`lapse.hide_extras_days`, 90)), the one
+   * apply_plan_lapse() uses; ISO 8601, null while the key is missing.
+   */
+  hideEnd(from: Date): Promise<string | null>;
   /** The member's own profile media among `ids`, with their kind and whether main. */
   ownMedia(
     ids: readonly string[],
