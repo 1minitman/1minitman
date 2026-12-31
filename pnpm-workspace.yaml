@@ -47,6 +47,9 @@ catalog:
 # tree through css-select: svgo (the website's Astro build) and react-native-svg's `css` entry,
 # which the app never imports (Metro bundles only what is imported). domutils 4 is ESM-only;
 # css-select's `require` loads it on Node >= 22.12.
+# ws (GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr; P-1347) is development and test tooling only:
+# wrangler's miniflare, jest-expo's jsdom and Metro's dev server. js-yaml (GHSA-2xrw-5p2q-h55j;
+# P-1347) reaches the tree through build and lint tooling. Each override stays within its major.
 overrides:
   '@esbuild-kit/core-utils>esbuild': ^0.25.0
   '@expo/fingerprint>minimatch': ^11.0.1
@@ -55,6 +58,10 @@ overrides:
   '@types/jsdom>parse5': ^8.1.1
   'jsdom@26>parse5': ^8.1.1
   'css-select>domutils': ^4.1.0
+  'ws@>=8.0.0 <8.23.2': ^8.23.2
+  'ws@>=7.0.0 <7.5.15': ^7.5.15
+  'js-yaml@>=4.0.0 <4.3.3': ^4.3.3
+  'js-yaml@>=3.0.0 <3.15.3': ^3.15.3
 
 # pnpm 10 runs install scripts only for packages listed here.
 onlyBuiltDependencies:
