@@ -1,6 +1,6 @@
 import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { Linking, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
@@ -112,7 +112,13 @@ export default function UpgradeMedia() {
                 {t('billing.purchase.unavailable')}
               </Text>
             ) : null}
-            {flow.pay ? (
+            {flow.inAppPay ? (
+              <Button
+                label={t('upgrade.media.pay')}
+                testID="media.pay"
+                onPress={() => router.push(flow.inAppPay as Href)}
+              />
+            ) : flow.pay ? (
               <Button
                 label={t('upgrade.media.pay')}
                 testID="media.pay"

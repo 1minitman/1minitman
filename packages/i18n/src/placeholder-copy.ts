@@ -375,14 +375,27 @@ export const PLACEHOLDER_COPY = {
   'likesFilter.applyCount': 'GAP-STD17-05',
   'pm1.upload.refused.too_long_seconds': 'GAP-STD17-05',
   'requests.daysLeftCount': 'GAP-STD17-05',
-  // GAP-MOD10-122: 6 (P-1110, the words when the app offers no web purchase or payment link;
-  // P-1341, BL1's "Restore purchases" and its three outcomes)
+  // GAP-MOD10-122: 19 (P-1110, the words when the app offers no web purchase or payment link;
+  // P-1341, BL1's "Restore purchases" and its three outcomes, and P5 and GD5's pay states)
   'billing.purchase.unavailable': 'GAP-MOD10-122',
   'billing.payment.manageOnWeb': 'GAP-MOD10-122',
   'billing.restore': 'GAP-MOD10-122',
   'billing.restore.requested': 'GAP-MOD10-122',
   'billing.restore.alreadyRequested': 'GAP-MOD10-122',
   'billing.restore.storeFailed': 'GAP-MOD10-122',
+  'billing.pay.price': 'GAP-MOD10-122',
+  'billing.pay.renews': 'GAP-MOD10-122',
+  'billing.pay.buy': 'GAP-MOD10-122',
+  'billing.pay.tryAgain': 'GAP-MOD10-122',
+  'billing.pay.pending': 'GAP-MOD10-122',
+  'billing.pay.declined': 'GAP-MOD10-122',
+  'billing.pay.network': 'GAP-MOD10-122',
+  'billing.pay.otherAccount': 'GAP-MOD10-122',
+  'billing.pay.confirming': 'GAP-MOD10-122',
+  'billing.pay.slow': 'GAP-MOD10-122',
+  'billing.pay.offline': 'GAP-MOD10-122',
+  'billing.pay.done': 'GAP-MOD10-122',
+  'billing.pay.planFallback': 'GAP-MOD10-122',
   // GAP-MOD16-68: 2 (P-1111, the legal viewer's version and effective-date lines)
   'legal.version': 'GAP-MOD16-68',
   'legal.versionEffective': 'GAP-MOD16-68',
