@@ -1,6 +1,7 @@
 import type { Database } from '@1minitman/db';
 import type { KeptFaces } from '../erasure/kept-faces';
 import { placeholderProvidersFromProcess } from '../media/placeholders';
+import type { FaceReconcileDeps } from '../verification/face-reconcile';
 import type { FaceMatcher, MediaProviders } from '../media/ports';
 import {
   awsLivenessVendor,
@@ -85,3 +86,12 @@ export const keptFacesForRun = (
   database: Database,
   env: Record<string, string | undefined> = process.env,
 ): KeptFaces => ({ vendor: livenessVendorForRun(database, env), cipher: fieldCipherFromEnv(env) });
+
+/** faces.reconcile (P-1368, TRX-1143): the Rekognition client and field cipher for one run. */
+export const faceReconcileForRun = (
+  database: Database,
+  env: Record<string, string | undefined> = process.env,
+): FaceReconcileDeps => ({
+  client: rekognitionFromEnv(database, env),
+  cipher: fieldCipherFromEnv(env),
+});

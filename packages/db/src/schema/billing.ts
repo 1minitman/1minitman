@@ -528,9 +528,8 @@ export const safetyBriefingAcks = pgTable('safety_briefing_acks', {
   briefingVersion: text('briefing_version').notNull(),
   cardsViewed: smallint('cards_viewed').array().notNull(),
   acknowledgedAt: timestamp('acknowledged_at', TIMESTAMPTZ).notNull().defaultNow(),
-  expiresAt: timestamp('expires_at', TIMESTAMPTZ)
-    .notNull()
-    .default(sql`(now() + '6 mons'::interval)`),
+  /** No default since 0369 (P-1377): the member API writes it from `gold.briefing_refresh_months`. */
+  expiresAt: timestamp('expires_at', TIMESTAMPTZ).notNull(),
 });
 
 export const featureWaitlist = pgTable(

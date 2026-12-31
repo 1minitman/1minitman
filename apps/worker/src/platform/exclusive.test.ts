@@ -186,7 +186,14 @@ describe('exclusive jobs (P-1286)', () => {
         .filter((job) => job.exclusive === 'data-destruction')
         .map((job) => job.name)
         .sort(),
-    ).toEqual(['erasure.run', 'media.evidence_purge', 'retention.purge', 'sensitive.erase']);
+    ).toEqual([
+      'erasure.run',
+      // P-1368 (TRX-1143): it deletes faces at AWS (coordinator, 31 Dec 2026).
+      'faces.reconcile',
+      'media.evidence_purge',
+      'retention.purge',
+      'sensitive.erase',
+    ]);
     expect(jobs.filter((job) => job.exclusive && job.exclusive !== 'data-destruction')).toEqual([]);
   });
 
