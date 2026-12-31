@@ -111,3 +111,20 @@ export const AdminLegalHoldPatchSchema = z
   })
   .strict()
   .openapi('AdminLegalHoldPatch');
+
+/**
+ * `POST /privacy/legal-holds/{id}/review-date` (P-1322, GAP-MOD16-52): a new review date for a live
+ * hold, sent for approval.
+ */
+export const AdminLegalHoldReviewDateSchema = z
+  .object({
+    review_at: z.iso.datetime({ offset: true }).openapi({
+      description: 'The new review date, in the future (rule 27).',
+    }),
+    reason: AdminReasonSchema.openapi({
+      description: 'Why the date changes (5–2000 characters): the request’s reason.',
+    }),
+    approver_id: z.uuid().optional(),
+  })
+  .strict()
+  .openapi('AdminLegalHoldReviewDate');

@@ -9040,6 +9040,17 @@ export interface components {
             /** Format: uuid */
             approver_id?: string;
         };
+        AdminLegalHoldReviewDate: {
+            /**
+             * Format: date-time
+             * @description The new review date, in the future (rule 27).
+             */
+            review_at: string;
+            /** @description Why the date changes (5–2000 characters): the request’s reason. */
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
         AdminPrivacyRequests: {
             items: components["schemas"]["AdminPrivacyRequest"][];
             next_cursor: string | null;
