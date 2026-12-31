@@ -11,7 +11,7 @@ import {
   type SiteDeployer,
   type SiteDeployerSource,
 } from '../site/deployer';
-import type { RetentionCounts, RetentionPart } from './parts';
+import { rowsByRuleOf, type RetentionCounts, type RetentionPart } from './parts';
 
 // The CMS media part of `retention.purge` (P-1070; TRX-846; migration 0319; M10 stage 2). The
 // website's media library (`media_library`) keeps its original in the quarantine bucket at
@@ -379,6 +379,11 @@ export const cmsArchivedMediaPart = (deps: CmsMediaPartDeps): RetentionPart => (
   name: 'cms-media',
   // The retention registry rule it enforces (P-1070, TRX-846; DB-06 silent).
   rules: ['cms_archived_media'],
+  // P-1333: items deleted in each cohort; not `archived` (archived, not deleted), `held`,
+  // `keptLive` or `keptAttached` (kept).
+  rowsByRule: rowsByRuleOf({
+    cms_archived_media: ['purgedWithdrawn', 'purgedArchived', 'purgedAbandoned'],
+  }),
   owner: 'MOD-15',
   async run(context: JobContext): Promise<RetentionCounts> {
     const storage = deps.storage();

@@ -9231,8 +9231,8 @@ export interface components {
             next_run: string | null;
             last_run: components["schemas"]["RetentionRun"];
             failures_7d: number | null;
-            /** @description Not recorded by any job yet (GAP-MOD16-56): always null. */
-            rows_affected: null;
+            /** @description The rows the last run affected for this rule, from the count the job stores with its completed run (P-1333, GAP-MOD16-56). Null when the last run did not complete or did not count this rule: so far only `retention.purge` counts (P-1336 adds the others). */
+            rows_affected: number | null;
         };
         RetentionRun: {
             state: string;

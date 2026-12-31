@@ -87,6 +87,68 @@ describe('retention.purge (TRX-207)', () => {
     expect(order).toEqual(['a']);
   });
 
+  test('P-1333 (GAP-MOD16-56): completes with the rows each part maps to its rules, summed per rule', async () => {
+    const output = await createRetentionPurge([
+      {
+        ...part('a', () => Promise.resolve({ assets: 2, held: 7 })),
+        rules: ['media_soft_deleted'],
+        rowsByRule: (counts) => ({ media_soft_deleted: counts.assets ?? 0 }),
+      },
+      {
+        ...part('b', () => Promise.resolve({ tickets: 4, votes: 3 })),
+        rules: ['support', 'help_article_votes'],
+        rowsByRule: (counts) => ({
+          support: counts.tickets ?? 0,
+          help_article_votes: counts.votes ?? 0,
+        }),
+      },
+      {
+        ...part('c', () => Promise.resolve({ more: 5 })),
+        rules: ['media_soft_deleted'],
+        rowsByRule: (counts) => ({ media_soft_deleted: counts.more ?? 0 }),
+      },
+    ]).handle({}, { database: unusedDatabase, logger: recordingLogger() });
+    expect(output).toEqual({
+      rows_affected: { media_soft_deleted: 7, support: 4, help_article_votes: 3 },
+    });
+  });
+
+  test('P-1333: a part without rowsByRule contributes nothing, whatever its counts and rules', async () => {
+    const output = await createRetentionPurge([
+      { ...part('a', () => Promise.resolve({ rows: 9 })), rules: ['support'] },
+      part('b', () => Promise.resolve({ rows: 4 })),
+      {
+        ...part('c', () => Promise.resolve({ rows: 2 })),
+        rules: ['newsletter'],
+        rowsByRule: () => ({ newsletter: 2 }),
+      },
+    ]).handle({}, { database: unusedDatabase, logger: recordingLogger() });
+    expect(output).toEqual({ rows_affected: { newsletter: 2 } });
+  });
+
+  test('P-1333: a non-integer or negative value from rowsByRule is ignored', async () => {
+    const output = await createRetentionPurge([
+      {
+        ...part('a', () => Promise.resolve({})),
+        rules: ['a', 'b', 'c', 'd', 'e', 'f'],
+        rowsByRule: () => ({
+          a: 1.5,
+          b: -1,
+          c: Number.NaN,
+          d: Number.POSITIVE_INFINITY,
+          e: '3' as unknown as number,
+          f: 0,
+        }),
+      },
+      {
+        ...part('b', () => Promise.resolve({})),
+        rules: ['a'],
+        rowsByRule: () => ({ a: 2 }),
+      },
+    ]).handle({}, { database: unusedDatabase, logger: recordingLogger() });
+    expect(output).toEqual({ rows_affected: { a: 2, f: 0 } });
+  });
+
   test('part names must be unique', () => {
     const noop = () => Promise.resolve({});
     expect(() => createRetentionPurge([part('a', noop), part('a', noop)])).toThrow('unique');
