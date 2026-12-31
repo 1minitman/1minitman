@@ -90,6 +90,14 @@ test.describe('member feedback (A27, P-0744)', () => {
     await expect(page).toHaveURL(/\/support\/feedback/);
   });
 
+  test('P-1349 (GAP-MOD00-05): dates are shown in the console display zone from GET /me, whatever the browser zone', async ({
+    page,
+  }) => {
+    // The newest row was written at 10:00 UTC on 18 Dec 2026: 19:00 in Tokyo.
+    await open(page, '/support/feedback', { displayTimezone: 'Asia/Tokyo' });
+    await expect(page.getByTestId('feedback.table')).toContainText('18 Dec 2026, 19:00');
+  });
+
   test('without users.read a member is an id, not a link', async ({ page }) => {
     await open(page, '/support/feedback', { permissions: ['support.tickets'] });
     await expect(page.getByTestId('feedback.member')).toHaveCount(0);

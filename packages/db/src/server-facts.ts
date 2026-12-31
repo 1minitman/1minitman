@@ -8,11 +8,15 @@ import type postgres from 'postgres';
 
 /** The PostgreSQL major the schema is built and tested on (Neon, local and CI: 16). */
 export const POSTGRES_MAJOR = 16;
-/** The extensions migration 0001 creates, with the lowest version each must be. */
+/**
+ * The extensions the migrations create (0001: PostGIS, citext, pgcrypto; 0360: pg_trgm, P-1350,
+ * TRX-1125), with the lowest version each must be.
+ */
 export const REQUIRED_EXTENSIONS: Readonly<Record<string, string>> = {
   postgis: '3.4',
   citext: '1.0',
   pgcrypto: '1.0',
+  pg_trgm: '1.6',
 };
 /** The group roles of roles.sql and whether each bypasses row security (its table). */
 export const GROUP_ROLES: Readonly<Record<string, { bypassRls: boolean }>> = {

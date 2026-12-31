@@ -7,6 +7,7 @@ import type { StatusForm, StatusTone } from '@1minitman/ui-web';
 import type { z } from 'zod';
 import { t, type MessageKey } from './i18n';
 import type { ApiProblem } from './problem';
+import { zoneOption } from './console-zone';
 
 // The A07 reads (MOD-01-ADM-05a): pure helpers for the audit log, one row and the tamper check.
 // Times are shown in the admin's own time zone with UTC beside them (GAP-MOD01-49).
@@ -89,10 +90,10 @@ export const actorText = (entry: Pick<AuditEntry, 'actor_kind' | 'admin_display_
   return t(entry.actor_kind === 'system' ? 'admin.audit.actor_system' : 'admin.audit.actor_member');
 };
 
-/** "14 Nov 2026, 16:22:09" in a time zone (the admin's own when unset). */
+/** "14 Nov 2026, 16:22:09" in a time zone (the console zone when unset, P-1349). */
 export const timeIn = (iso: string, timeZone?: string) =>
   new Intl.DateTimeFormat('en-GB', {
-    ...(timeZone ? { timeZone } : {}),
+    ...(timeZone ? { timeZone } : zoneOption()),
     day: 'numeric',
     month: 'short',
     year: 'numeric',

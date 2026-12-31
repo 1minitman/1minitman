@@ -133,6 +133,22 @@ export const nextRunOf = (cron: string | null, now: Date): Date | null => {
   return next;
 };
 
+/**
+ * P-1333 (TRX-1107; GAP-MOD16-56): the rows a job's last run affected for one rule, from the
+ * output a completed retention job stores (`{ rows_affected: { <rule id>: n } }`, the worker's
+ * `storableOutput`). Null when the last run is not completed, or did not count this rule (a job
+ * that records no counts yet, or a part that failed).
+ */
+export const rowsAffectedOf = (run: { state?: unknown; output?: unknown }, ruleId: string) => {
+  if (run.state !== 'completed' || !run.output || typeof run.output !== 'object') return null;
+  const rows = (run.output as { rows_affected?: unknown }).rows_affected;
+  if (!rows || typeof rows !== 'object') return null;
+  const value = (rows as Record<string, unknown>)[ruleId];
+  return Object.hasOwn(rows, ruleId) && Number.isSafeInteger(value) && (value as number) >= 0
+    ? (value as number)
+    : null;
+};
+
 export interface AdminRetentionReads {
   retention(): Promise<AdminPrivacyRetention>;
   biometrics(): Promise<AdminPrivacyBiometrics>;
@@ -157,7 +173,8 @@ export const createAdminRetentionReads = (
       let failures = new Map<string, number>();
       try {
         const [runs, failed] = await Promise.all([
-          read(sql`SELECT DISTINCT ON (name) name, state::text AS state, created_on, completed_on
+          read(sql`SELECT DISTINCT ON (name) name, state::text AS state, created_on, completed_on,
+                          output
                      FROM pgboss.job WHERE name = ANY (${list}::text[])
                     ORDER BY name, created_on DESC, id DESC`),
           read(sql`SELECT name, count(*)::int AS n FROM pgboss.job
@@ -197,7 +214,7 @@ export const createAdminRetentionReads = (
                   }
                 : null,
             failures_7d: available ? (failures.get(name) ?? 0) : null,
-            rows_affected: null,
+            rows_affected: available && run ? rowsAffectedOf(run, rule.id) : null,
           };
         }),
       }));

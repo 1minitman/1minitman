@@ -3,7 +3,7 @@ import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState, type ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRuleCheck } from '@/lib/abuse-rule-pack';
 import { CONVERSATIONS_KEY } from '@/lib/chats';
@@ -17,6 +17,7 @@ import { useIsOnline } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { NOTE_MAX_DEFAULT, NoteMaxSchema, perWeek, requestsCalls } from '@/lib/requests';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 
 const length = (text: string) => Array.from(text.trim()).length;
 
@@ -128,7 +129,7 @@ export default function DirectSpecScreen() {
         </Text>
       </View>
       <KeyboardSafe>
-        <ScrollView contentContainerClassName="gap-4 px-4 py-4">{body}</ScrollView>
+        <KeyboardScrollView contentContainerClassName="gap-4 px-4 py-4">{body}</KeyboardScrollView>
       </KeyboardSafe>
     </SafeAreaView>
   );

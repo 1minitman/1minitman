@@ -1093,6 +1093,18 @@ describe('routes', () => {
       },
     );
     expect(h.state.consents[1]).toEqual(expect.objectContaining({ ip: null }));
+    // P-1332 (TRX-1106): values made of address characters that are not addresses are not kept.
+    for (const ip of ['1.2.3', '999.1.1.1', '1.2.3.4.5', 'abc', '::g']) {
+      const res = await call(
+        app,
+        'POST',
+        '/consents',
+        { kind: 'age_18', action: 'granted', screen_code: 'C5', version: '1.0' },
+        { 'cf-connecting-ip': ip },
+      );
+      expect(res.status).toBe(201);
+      expect(h.state.consents.at(-1)).toEqual(expect.objectContaining({ ip: null }));
+    }
   });
 
   test('GET /legal/{kind} is public and falls back to English', async () => {

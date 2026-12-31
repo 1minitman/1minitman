@@ -7,7 +7,7 @@ import {
 } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { defineJob } from '../platform/job';
-import type { Logger } from '../platform/logger';
+import { errorLabel, type Logger } from '../platform/logger';
 import { accountSignalFromProcess, type WorkerAccountSignal } from '../realtime/account-signal';
 
 // `abuse.auto_restrict` (MOD-09-WRK-followup-abuse-auto-restrict, P-0680, TRX-460; GAP-MOD09-30;
@@ -272,7 +272,7 @@ export const autoRestrictFromHits = async (
         // others. The member's id is not logged: the hit count and the error only.
         failed.add(memberId);
         logger?.error('automatic restriction failed; retried next run', {
-          error: error instanceof Error ? error.message : String(error),
+          error: errorLabel(error),
         });
         continue;
       }
@@ -287,7 +287,7 @@ export const autoRestrictFromHits = async (
         } catch (error) {
           logger?.warn('automatic restriction follow-up failed', {
             restriction_id: done.restrictionId,
-            error: error instanceof Error ? error.message : String(error),
+            error: errorLabel(error),
           });
         }
       }

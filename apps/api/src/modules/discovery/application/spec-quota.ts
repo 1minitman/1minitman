@@ -1,6 +1,6 @@
 import type { Tx } from '@1minitman/db';
 import type { MemberRole } from '@1minitman/entitlements';
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 
 // MOD-07-API-03 (P-0429, TRX-237): the daily spec-view quota (MOD-07 plan §4.3 rules 10 and 11;
 // GAP-MOD07-07 as ruled by the coordinator, 12 Dec 2026).
@@ -94,8 +94,6 @@ export interface SpecQuotaDeps {
   logger: Logger;
 }
 
-const reason = (error: unknown) => (error instanceof Error ? error.message : 'unknown');
-
 export const createSpecQuota = ({ ledger, cache, logger }: SpecQuotaDeps): SpecQuota => ({
   async remaining(memberId, localDay) {
     let cached: QuotaSnapshot | null = null;
@@ -104,7 +102,9 @@ export const createSpecQuota = ({ ledger, cache, logger }: SpecQuotaDeps): SpecQ
       cached = await cache.get(memberId, localDay);
     } catch (error) {
       cacheUp = false;
-      logger.warn('spec quota cache unavailable, reading the database', { error: reason(error) });
+      logger.warn('spec quota cache unavailable, reading the database', {
+        error: errorLabel(error),
+      });
     }
     // A cached cap is confirmed against the database: the member may have been verified or
     // upgraded since (a stale limit must not hold the deck shut), or the cap raised in A24.
@@ -112,7 +112,7 @@ export const createSpecQuota = ({ ledger, cache, logger }: SpecQuotaDeps): SpecQ
     const fresh = await ledger.read(memberId, localDay);
     if (cacheUp) {
       await cache.put(memberId, localDay, fresh).catch((error: unknown) => {
-        logger.warn('spec quota cache not re-seeded', { error: reason(error) });
+        logger.warn('spec quota cache not re-seeded', { error: errorLabel(error) });
       });
     }
     return quotaState(fresh);

@@ -56,7 +56,7 @@ describe('retention.report_evidence_months', () => {
           {},
           { database: configRows(rows), logger },
         ),
-      ).rejects.toThrow('retention.purge parts failed: report-evidence');
+      ).rejects.toThrow('retention.purge: parts failed: report-evidence (Error)');
       expect(logger.lines).toHaveLength(1);
       const [line] = logger.lines;
       expect(line).toMatchObject({ level: 'error', fields: { part: 'report-evidence' } });

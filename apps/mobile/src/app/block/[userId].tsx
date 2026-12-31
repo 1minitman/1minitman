@@ -91,7 +91,7 @@ export default function BlockSheet() {
     <SafeAreaView edges={['bottom']} className="flex-1 bg-bg px-4 pt-4" testID="screen.H4">
       {!userId || !surface ? (
         <View className="gap-3">
-          <ErrorText testID="h4.invalid">{t('error.internal')}</ErrorText>
+          <ErrorText testID="h4.invalid">{t('common.problemNoRef')}</ErrorText>
           <Button
             label={t('h4.cancel')}
             variant="ghost"

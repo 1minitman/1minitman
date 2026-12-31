@@ -10,6 +10,7 @@ import { createMiddleware } from 'hono/factory';
 import { routePath } from 'hono/route';
 import type { ContentfulStatusCode, StatusCode } from 'hono/utils/http-status';
 import { ProblemError } from '../errors';
+import { errorLabel } from '../logger';
 import type { AppEnv } from '../http/context';
 import type { IdempotencyStore, StoredResponse } from './store';
 
@@ -177,7 +178,7 @@ export const idempotent = (store: IdempotencyStore, options: IdempotentOptions =
         leaseMs ?? store.leaseMs?.() ?? IDEMPOTENCY_LEASE_MS,
       );
     } catch (error) {
-      logger.error('idempotency store unavailable', { error: String(error) });
+      logger.error('idempotency store unavailable', { error: errorLabel(error) });
       throw unavailable();
     }
 
@@ -230,7 +231,7 @@ export const idempotent = (store: IdempotencyStore, options: IdempotentOptions =
     } catch (error) {
       // The handler has run; its response stands. A replay may run it again, which the
       // write's PostgreSQL guard refuses (1MM-STD-16 §4 rule 3).
-      logger.error('idempotency response not stored', { route, error: String(error) });
+      logger.error('idempotency response not stored', { route, error: errorLabel(error) });
     }
   });
 };

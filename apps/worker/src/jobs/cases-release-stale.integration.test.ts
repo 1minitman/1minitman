@@ -40,12 +40,19 @@ describe('the release steps', () => {
         return Promise.resolve(1);
       },
     };
+    // P-1328: a canary in the message; the log line carries the error's name only.
+    const broken = new RangeError('boom canary.member@example.com +447700900123');
     await expect(
-      runReleaseSteps(database, [step('broken', new Error('boom')), later], { logger }),
-    ).rejects.toThrow('boom');
+      runReleaseSteps(database, [step('broken', broken), later], { logger }),
+    ).rejects.toBe(broken);
     await Bun.sleep(0);
     expect(ran).toEqual(['later']);
-    expect(logger.lines.some((line) => line.message === 'release step failed')).toBe(true);
+    expect(logger.lines.find((line) => line.message === 'release step failed')?.fields).toEqual({
+      step: 'broken',
+      error: 'RangeError',
+    });
+    expect(JSON.stringify(logger.lines)).not.toContain('canary.member@example.com');
+    expect(JSON.stringify(logger.lines)).not.toContain('447700900123');
   });
 
   test('an aborted run stops before the next step', async () => {

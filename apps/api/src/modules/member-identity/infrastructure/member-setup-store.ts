@@ -1,6 +1,7 @@
 import { withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
+import { inetOrNull } from '../../../platform/http/inet';
 import type {
   City,
   LegalDocument,
@@ -175,7 +176,7 @@ export const setupTx = (tx: Tx, memberId: string): SetupTx => ({
               ${record.action}::consent_action_t, ${record.documentId}::uuid, ${record.version},
               ${record.screenCode},
               ${record.textHash ? Buffer.from(record.textHash, 'hex') : null},
-              ${record.ip}::inet, ${record.userAgent})
+              ${inetOrNull(record.ip)}::inet, ${record.userAgent})
       RETURNING id::text AS id`);
     return row!.id;
   },

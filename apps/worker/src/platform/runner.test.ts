@@ -46,6 +46,9 @@ const fakeQueue = (existing: string[] = []) => {
 const ok = defineJob({ name: 'test.ok', handle: () => Promise.resolve() });
 const other = defineJob({ name: 'test.other', handle: () => Promise.resolve() });
 
+/** The queue options of a job whose row keeps the catalogue's default retries (P-1334). */
+const DEFAULT_POLICY = { ...RETRY_POLICY, retryLimit: 2, retryDelay: 1 };
+
 describe('startRunner()', () => {
   test('refuses to start when a handler has no catalogue row', async () => {
     const { deps } = fakeDeps([]);
@@ -80,8 +83,8 @@ describe('startRunner()', () => {
     });
     const policies = calls.filter(([call]) => call === 'createQueue' || call === 'updateQueue');
     expect(policies).toEqual([
-      ['createQueue', ok.name, RETRY_POLICY],
-      ['updateQueue', slow.name, { ...RETRY_POLICY, expireInSeconds: 1500 }],
+      ['createQueue', ok.name, DEFAULT_POLICY],
+      ['updateQueue', slow.name, { ...DEFAULT_POLICY, expireInSeconds: 1500 }],
     ]);
     expect(RETRY_POLICY).not.toHaveProperty('expireInSeconds');
     // P-1059: a payload that can name a member lives a bounded time, set explicitly.
@@ -105,9 +108,9 @@ describe('startRunner()', () => {
       pollingIntervalSeconds: 1,
     });
     expect(calls).toEqual([
-      ['createQueue', ok.name, RETRY_POLICY],
+      ['createQueue', ok.name, DEFAULT_POLICY],
       ['work', ok.name, { includeMetadata: true, perJobResults: true, pollingIntervalSeconds: 1 }],
-      ['updateQueue', other.name, RETRY_POLICY],
+      ['updateQueue', other.name, DEFAULT_POLICY],
       [
         'work',
         other.name,
@@ -135,6 +138,38 @@ describe('startRunner()', () => {
     expect(results).toEqual([
       { id: 'a', status: 'completed' },
       { id: 'b', status: 'completed' },
+    ]);
+  });
+
+  test('P-1333 (GAP-MOD16-56): a completed job is settled with its output; a job with none, without', async () => {
+    const emitting = defineJob({
+      name: 'test.emitting',
+      handle: () => Promise.resolve({ rows_affected: { support: 2 } }),
+    });
+    const rows = [catalogueRow(emitting.name), catalogueRow(ok.name)];
+    const { deps } = fakeDeps(rows);
+    const { queue, handlers } = fakeQueue();
+    await startRunner(queue, [emitting, ok], {
+      ...deps,
+      catalogue: memoryCatalogue(rows),
+      pending: [],
+    });
+    const batch = [{ id: 'a', data: {}, retryCount: 0, retryLimit: 2 }];
+    expect(await handlers.get(emitting.name)?.(batch)).toEqual([
+      { id: 'a', status: 'completed', output: { rows_affected: { support: 2 } } },
+    ]);
+    expect(await handlers.get(ok.name)?.(batch)).toEqual([{ id: 'a', status: 'completed' }]);
+  });
+
+  test("P-1334 (GAP-MOD00-32): each queue takes its row's retries", async () => {
+    const rows = [catalogueRow(ok.name, { retryLimit: 5, retryDelaySeconds: 30 })];
+    const { deps } = fakeDeps(rows);
+    const { queue, calls } = fakeQueue();
+    await startRunner(queue, [ok], { ...deps, catalogue: memoryCatalogue(rows), pending: [] });
+    expect(calls[0]).toEqual([
+      'createQueue',
+      ok.name,
+      { ...RETRY_POLICY, retryLimit: 5, retryDelay: 30 },
     ]);
   });
 

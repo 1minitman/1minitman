@@ -1176,6 +1176,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     LEGAL_HOLDS_PROOF,
     'MOD-16',
   ),
+  // P-1322 (GAP-MOD16-52): a live hold's review date, through the placing approval path.
+  'POST /admin/v1/privacy/legal-holds/{id}/review-date': gated(
+    'privacy.legal_hold.review_update',
+    "MOD-16's own tests (privacy/privacy-legal-holds.integration.test.ts › P-1322 (GAP-MOD16-52): a live hold’s review date changes through approval, only to a future date; the placing approval stays; audited)",
+    'MOD-16',
+  ),
   // MOD-15 A28 pages, sections and blocks (MOD-15-API-02, P-0571, TRX-356).
   ...cmsResource('/cms/pages', 'page'),
   'PUT /admin/v1/cms/pages/{id}/sections': mod15('cms.page.update'),
@@ -1824,7 +1830,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-09's new-rule dry run (P-1205).
     // Plus global search with its term in the body (P-1282), a read.
     // Plus A27's ticket from feedback (P-1323, GAP-MOD14-43).
-    expect(writes.length).toBe(376);
+    // Plus a legal hold's review date (P-1322, GAP-MOD16-52).
+    expect(writes.length).toBe(377);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
