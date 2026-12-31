@@ -42,25 +42,40 @@ export class FaceReconcileStoppedError extends Error {
   }
 }
 
-/** Every FaceId a row holds: templates, kept session refs, orphans. Throws rather than guess. */
+/**
+ * Every FaceId a row holds: templates, kept session refs, orphans. Throws rather than guess. Both
+ * tables are read in one REPEATABLE READ snapshot (review of #1299): liveness.template moves a
+ * ref from a session into face_templates in one transaction, so a move committed between the two
+ * reads is seen either before (on the session) or after (in the template), never in neither.
+ */
 export const knownFaceIds = async (
   database: Database,
   cipher: FieldCipher | null,
-  /** Tests only: these members' rows and no others (the suites share a database). */
-  onlyUsers?: readonly string[],
+  options: {
+    /** Tests only: these members' rows and no others (the suites share a database). */
+    onlyUsers?: readonly string[];
+    /** Tests only: runs between the two reads, inside the snapshot. */
+    betweenReads?: () => Promise<void>;
+  } = {},
 ): Promise<Set<string>> => {
-  const sql = database.sql;
-  const scoped = onlyUsers ? sql`AND user_id = ANY(${[...onlyUsers]}::uuid[])` : sql``;
-  const templates = await database.sql<{ id: string; ref: Uint8Array }[]>`
-    SELECT user_id::text AS id, vendor_template_ref_enc AS ref FROM face_templates
-     WHERE vendor = ${AWS_REKOGNITION_VENDOR} AND vendor_deleted_at IS NULL
-       AND length(vendor_template_ref_enc) > 0 ${scoped}`;
-  const sessions = await database.sql<
-    { id: string; ref: Uint8Array | null; orphan: string | null }[]
-  >`
-    SELECT id::text AS id, vendor_face_ref_enc AS ref, orphan_face_id AS orphan
-      FROM liveness_sessions
-     WHERE (vendor_face_ref_enc IS NOT NULL OR orphan_face_id IS NOT NULL) ${scoped}`;
+  const { templates, sessions } = await database.sql.begin(
+    'isolation level repeatable read read only',
+    async (tx) => {
+      const scoped = options.onlyUsers
+        ? tx`AND user_id = ANY(${[...options.onlyUsers]}::uuid[])`
+        : tx``;
+      const templates = await tx<{ id: string; ref: Uint8Array }[]>`
+        SELECT user_id::text AS id, vendor_template_ref_enc AS ref FROM face_templates
+         WHERE vendor = ${AWS_REKOGNITION_VENDOR} AND vendor_deleted_at IS NULL
+           AND length(vendor_template_ref_enc) > 0 ${scoped}`;
+      await options.betweenReads?.();
+      const sessions = await tx<{ id: string; ref: Uint8Array | null; orphan: string | null }[]>`
+        SELECT id::text AS id, vendor_face_ref_enc AS ref, orphan_face_id AS orphan
+          FROM liveness_sessions
+         WHERE (vendor_face_ref_enc IS NOT NULL OR orphan_face_id IS NOT NULL) ${scoped}`;
+      return { templates: [...templates], sessions: [...sessions] };
+    },
+  );
   const known = new Set<string>();
   const open = async (column: string, rowId: string, sealed: Uint8Array) => {
     if (!cipher) throw new FaceReconcileStoppedError('no_field_key');
@@ -99,10 +114,19 @@ export const reconcileFaces = async (
     notifier?: FailureNotifier;
     logger?: Logger;
   },
-  options: { now?: () => Date; signal?: AbortSignal; onlyUsers?: readonly string[] } = {},
+  options: {
+    now?: () => Date;
+    signal?: AbortSignal;
+    onlyUsers?: readonly string[];
+    /** Tests only: runs between the known set's two reads. */
+    betweenReads?: () => Promise<void>;
+  } = {},
 ): Promise<FaceReconcileOutcome> => {
   const now = options.now ?? (() => new Date());
-  const known = await knownFaceIds(deps.database, deps.cipher, options.onlyUsers);
+  const known = await knownFaceIds(deps.database, deps.cipher, {
+    ...(options.onlyUsers ? { onlyUsers: options.onlyUsers } : {}),
+    ...(options.betweenReads ? { betweenReads: options.betweenReads } : {}),
+  });
   const cutoff = Math.floor(now().getTime() / 1000) - FACE_RECONCILE_MIN_AGE_SECONDS;
   const outcome: FaceReconcileOutcome = { listed: 0, unknown: 0, deleted: 0 };
   const strays: string[] = [];

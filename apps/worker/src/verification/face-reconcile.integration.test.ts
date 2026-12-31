@@ -158,6 +158,49 @@ describe.skipIf(!databaseTestsReady)('faces.reconcile on PostgreSQL (P-1368)', (
     expect(JSON.stringify(failures)).not.toContain('stray');
   });
 
+  test('a ref liveness.template moves between the two reads is still known: the face stays (review of #1299)', async () => {
+    const id = await member();
+    const [session] = await worker.sql<{ id: string }[]>`
+      INSERT INTO liveness_sessions (user_id, vendor, vendor_session_id, attempt_no, status, completed_at)
+      VALUES (${id}, ${AWS_REKOGNITION_VENDOR}, ${`frc-${crypto.randomUUID()}`}, 1, 'pass', now())
+      RETURNING id::text AS id`;
+    const kept = await cipher.encrypt(
+      LIVENESS_FACE_REF_COLUMN,
+      session!.id,
+      new TextEncoder().encode('kept-moving'),
+    );
+    await worker.sql`UPDATE liveness_sessions SET vendor_face_ref_enc = ${Buffer.from(kept)}
+                      WHERE id = ${session!.id}::uuid`;
+    // A late template job (indexed over an hour ago): its face must not be taken for a stray.
+    const aws = collection([{ FaceId: 'kept-moving', ExternalImageId: epoch(7_200) }]);
+    let moved = false;
+    const outcome = await reconcileFaces(
+      { database: worker, client: aws.client, cipher },
+      {
+        now: () => NOW,
+        onlyUsers: [id],
+        // liveness.template's move, committed on another connection after face_templates was read.
+        betweenReads: async () => {
+          const template = await cipher.encrypt(
+            FACE_TEMPLATE_REF_COLUMN,
+            id,
+            new TextEncoder().encode('kept-moving'),
+          );
+          await worker.sql.begin(async (tx) => {
+            await tx`INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc)
+                     VALUES (${id}, ${AWS_REKOGNITION_VENDOR}, ${Buffer.from(template)})`;
+            await tx`UPDATE liveness_sessions SET vendor_face_ref_enc = NULL
+                      WHERE id = ${session!.id}::uuid`;
+          });
+          moved = true;
+        },
+      },
+    );
+    expect(moved).toBe(true);
+    expect(outcome).toEqual({ listed: 1, unknown: 0, deleted: 0 });
+    expect(aws.deleted).toEqual([]);
+  });
+
   test('strays are deleted in batches; nothing found, no alert', async () => {
     const id = await member();
     const strays = Array.from({ length: FACE_RECONCILE_DELETE_BATCH + 5 }, (_, i) => ({
