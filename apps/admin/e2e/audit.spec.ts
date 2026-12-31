@@ -99,6 +99,19 @@ test.describe('audit log', () => {
     expect(Date.parse(query?.get('to') ?? '')).toBeGreaterThanOrEqual(before);
   });
 
+  test('P-1348 (GAP-MOD00-05): the time column and the range use the console display zone from GET /me; unset, the browser zone', async ({
+    page,
+  }) => {
+    // The browser is in Lagos here (WAT); the admin setting names another zone.
+    await open(page, '/access/audit', { displayTimezone: 'Asia/Tokyo' });
+    await expect(page.getByRole('columnheader', { name: 'Time (GMT+9)' })).toBeVisible();
+  });
+
+  test('P-1348: with no display zone set, the browser zone stays', async ({ page }) => {
+    await open(page, '/access/audit', { displayTimezone: null });
+    await expect(page.getByRole('columnheader', { name: /^Time \((WAT|GMT\+1)\)$/ })).toBeVisible();
+  });
+
   test('a wider range than the API allows says how many days it takes', async ({ page }) => {
     await open(page, '/access/audit?range=30d', {}, { maxDays: 7 });
     await expect(page.getByTestId('audit.range-refused')).toContainText(

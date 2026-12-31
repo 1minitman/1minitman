@@ -11,13 +11,13 @@ import {
 import { databaseReady } from './test-env';
 
 // P-0990 (TRX-765; MOD-19-QA-01 part c, GAP-MOD19-08): the suites run on the server the schema
-// needs: PostgreSQL 16, PostGIS ≥ 3.4, citext and pgcrypto, and roles.sql's group roles, none able
+// needs: PostgreSQL 16, PostGIS ≥ 3.4, citext, pgcrypto and pg_trgm ≥ 1.6 (0360, P-1350), and roles.sql's group roles, none able
 // to log in or a superuser, row security bypassed exactly where roles.sql says.
 
 const good: ServerFacts = {
   versionNum: 160004,
   version: '16.4',
-  extensions: { postgis: '3.4.2', citext: '1.6', pgcrypto: '1.3', plpgsql: '1.0' },
+  extensions: { postgis: '3.4.2', citext: '1.6', pgcrypto: '1.3', pg_trgm: '1.6', plpgsql: '1.0' },
   roles: Object.fromEntries(
     Object.entries(GROUP_ROLES).map(([name, role]) => [
       name,
@@ -46,6 +46,10 @@ describe('server facts: the rules', () => {
     expect(
       serverFactProblems({ ...good, extensions: { ...good.extensions, postgis: '3.3.9' } }),
     ).toEqual(['extension postgis is 3.3.9, below 3.4']);
+    const { pg_trgm: _trgm, ...noTrgm } = good.extensions;
+    expect(serverFactProblems({ ...good, extensions: noTrgm })).toEqual([
+      'extension pg_trgm is not installed',
+    ]);
     const { app_queue: _queue, ...noQueue } = good.roles;
     expect(serverFactProblems({ ...good, roles: noQueue })).toEqual([
       'role app_queue does not exist (run the roles step)',

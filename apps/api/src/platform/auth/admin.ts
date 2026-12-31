@@ -6,6 +6,7 @@ import type { AppEnv } from '../http/context';
 import { problemResponse } from '../http/problem';
 import { clientIp } from '../rate-limit';
 import type { AdminPrincipal } from './principals';
+import { errorLabel } from '../logger';
 
 /*
  * Admin auth skeleton (MOD-00 plan section 4.1, behaviour 4; [ADM §1.1], [TR §7.1]).
@@ -152,7 +153,7 @@ const guard = (
     // reaches the handler. Only these reads are caught; anything else still throws (500).
     const unavailable = (what: string, error: unknown) => {
       c.get('logger').error(`admin ${what} unavailable, refusing request`, {
-        error: error instanceof Error ? error.message : String(error),
+        error: errorLabel(error),
       });
       return problemResponse(c, 'dependency_unavailable');
     };

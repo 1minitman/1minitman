@@ -1,5 +1,5 @@
 import type { Database } from '@1minitman/db';
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 import { errorLabel, type Logger } from '../platform/logger';
 import { PARTITIONED_TABLES } from './partitions-ensure';
 
@@ -45,11 +45,33 @@ export const purgeExpiredRows = async (
   return total;
 };
 
+/**
+ * P-1336 (GAP-MOD16-56): the retention registry rule each table's rows count under. `messages` and
+ * `group_messages` are partitioned for size, not retained by age here: no rule of this job.
+ */
+export const PARTITION_RULES: Partial<Record<(typeof PARTITIONED_TABLES)[number], string>> = {
+  admin_audit_log: 'moderation_ledger',
+  feed_impressions: 'feed_notifications',
+  analytics_events: 'analytics_events',
+  api_request_rollups: 'request_logs',
+  api_request_samples: 'request_logs',
+  api_request_ip_rollups: 'request_logs',
+  edge_security_events: 'request_logs',
+};
+
 export const partitionsRetain = defineJob({
   name: 'partitions.retain',
-  async handle(_payload, { database, logger, signal }) {
+  async handle(_payload, { database, logger, signal }): Promise<RetentionOutput> {
+    // P-1336: the rows purged per rule. A dropped partition's rows are not counted, so a rule with
+    // a table that dropped one this run is left out (unknown) rather than undercounted.
+    const rows: Record<string, number> = {};
+    const uncounted = new Set<string>();
+    const output = (): RetentionOutput => {
+      for (const rule of uncounted) delete rows[rule];
+      return { rows_affected: rows };
+    };
     for (const table of PARTITIONED_TABLES) {
-      if (signal?.aborted) return;
+      if (signal?.aborted) return output();
       // P-1058 (TRX-834): the rows past retention first, the default partition included, so a
       // table keeps to its period between the whole-month drops below (daily since 0314).
       const purged = await purgeExpiredRows(database, table, logger, signal);
@@ -77,6 +99,12 @@ export const partitionsRetain = defineJob({
         dropped,
         rows_purged: purged,
       });
+      const rule = PARTITION_RULES[table];
+      if (rule) {
+        rows[rule] = (rows[rule] ?? 0) + purged;
+        if (counts.dropped > 0) uncounted.add(rule);
+      }
     }
+    return output();
   },
 });

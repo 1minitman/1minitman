@@ -5,7 +5,7 @@ import {
   type ExclusiveLock,
 } from './exclusive-lock';
 import type { FailureNotifier, JobFailureReason } from './failure-notifier';
-import type { JobContext, JobDefinition } from './job';
+import { storableOutput, type JobContext, type JobDefinition, type JobOutput } from './job';
 import { errorLabel } from './logger';
 import type { ErrorReporter, FailureTags } from './reporter';
 
@@ -21,7 +21,7 @@ export interface Attempt {
 
 /** What the attempt became. `status` is what pg-boss is told. */
 export type AttemptOutcome =
-  | { status: 'completed'; outcome: 'done' | 'skipped_inactive' }
+  | { status: 'completed'; outcome: 'done' | 'skipped_inactive'; output?: JobOutput }
   | { status: 'failed'; outcome: 'retry' | 'exhausted' }
   | { status: 'deadletter'; outcome: 'invalid_payload' | 'exclusive_lock_unavailable' };
 
@@ -122,16 +122,18 @@ export const runAttempt = async (
   const started = performance.now();
   const handle = async (lockAlive?: () => Promise<void>) => {
     await deps.beforeRun?.(deps.context);
-    await job.handle(payload, {
+    return job.handle(payload, {
       ...deps.context,
       signal: attempt.signal,
       ...(lockAlive ? { lockAlive } : {}),
     });
   };
+  // P-1333: the handler's output; only a retention output's counts are stored on the job.
+  let output: JobOutput | void;
   try {
-    if (!job.exclusive) await handle();
+    if (!job.exclusive) output = await handle();
     else if (!deps.exclusiveLock) throw new Error(`${job.name} is exclusive and no lock is wired`);
-    else await deps.exclusiveLock.run(job.exclusive, (lockAlive) => handle(lockAlive));
+    else output = await deps.exclusiveLock.run(job.exclusive, (lockAlive) => handle(lockAlive));
   } catch (error) {
     // P-1286: another attempt of the group is running. The queue retries this one; it is no
     // failure to report until the retries run out.
@@ -157,5 +159,6 @@ export const runAttempt = async (
     return fail(error, 'handler');
   }
   logger.info('job done', { ...fields, duration_ms: Math.round(performance.now() - started) });
-  return { status: 'completed', outcome: 'done' };
+  const stored = storableOutput(output);
+  return { status: 'completed', outcome: 'done', ...(stored ? { output: stored } : {}) };
 };

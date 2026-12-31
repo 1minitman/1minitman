@@ -14,4 +14,4 @@ export {
   statusMayMove,
 } from './domain/incidents';
 export { mountIncidentRoutes, type IncidentRoutesDeps } from './http/incident-routes';
-export { postgresIncidents } from './infrastructure/incident-store';
+export { linkView as incidentLinkView, postgresIncidents } from './infrastructure/incident-store';

@@ -1,6 +1,6 @@
 import { withWorkerTx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 
 // MOD-07-WRK-01 (P-0435, TRX-239): `cooldowns.purge`, daily (MOD-07 plan §4.2). Deletes the pair
 // cooldowns whose `until` has passed: the discovery query already ignores them, so this only keeps
@@ -18,7 +18,7 @@ export interface PurgeOptions {
 export const createCooldownsPurge = (options: PurgeOptions = {}) =>
   defineJob({
     name: COOLDOWNS_PURGE_JOB,
-    async handle(_payload, { database, logger, signal }) {
+    async handle(_payload, { database, logger, signal }): Promise<RetentionOutput> {
       const batchSize = options.batchSize ?? COOLDOWNS_PURGE_BATCH;
       const scope = options.onlyUsers ? sql`AND user_id IN (${onlyIn(options.onlyUsers)})` : sql``;
       let deleted = 0;
@@ -40,6 +40,8 @@ export const createCooldownsPurge = (options: PurgeOptions = {}) =>
         if (removed < batchSize) break;
       }
       logger.info('pair cooldowns purged', { deleted });
+      // P-1336 (GAP-MOD16-56).
+      return { rows_affected: { pair_cooldowns: deleted } };
     },
   });
 

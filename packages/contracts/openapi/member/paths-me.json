@@ -11678,6 +11678,12 @@
               "null"
             ]
           },
+          "charged_display": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "card_brand": {
             "type": [
               "string",
@@ -11716,6 +11722,7 @@
           "tax_usd_cents",
           "charged_amount_minor",
           "charged_currency",
+          "charged_display",
           "card_brand",
           "card_last4",
           "invoice_id",

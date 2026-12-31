@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { IncidentLinkViewSchema } from '@1minitman/contracts';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import {
   adminMfaFactors,
@@ -15,7 +16,7 @@ import { createAdminGuards } from '../../platform/auth';
 import { testAppDeps } from '../../platform/observability/test-support';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
-import { postgresIncidents } from './index';
+import { incidentLinkView, postgresIncidents } from './index';
 
 // MOD-17-API-05 (P-0656, TRX-437): the security incidents register on PostgreSQL, through the
 // admin app with the real guard (step-up from the permission's flags, migration 0205).
@@ -592,7 +593,63 @@ describe.skipIf(!url || !ownerUrl)('the security incidents register on PostgreSQ
       { 'if-match': got.headers.get('etag') ?? '' },
     );
     expect(res.status).toBe(200);
-    expect((await json(res)).links).toEqual([...answered, { kind: 'detection', id: detectionId }]);
+    const merged = (await json(res)).links as Json[];
+    expect(merged).toEqual([...answered, { kind: 'detection', id: detectionId }]);
+    // P-1352 (TRX-1127): the merge of an admin's link with the stored break-glass links parses.
+    expect(IncidentLinkViewSchema.array().safeParse(merged).success).toBe(true);
+  });
+
+  test('P-1352: an alert link stored as `admin_security_alert` is answered as `security_alert`, once', async () => {
+    // As "This wasn't me" wrote it before P-1352 (TRX-1127); rows written then keep the name.
+    const alertId = await alert();
+    const [row] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO security_incidents (title, severity, category, created_by, links)
+      VALUES (${`Not me ${run}`}, 2, 'account_takeover', ${lead.adminId}::uuid,
+              ${JSON.stringify([{ type: 'admin_security_alert', id: alertId }])}::jsonb)
+      RETURNING id::text AS id`);
+    incidentIds.push(row!.id);
+    const answered = [{ kind: 'security_alert', id: alertId }];
+
+    const got = await call(lead, 'GET', `/network/incidents/${row!.id}`);
+    expect(got.status).toBe(200);
+    expect((await json(got)).links).toEqual(answered);
+    // The same alert sent by an admin is the link already held, not a second one.
+    const res = await call(
+      lead,
+      'PATCH',
+      `/network/incidents/${row!.id}`,
+      { links: [{ kind: 'security_alert', id: alertId }], reason },
+      { 'if-match': got.headers.get('etag') ?? '' },
+    );
+    expect(res.status).toBe(200);
+    expect((await json(res)).links).toEqual(answered);
+  });
+
+  test('P-1352: every writer’s link shape parses as an IncidentLinkView; a foreign kind does not', () => {
+    const id = crypto.randomUUID();
+    const at = new Date().toISOString();
+    // Each writer's stored shape: the register (open and PATCH), "This wasn't me"
+    // (alerts-repository, before and since P-1352) and `closeBreakGlass` (packages/db).
+    const stored = [
+      { kind: 'detection', id },
+      { kind: 'security_alert', id },
+      { kind: 'chain_run', id },
+      { type: 'admin_security_alert', id },
+      { type: 'admin_user_role', id },
+      { type: 'admin_audit_range', admin_id: id, from: at, to: at },
+    ];
+    for (const link of stored) {
+      expect(IncidentLinkViewSchema.safeParse(incidentLinkView(link)).success).toBe(true);
+    }
+    // Positive controls: a kind the contract does not name, a range without its end and a
+    // non-UUID id each fail the parse, so the loop above can fail.
+    for (const link of [
+      { type: 'admin_session', id },
+      { type: 'admin_audit_range', admin_id: id, from: at },
+      { kind: 'detection', id: 'not-a-uuid' },
+    ]) {
+      expect(IncidentLinkViewSchema.safeParse(incidentLinkView(link)).success).toBe(false);
+    }
   });
 
   test('rule 14: a link to an unknown row is 404 and opens nothing', async () => {

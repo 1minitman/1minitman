@@ -2,7 +2,7 @@ import { linkHeaders } from '../../../platform/storage/link-headers';
 import type { Database, Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 import {
   clampDownloadSeconds,
   DEFAULT_UPLOAD_URL_SECONDS,
@@ -161,7 +161,7 @@ export const createPrivacyEvidenceService = (deps: PrivacyEvidenceDeps): Privacy
       await storage().delete({ bucket: 'quarantine', key });
     } catch (error) {
       deps.logger.warn('could not delete a mismatched evidence upload; it stays in quarantine', {
-        error: error instanceof Error ? error.message : String(error),
+        error: errorLabel(error),
       });
     }
   };

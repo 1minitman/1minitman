@@ -380,7 +380,7 @@ test('from a link: its name and alsoBlock are ignored; neutral wording, nothing 
   expect(screen.getByTestId('h3.alsoBlock').props.value).toBe(false);
 });
 
-test('a hand-off is used once: a later link for the same member ticks nothing (reviewer, #1039)', async () => {
+test('a hand-off is used once: a later link for the same member ticks nothing (reviewer, pull request 1039)', async () => {
   clearBlockedHere();
   handOffSheet(USER, { name: 'Tunde', alsoBlock: true });
   mockParams = { userId: USER, context: 'block_sheet' };

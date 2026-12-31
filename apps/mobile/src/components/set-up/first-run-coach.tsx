@@ -1,6 +1,7 @@
 import { Button, Text } from '@1minitman/ui-native';
 import { useEffect, useState, type ComponentRef } from 'react';
-import { Modal, Pressable, View, type Text as NativeText } from 'react-native';
+import { palette } from '@1minitman/tokens';
+import { Modal, Pressable, StyleSheet, View, type Text as NativeText } from 'react-native';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
@@ -9,7 +10,7 @@ import { useSessionStore } from '@/stores/session';
 import { useFocusOnMount } from '@/lib/a11y-focus';
 
 /** The board's dim over everything but the spotlight: Ink at 74%. */
-const DIM = 'rgba(10, 10, 10, 0.74)';
+const DIM_OPACITY = 0.74;
 
 /**
  * C8 · Welcome to My Specs (M-C8 board, MOD-03-MOB-05): the first-run coach, four tips ("Meet
@@ -60,11 +61,12 @@ export const FirstRunCoach = ({ name }: { name?: string | null }) => {
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={finish}>
-      <View
-        className="flex-1 justify-end px-4 pb-24"
-        style={{ backgroundColor: DIM }}
-        testID="coach"
-      >
+      <View className="flex-1 justify-end px-4 pb-24" testID="coach">
+        <View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { backgroundColor: palette.ink, opacity: DIM_OPACITY }]}
+          testID="coach.dim"
+        />
         <View
           accessibilityViewIsModal
           accessibilityLabel={t('auth.coach.label')}

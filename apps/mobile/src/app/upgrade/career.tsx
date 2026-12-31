@@ -3,10 +3,12 @@ import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, Switch, View } from 'react-native';
+import { Pressable, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
+import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 import { FlowError } from '@/components/upgrade/flow-error';
 import { enrichCalls, INDUSTRIES_KEY, matchesQuery } from '@/lib/enrich';
 import { toAppError, type AppError } from '@/lib/errors';
@@ -147,97 +149,101 @@ export default function Career() {
 
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.P2">
-      <ScrollView
-        contentContainerClassName="grow gap-4 px-4 pb-8"
-        keyboardShouldPersistTaps="handled"
-      >
-        <AuthHeader onBack={() => router.back()} title={t('p2.title')} />
-        {stale ? (
-          <View className="gap-2" testID="p2.stale">
-            <ErrorText testID="p2.stale.message">{t('error.precondition_failed')}</ErrorText>
-            <Button
-              label={t('pm3.reload')}
-              variant="secondary"
-              testID="p2.reload"
-              onPress={() => void reload()}
+      {/* P-1326 (TRX-1100): the employer field sits under the industry list; on iOS it stayed
+          under the keyboard. */}
+      <KeyboardSafe>
+        <KeyboardScrollView
+          contentContainerClassName="grow gap-4 px-4 pb-8"
+          keyboardShouldPersistTaps="handled"
+        >
+          <AuthHeader onBack={() => router.back()} title={t('p2.title')} />
+          {stale ? (
+            <View className="gap-2" testID="p2.stale">
+              <ErrorText testID="p2.stale.message">{t('error.precondition_failed')}</ErrorText>
+              <Button
+                label={t('pm3.reload')}
+                variant="secondary"
+                testID="p2.reload"
+                onPress={() => void reload()}
+              />
+            </View>
+          ) : null}
+          {failure ? <ErrorText testID="p2.error">{failure}</ErrorText> : null}
+          <TextField
+            label={t('p2.jobTitle')}
+            value={draft.jobTitle}
+            onChangeText={(value) => edit({ jobTitle: value })}
+            editable={!saving}
+            maxLength={FIELD_MAX}
+            error={fieldErrors.job_title ?? null}
+            testID="p2.jobTitle"
+          />
+          <View className="gap-2">
+            <Text className="font-title">{t('p2.industry')}</Text>
+            <TextField
+              label={fillMessage(t('p2.industry.search'), { total: industries.data?.length ?? 0 })}
+              value={query}
+              onChangeText={setQuery}
+              autoCorrect={false}
+              testID="p2.industry.search"
+            />
+            {industries.error ? (
+              <ErrorText testID="p2.industry.error">
+                {errorText(t, toAppError(industries.error))}
+              </ErrorText>
+            ) : null}
+            <View accessibilityRole="radiogroup" className="gap-1">
+              {listed.map((industry) => {
+                const on = draft.industryId === industry.id;
+                return (
+                  <Pressable
+                    key={industry.id}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: on }}
+                    accessibilityLabel={industry.label}
+                    onPress={() => edit({ industryId: on ? null : industry.id })}
+                    className="min-h-11 flex-row items-center gap-3 rounded border border-border-strong px-3"
+                    testID={`p2.industry.${industry.slug}`}
+                  >
+                    <Text>{on ? '◉' : '○'}</Text>
+                    <Text className="flex-1">{industry.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+          <TextField
+            label={t('p2.employer')}
+            value={draft.employer}
+            onChangeText={(value) => edit({ employer: value })}
+            editable={!saving}
+            maxLength={FIELD_MAX}
+            error={fieldErrors.employer ?? null}
+            testID="p2.employer"
+          />
+          <View className="min-h-11 flex-row items-center gap-3">
+            <Text className="flex-1">{t('p2.showEmployer')}</Text>
+            <Switch
+              value={draft.showEmployer}
+              onValueChange={(on) => edit({ showEmployer: on })}
+              accessibilityLabel={t('p2.showEmployer')}
+              testID="p2.showEmployer"
             />
           </View>
-        ) : null}
-        {failure ? <ErrorText testID="p2.error">{failure}</ErrorText> : null}
-        <TextField
-          label={t('p2.jobTitle')}
-          value={draft.jobTitle}
-          onChangeText={(value) => edit({ jobTitle: value })}
-          editable={!saving}
-          maxLength={FIELD_MAX}
-          error={fieldErrors.job_title ?? null}
-          testID="p2.jobTitle"
-        />
-        <View className="gap-2">
-          <Text className="font-title">{t('p2.industry')}</Text>
-          <TextField
-            label={fillMessage(t('p2.industry.search'), { total: industries.data?.length ?? 0 })}
-            value={query}
-            onChangeText={setQuery}
-            autoCorrect={false}
-            testID="p2.industry.search"
+          <FlowError failed={flow.failed} retry={flow.retry} />
+          <Button
+            label={t(flow.inFlow ? 'upgrade.step.continue' : 'upgrade.step.save')}
+            testID="p2.save"
+            disabled={saving || stale || !online || (!dirty && !flow.inFlow)}
+            onPress={() => void save()}
           />
-          {industries.error ? (
-            <ErrorText testID="p2.industry.error">
-              {errorText(t, toAppError(industries.error))}
-            </ErrorText>
-          ) : null}
-          <View accessibilityRole="radiogroup" className="gap-1">
-            {listed.map((industry) => {
-              const on = draft.industryId === industry.id;
-              return (
-                <Pressable
-                  key={industry.id}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: on }}
-                  accessibilityLabel={industry.label}
-                  onPress={() => edit({ industryId: on ? null : industry.id })}
-                  className="min-h-11 flex-row items-center gap-3 rounded border border-border-strong px-3"
-                  testID={`p2.industry.${industry.slug}`}
-                >
-                  <Text>{on ? '◉' : '○'}</Text>
-                  <Text className="flex-1">{industry.label}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-        <TextField
-          label={t('p2.employer')}
-          value={draft.employer}
-          onChangeText={(value) => edit({ employer: value })}
-          editable={!saving}
-          maxLength={FIELD_MAX}
-          error={fieldErrors.employer ?? null}
-          testID="p2.employer"
-        />
-        <View className="min-h-11 flex-row items-center gap-3">
-          <Text className="flex-1">{t('p2.showEmployer')}</Text>
-          <Switch
-            value={draft.showEmployer}
-            onValueChange={(on) => edit({ showEmployer: on })}
-            accessibilityLabel={t('p2.showEmployer')}
-            testID="p2.showEmployer"
-          />
-        </View>
-        <FlowError failed={flow.failed} retry={flow.retry} />
-        <Button
-          label={t(flow.inFlow ? 'upgrade.step.continue' : 'upgrade.step.save')}
-          testID="p2.save"
-          disabled={saving || stale || !online || (!dirty && !flow.inFlow)}
-          onPress={() => void save()}
-        />
-        {online ? null : (
-          <Text variant="body-sm" muted testID="p2.offline">
-            {t('pm1.offline')}
-          </Text>
-        )}
-      </ScrollView>
+          {online ? null : (
+            <Text variant="body-sm" muted testID="p2.offline">
+              {t('pm1.offline')}
+            </Text>
+          )}
+        </KeyboardScrollView>
+      </KeyboardSafe>
     </SafeAreaView>
   );
 }

@@ -202,7 +202,7 @@ describe('sections: open to and deal-breakers (P-0780)', () => {
   });
 });
 
-test('languages: at most 34 (#750 review)', async () => {
+test('languages: at most 34 (pull request 750 review)', async () => {
   const many = Array.from({ length: 35 }, (_, n) => lang(`l${n}`, `Language ${n}`));
   calls.languages.mockResolvedValue(many);
   calls.read.mockResolvedValue({ ...PREFS, languages: many.slice(0, 34).map((l) => l.code) });

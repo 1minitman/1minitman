@@ -1728,6 +1728,7 @@ export interface components {
             proration_credit_usd_cents: number;
             charged_amount_minor: number | null;
             charged_currency: string | null;
+            charged_display: string | null;
             payment_method: string;
             three_ds_required: boolean | null;
             failure_code: string | null;
@@ -5771,6 +5772,7 @@ export interface components {
                 session_idle_warning_minutes: number | null;
                 reauth_window_minutes: number | null;
                 recovery_codes_low_water: number | null;
+                display_timezone: string | null;
                 password_max_length: number;
                 password_banned_word: string;
                 password_email_name_match_min_length: number;
@@ -7254,6 +7256,7 @@ export interface components {
                         fee_usd_cents: number | null;
                         charged_amount_minor: number | null;
                         charged_currency: string | null;
+                        charged_display: string | null;
                         settlement_asset: string;
                         crypto_network: string | null;
                         payment_method: string;
@@ -8776,6 +8779,7 @@ export interface components {
             country: string | null;
             tiles: components["schemas"]["AdminOverviewTile"][];
             charts: components["schemas"]["AdminOverviewChart"][];
+            range_options_days: number[];
         };
         AdminOverviewTile: {
             /** @enum {string} */
@@ -9013,7 +9017,7 @@ export interface components {
             release_note: string | null;
         };
         /** @enum {string} */
-        LegalHoldScope: "user" | "report" | "conversation" | "contact_submission" | "job_application";
+        LegalHoldScope: "user" | "report" | "conversation" | "contact_submission" | "job_application" | "security_incident";
         /** @enum {string} */
         LegalHoldStatus: "pending_approval" | "live" | "rejected" | "released";
         AdminLegalHoldPlace: {
@@ -9037,6 +9041,17 @@ export interface components {
                 /** @description Why the hold ends (5–2000 characters): the release note and the request’s reason. */
                 note: string;
             };
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminLegalHoldReviewDate: {
+            /**
+             * Format: date-time
+             * @description The new review date, in the future (rule 27).
+             */
+            review_at: string;
+            /** @description Why the date changes (5–2000 characters): the request’s reason. */
+            reason: string;
             /** Format: uuid */
             approver_id?: string;
         };
@@ -9216,8 +9231,8 @@ export interface components {
             next_run: string | null;
             last_run: components["schemas"]["RetentionRun"];
             failures_7d: number | null;
-            /** @description Not recorded by any job yet (GAP-MOD16-56): always null. */
-            rows_affected: null;
+            /** @description The rows the last run affected for this rule, from the count the job stores with its completed run (P-1333, GAP-MOD16-56). Null when the last run did not complete or did not count this rule (a job that skipped its purge, or a count it cannot split per rule; P-1336). `holds.review` deletes nothing and never counts. */
+            rows_affected: number | null;
         };
         RetentionRun: {
             state: string;

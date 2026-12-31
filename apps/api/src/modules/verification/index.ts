@@ -108,5 +108,10 @@ export {
 } from './application/liveness-step';
 export type { LivenessStore, LivenessTracking, LivenessVendor } from './application/liveness-ports';
 export { placeholderLivenessVendor } from './infrastructure/liveness-vendor';
+export {
+  awsLivenessVendor,
+  LIVENESS_PASS_CONFIDENCE_KEY,
+  passConfidenceOf,
+} from './infrastructure/aws-liveness-vendor';
 export { postgresLivenessStore } from './infrastructure/liveness-store';
 export { mountLivenessRoutes, type LivenessRoutesDeps } from './http/liveness-routes';

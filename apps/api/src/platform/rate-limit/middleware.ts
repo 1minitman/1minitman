@@ -3,7 +3,7 @@ import { createMiddleware } from 'hono/factory';
 import { createHash } from 'node:crypto';
 import type { AppEnv } from '../http/context';
 import { problemResponse } from '../http/problem';
-import type { Logger } from '../logger';
+import { errorLabel, type Logger } from '../logger';
 import { ipCounterKey } from './ip-prefix';
 import { failsClosed, type PolicyStore, type RateLimitPolicy } from './policies';
 import type { RateLimiter } from './rate-limiter';
@@ -135,7 +135,7 @@ export const checkRateLimit = async (
       policy: policy.key,
       outcome: 'unavailable',
       fails: refuse ? 'closed' : 'open',
-      error: error instanceof Error ? error.message : String(error),
+      error: errorLabel(error),
     };
     // Both are alert-worthy (rule 5); a refusal is an error because members are turned away.
     if (refuse) logger.error('rate limiter unavailable, refusing request (fail closed)', details);

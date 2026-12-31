@@ -1,6 +1,7 @@
 import {
   adminLegalHoldPatchRoute,
   adminLegalHoldPlaceRoute,
+  adminLegalHoldReviewDateRoute,
   adminLegalHoldRoute,
   adminLegalHoldsRoute,
 } from '@1minitman/contracts/routes';
@@ -21,8 +22,10 @@ import { LEGAL_HOLDS_PERMISSION } from '../domain/deletions';
 import {
   LEGAL_HOLD_PLACE_ACTION,
   LEGAL_HOLD_RELEASE_ACTION,
+  LEGAL_HOLD_REVIEW_UPDATE_ACTION,
   type LegalHoldPlaceChange,
   type LegalHoldReleaseChange,
+  type LegalHoldReviewUpdateChange,
 } from '../infrastructure/legal-holds';
 
 // A36 legal holds (MOD-16-API-05a, P-0702; TRX-480; MOD-16 plan §4.1, rules 19, 20 and 27;
@@ -81,6 +84,13 @@ export const mountAdminLegalHoldRoutes = (
   router.on(
     'PATCH',
     '/privacy/legal-holds/:id',
+    deps.guards.requireAdmin(LEGAL_HOLDS_PERMISSION),
+    idempotent(deps.idempotency),
+  );
+  // P-1322 (GAP-MOD16-52): a new review date, through the same approval path as placing.
+  router.on(
+    'POST',
+    '/privacy/legal-holds/:id/review-date',
     deps.guards.requireAdmin(LEGAL_HOLDS_PERMISSION),
     idempotent(deps.idempotency),
   );
@@ -147,6 +157,33 @@ export const mountAdminLegalHoldRoutes = (
       targetId: id,
       change,
       reason: body.release.note,
+      ...(body.approver_id ? { approverId: body.approver_id } : {}),
+    });
+    if (!result.ok) {
+      throw new ProblemError(result.code, result.details as ProblemDetails | undefined);
+    }
+    return c.json(approvalAccepted(result), 202);
+  });
+
+  router.openapi(adminLegalHoldReviewDateRoute, async (c) => {
+    if (!deps.approvals || !deps.reads) throw new ProblemError('dependency_unavailable');
+    const id = c.req.valid('param').id.toLowerCase();
+    const body = c.req.valid('json');
+    // Rule 27: the new date is in the future, said here as a field error (checked again on run).
+    if (!(new Date(body.review_at).getTime() > Date.now())) {
+      throw new ProblemError('validation', {
+        errors: [{ path: 'review_at', code: 'out_of_range', message: 'Must be in the future' }],
+      });
+    }
+    if (!(await deps.reads.get(id))) throw new ProblemError('not_found');
+    const change: LegalHoldReviewUpdateChange = {
+      review_at: new Date(body.review_at).toISOString(),
+    };
+    const result = await requestFor(c, deps, {
+      action: LEGAL_HOLD_REVIEW_UPDATE_ACTION,
+      targetId: id,
+      change,
+      reason: body.reason,
       ...(body.approver_id ? { approverId: body.approver_id } : {}),
     });
     if (!result.ok) {

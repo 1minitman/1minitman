@@ -106,6 +106,42 @@ export const PHOTOS_PURPOSE =
 export const MICROPHONE_PURPOSE =
   '1minitman uses your microphone only while you record a voice answer to a prompt. You can listen before you save it.';
 
+/**
+ * P-1265: the data types the app collects, as Apple's privacy manifest names them, from the P-1262
+ * draft of the App Store privacy labels (section 1.2): 17 types, 15 linked to the member, the two
+ * diagnostics types not linked, none used for tracking. Purposes: App Functionality, plus
+ * Analytics where the draft says so. It must match the store form (one owner confirmation).
+ */
+const APP = 'NSPrivacyCollectedDataTypePurposeAppFunctionality';
+const ANALYTICS = 'NSPrivacyCollectedDataTypePurposeAnalytics';
+const collected = (type: string, linked: boolean, purposes: string[]) => ({
+  NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${type}`,
+  NSPrivacyCollectedDataTypeLinked: linked,
+  NSPrivacyCollectedDataTypeTracking: false,
+  NSPrivacyCollectedDataTypePurposes: purposes,
+});
+export const COLLECTED_DATA_TYPES = [
+  collected('Name', true, [APP]),
+  // App Functionality only: P-1262 adds Developer's Marketing only if marketing e-mail goes to
+  // members (an owner decision, P-1262 section 1.2).
+  collected('EmailAddress', true, [APP]),
+  collected('PhoneNumber', true, [APP]),
+  collected('CoarseLocation', true, [APP, ANALYTICS]),
+  collected('SensitiveInfo', true, [APP]),
+  collected('EmailsOrTextMessages', true, [APP]),
+  collected('PhotosorVideos', true, [APP]),
+  collected('AudioData', true, [APP]),
+  collected('CustomerSupport', true, [APP]),
+  collected('OtherUserContent', true, [APP]),
+  collected('UserID', true, [APP]),
+  collected('DeviceID', true, [APP]),
+  collected('PurchaseHistory', true, [APP]),
+  collected('ProductInteraction', true, [APP, ANALYTICS]),
+  collected('CrashData', false, [APP]),
+  collected('OtherDiagnosticData', false, [APP]),
+  collected('OtherDataTypes', true, [APP]),
+];
+
 const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: '1minitman',
@@ -151,6 +187,23 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
       // the export-compliance questions on every upload.
       ITSAppUsesNonExemptEncryption: false,
     },
+    // P-1265 (TRX-1039): the app-level privacy manifest (PrivacyInfo.xcprivacy). Every native
+    // library that uses a required-reason API ships its own manifest except expo-updates, which
+    // keeps its configuration override in UserDefaults (UpdatesConfigOverride.swift): declared
+    // here, CA92.1 (the app's own data). The collected data types must match the App Store privacy
+    // labels exactly: both follow the P-1262 draft (agent-ops/surveys/P-1262-store-privacy-forms.md
+    // section 1.2), which the owner confirms together with the store form. Change one, change both.
+    privacyManifests: {
+      NSPrivacyTracking: false,
+      NSPrivacyTrackingDomains: [],
+      NSPrivacyCollectedDataTypes: COLLECTED_DATA_TYPES,
+      NSPrivacyAccessedAPITypes: [
+        {
+          NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryUserDefaults',
+          NSPrivacyAccessedAPITypeReasons: ['CA92.1'],
+        },
+      ],
+    },
   },
   android: {
     adaptiveIcon: {
@@ -173,6 +226,13 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
       'android.permission.READ_EXTERNAL_STORAGE',
       'android.permission.WRITE_EXTERNAL_STORAGE',
       'android.permission.READ_MEDIA_IMAGES',
+      // P-1275 (TRX-1049): expo-notifications adds this to reschedule scheduled local
+      // notifications after a restart; the app schedules none (push needs nothing of it).
+      // Unblock it if local notifications are ever scheduled.
+      'android.permission.RECEIVE_BOOT_COMPLETED',
+      // P-1275: expo-screen-capture adds this for its screenshot listener (Android 14+); the app
+      // only prevents capture (`usePreventScreenCapture`), which needs no permission.
+      'android.permission.DETECT_SCREEN_CAPTURE',
     ],
   },
   web: { favicon: './assets/images/favicon.png' },

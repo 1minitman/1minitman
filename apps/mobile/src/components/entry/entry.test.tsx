@@ -221,7 +221,10 @@ describe('A0 entry', () => {
 
     await waitFor(() => expect(screen.getByTestId('splash.failed')).toBeOnTheScreen());
     expect(screen.queryByTestId('splash.failed.reference')).toBeNull();
-    expect(screen.getByTestId('splash.failed.message')).toHaveTextContent(/quote reference –\./);
+    // P-1335 (TRX-1109): the words that name no reference, not "quote reference –".
+    expect(screen.getByTestId('splash.failed.message')).toHaveTextContent(
+      "We got an answer we didn't expect. Try again, or contact support.",
+    );
   });
 });
 

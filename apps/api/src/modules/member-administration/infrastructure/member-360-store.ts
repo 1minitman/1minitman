@@ -1,3 +1,4 @@
+import { formatCharged } from '@1minitman/i18n';
 import {
   MEMBER_360_PAGE_SIZE,
   MEMBER_360_SECTIONS,
@@ -918,6 +919,14 @@ export const SECTION_SPECS: {
       ]),
       from: (id) => sql`FROM transactions tr WHERE tr.user_id = ${uid(id)}`,
       keyset: { key: sql`tr.occurred_at`, kind: 'timestamp', id: sql`tr.id` },
+      // P-1331 (TRX-030, GAP-STD15-02): the charged amount pre-formatted beside its columns.
+      item: (row) => ({
+        ...row,
+        charged_display: formatCharged(
+          row.charged_amount_minor === null ? null : Number(row.charged_amount_minor),
+          (row.charged_currency ?? null) as string | null,
+        ),
+      }),
     },
     invoices: {
       sources: ['invoices'],

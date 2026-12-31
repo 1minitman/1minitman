@@ -40,9 +40,9 @@ describe.skipIf(!ready)('migration 0029: email_suppressions.id', () => {
     expect(index?.def).toContain('(created_at DESC, id DESC)');
   });
 
-  test('an insert that names no id, as the worker and webhook do, gets its own', async () => {
-    await worker`INSERT INTO email_suppressions (email, reason)
-                 VALUES (${address(1)}, 'hard_bounce'), (${address(2)}, 'complaint')`;
+  test('an insert that names no id, as the worker makes through record_email_suppression() (0362), gets its own', async () => {
+    await worker`SELECT record_email_suppression(${address(1)}::citext, 'hard_bounce'::text)`;
+    await worker`SELECT record_email_suppression(${address(2)}::citext, 'complaint'::text)`;
     const rows = await worker<{ id: string }[]>`
       SELECT id FROM email_suppressions WHERE email LIKE ${`sc0029-${run}-%`}`;
     expect(rows).toHaveLength(2);

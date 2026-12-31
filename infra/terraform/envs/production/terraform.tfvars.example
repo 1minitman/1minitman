@@ -15,7 +15,8 @@ neon_history_retention_seconds = 0   # <owner>
 origin_check_subdomain = "<owner>"   # global on Railway: a name no one else holds
 # railway_workspace_id = "<owner>"
 # railway_region       = "europe-west4-drams3a"
-# railway_replicas     = 1
+# railway_replicas     = 1   # the api service
+# railway_worker_replicas = 1   # the worker: 1 unless chosen deliberately (P-1270)
 # cors_allowed_origins = []   # extras only: the three Pages origins are added by Terraform
 
 # AWS KMS (D8): created by the owner; this root has no AWS provider. The ARN is not a secret but

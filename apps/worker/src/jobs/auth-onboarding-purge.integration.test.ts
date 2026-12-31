@@ -361,12 +361,12 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('auth.onboarding.purge', (
         logger.lines.find((line) => line.message === 'onboarding accounts purged')?.fields,
       ).toEqual({ purged: 0, consents_kept: 0, skipped: 0 });
       const off = recordingLogger();
-      await withPurgeDays('null', () =>
-        authOnboardingPurge.handle(
+      await withPurgeDays('null', async () => {
+        await authOnboardingPurge.handle(
           {},
           { database: worker, logger: off, signal: controller.signal },
-        ),
-      );
+        );
+      });
       expect(off.lines.map((line) => line.message)).toEqual([
         'onboarding purge off: auth.onboarding_purge_days is empty',
       ]);
