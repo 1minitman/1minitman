@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import postgres from 'postgres';
 import type { Position, VenueListFilter, VenueRow } from './application/venues-ports';
 import { createVenuesSearch, postgresVenuesReader, venuesCodecs } from './index';
@@ -11,7 +12,8 @@ import { venuesAtDistanceSql, venuesByNameSql, venuesNearSql } from './infrastru
 // literally, nearest first from the caller's stored location (nothing without one), keyset pages
 // that neither skip nor repeat (equal names and equal distances included), and each mode's plan
 // on 4,000 analyzed venues with the default planner: `venues` has no row security, so app_api's
-// KNN order reaches idx_venues_loc (the #535 heads-up). Fixtures go in through the owner in this
+// KNN order reaches idx_venues_loc (the #535 heads-up), and `q` reaches 0361's trigram index
+// (P-1350; GAP-MOD13-15), with a control that drops it in a rolled-back transaction. Fixtures go in through the owner in this
 // run's own cities, at a random spot far from other suites' data, and are deleted in afterAll.
 
 const memberUrl = process.env.DATABASE_URL;
@@ -257,6 +259,62 @@ describe.skipIf(!memberUrl || !ownerUrl)('the venue search on PostgreSQL', () =>
       browse: plans.browse.every((text) => text.includes('idx_venues_city')),
       plans,
     }).toMatchObject({ near: true, browse: true });
+  });
+
+  test('search reads idx_venues_name_trgm as app_api (0361, GAP-MOD13-15); with the index dropped it cannot', async () => {
+    const town = await city();
+    const me = await member(town, 0);
+    // 6,000 venues: past about 3,000 the default planner prices the trigram bitmap below a
+    // sequential scan for one rare match, with this test run on its own or after the others.
+    await owner`
+      INSERT INTO venues (name, area, city_id, category, location, is_active)
+      SELECT 'Trgm venue ' || md5(${run} || i), 'Bulk', ${town}, 'cafe',
+             ST_SetSRID(ST_MakePoint(${LON} + (i % 97) * 0.01, ${LAT} + (i % 89) * 0.01), 4326)::geography,
+             i % 20 <> 0
+        FROM generate_series(1, 6000) AS i`;
+    const target = await venue({ city: town, name: `Mama Zebra ${run} Kitchen` });
+    await venue({ city: town, name: `Mama Zebra ${run} shut`, active: false });
+    await owner`ANALYZE venues`;
+    // The store's own search statement, as GET /v1/venues?q=zebra <run> builds it.
+    const query = venuesByNameSql({ mode: 'search', q: `zebra ${run}` }, null, undefined, 21);
+    const explain = (lines: Record<string, string>[]) =>
+      lines.map((line) => line['QUERY PLAN']).join('\n');
+
+    // As the app reads: the member login (app_api), app.user_id set, the default planner.
+    const live = await withMemberTx(database, me, async (tx) => ({
+      plan: explain(
+        (await tx.execute(sql`EXPLAIN ${query}`)) as unknown as Record<string, string>[],
+      ),
+      found: ((await tx.execute(query)) as unknown as { id: string }[]).map((row) => row.id),
+    }));
+
+    // Control: the same statement as app_api with the index dropped, in a rolled-back owner
+    // transaction, so this test fails without 0361's index.
+    const { sql: text, params } = new PgDialect().sqlToQuery(sql`EXPLAIN ${query}`);
+    let dropped = '';
+    await owner
+      .begin(async (tx) => {
+        await tx`DROP INDEX IF EXISTS idx_venues_name_trgm`;
+        await tx`SET LOCAL ROLE app_api`;
+        await tx`SELECT set_config('app.user_id', ${me}, true)`;
+        dropped = explain(
+          (await tx.unsafe(text, params as postgres.ParameterOrJSON<never>[])) as unknown as Record<
+            string,
+            string
+          >[],
+        );
+        throw new Error('rollback');
+      })
+      .catch((error: unknown) => {
+        if ((error as Error).message !== 'rollback') throw error;
+      });
+    const indexCond = /Index Cond: \(name ~~\* /;
+    expect({
+      live: live.plan.includes('idx_venues_name_trgm') && indexCond.test(live.plan),
+      found: live.found,
+      dropped: dropped.includes('idx_venues_name_trgm') || indexCond.test(dropped),
+      plans: { live: live.plan, dropped },
+    }).toMatchObject({ live: true, found: [target], dropped: false });
   });
 
   test('the reader is the member’s own transaction: the rows carry no member data and the view has none', async () => {
