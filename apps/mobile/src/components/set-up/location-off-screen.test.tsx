@@ -63,9 +63,15 @@ describe('OB3 · Location is off', () => {
     expect(mockRouter.back).not.toHaveBeenCalled();
   });
 
-  it('turned off later, on iOS: the paused words; Back goes home', async () => {
+  it('turned off later, on iOS: the owner’s words (P-1372); Back goes home', async () => {
     await render(<LocationOffScreen cause="off" platform="ios" />);
-    expect(screen.getByText('SPECS PAUSED')).toBeOnTheScreen();
+    expect(screen.getByText('LOCATION OFF')).toBeOnTheScreen();
+    expect(screen.queryByText('SPECS PAUSED')).toBeNull();
+    expect(
+      screen.getByText(
+        'We’ll keep showing people near the last place you shared. Turn location back on, or pick a city, to update it. Your matches and chats still work.',
+      ),
+    ).toBeOnTheScreen();
     expect(screen.getByRole('header')).toHaveTextContent('Location is turned off');
     expect(screen.getByText('TURN IT ON IN IOS SETTINGS')).toBeOnTheScreen();
     expect(screen.getByText('Choose While Using the App')).toBeOnTheScreen();

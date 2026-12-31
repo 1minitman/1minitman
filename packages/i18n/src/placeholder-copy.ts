@@ -429,12 +429,6 @@ export const PLACEHOLDER_COPY = {
   'settings.introTime.standard': 'GAP-MOD03-121',
   'settings.introTime.extended': 'GAP-MOD03-121',
   'settings.introTime.untimed': 'GAP-MOD03-121',
-  // GAP-MOD00-101: 3 (P-1335, a refusal's words when the answer carries no reference or no wait:
-  // `error.internal`, `error.bad_response` and `error.device_unavailable` name `{request_id}`, and
-  // `error.rate_limited` names `{seconds}`)
-  'common.problemNoRef': 'GAP-MOD00-101',
-  'common.badResponseNoRef': 'GAP-MOD00-101',
-  'common.rateLimitedNoWait': 'GAP-MOD00-101',
 } as const satisfies Record<string, PlaceholderGap>;
 
 /** The copy gaps a placeholder may wait on. */
@@ -477,6 +471,4 @@ export type PlaceholderGap =
   | 'GAP-MOD03-85'
   | 'GAP-MOD03-86'
   // P-1308: D17's ACCESSIBILITY section, raised by api-coordinator on 30 Dec 2026.
-  | 'GAP-MOD03-121'
-  // P-1335: a refusal's words with no reference or no wait, ruled by api-coordinator on 30 Dec 2026.
-  | 'GAP-MOD00-101';
+  | 'GAP-MOD03-121';
