@@ -55,7 +55,8 @@ export const linkView = (link: StoredLink) => {
   const kind = rest.kind ?? type;
   return {
     ...rest,
-    kind: (kind !== undefined && STORED_KINDS[kind]) || kind,
+    // Own keys only (P-1357, TRX-1132): an inherited name such as `constructor` is not a rename.
+    kind: kind !== undefined && Object.hasOwn(STORED_KINDS, kind) ? STORED_KINDS[kind] : kind,
   } as IncidentView['links'][number];
 };
 
