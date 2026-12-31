@@ -125,16 +125,18 @@ describe.skipIf(!memberUrl || !adminUrl)('the face check on PostgreSQL (MOD-06-A
 
   test('P-1362: a pass keeps its FaceId sealed; a face that cannot be kept turns it into a review', async () => {
     let face: { faceId: string | null } = { faceId: 'face-1' };
+    const discarded: string[] = [];
     const indexing = createLivenessStep({
       store: postgresLivenessStore(database),
       vendor: {
         ...vendor,
         fetchResult: () =>
           Promise.resolve({
-            result: face.faceId ? ('pass' as const) : ('review' as const),
+            result: 'pass' as const,
             confidence: 0.9,
-            face,
+            indexFace: () => Promise.resolve(face.faceId),
           }),
+        discardFace: (faceId) => (discarded.push(faceId), Promise.resolve()),
       },
       tracking: { ensureDraft, markStepDone, readApplicationView, mainPhotoAccepted },
       sealFace: (sessionId, faceId) =>
@@ -165,6 +167,23 @@ describe.skipIf(!memberUrl || !adminUrl)('the face check on PostgreSQL (MOD-06-A
       manual: true,
       failed: true,
     });
+    expect(discarded).toEqual([]);
+
+    // Path 3 on PostgreSQL: a live claim held by another request means no index, a retry.
+    face = { faceId: 'face-3' };
+    const racing = await newMember();
+    const third = await indexing.startSession(racing, { badgeContext: context });
+    const [row] = await admin.db.execute<{ id: string }>(sql`
+      SELECT id::text AS id FROM liveness_sessions WHERE vendor_session_id = ${third.session_id}`);
+    expect(
+      await postgresLivenessStore(database).inTransaction(racing, (tx) => tx.claimFace(row!.id)),
+    ).toBe(true);
+    const refused = await indexing
+      .result(racing, { sessionId: third.session_id })
+      .catch((error: unknown) => error);
+    expect((refused as ProblemError).code).toBe('illegal_state');
+    expect((await sessionOf(third.session_id))?.status).toBe('pending');
+    expect(discarded).toEqual([]);
   });
 
   test('three tries per application, then locked; manual review once, after the last', async () => {

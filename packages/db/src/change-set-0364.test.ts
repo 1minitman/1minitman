@@ -98,7 +98,8 @@ describe.skipIf(!ready)('0364 · the kept FaceId of a passed face check', () => 
              EXISTS (SELECT 1 FROM aclexplode(p.proacl) x WHERE x.grantee = 0) AS "publicRole"
         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE n.nspname = 'public'
-         AND p.proname IN ('record_liveness_face', 'record_liveness_face_failed')
+         AND p.proname IN ('claim_liveness_face', 'record_liveness_face',
+                           'record_liveness_face_failed', 'record_liveness_face_orphan')
        ORDER BY p.proname`;
     const expected = {
       definer: true,
@@ -109,8 +110,10 @@ describe.skipIf(!ready)('0364 · the kept FaceId of a passed face check', () => 
       publicRole: false,
     };
     expect(rows.map((row) => ({ ...row }))).toEqual([
+      { name: 'claim_liveness_face', ...expected },
       { name: 'record_liveness_face', ...expected },
       { name: 'record_liveness_face_failed', ...expected },
+      { name: 'record_liveness_face_orphan', ...expected },
     ]);
   });
 
@@ -177,19 +180,80 @@ describe.skipIf(!ready)('0364 · the kept FaceId of a passed face check', () => 
     expect(await sessionRow(session)).toEqual({ ref: null, failed: false });
   });
 
-  test('neither API role may read the sealed column; the worker may', async () => {
+  test('one request claims a pending session at a time; a claim lapses after two minutes', async () => {
+    const pending = await newSession(a, 'pending');
+    const done = await newSession(a);
+    const others = await newSession(b, 'pending');
+    const seen = await asMember(a, async (tx) => {
+      const claim = async (session: string) =>
+        (await tx<{ ok: boolean }[]>`SELECT claim_liveness_face(${a}, ${session}) AS ok`)[0]!.ok;
+      const first = await claim(pending);
+      const second = await claim(pending);
+      return {
+        first,
+        second,
+        completed: await claim(done),
+        someoneElse: await codeOf(tx, (i) => i`SELECT claim_liveness_face(${a}, ${others})`),
+      };
+    });
+    expect(seen).toEqual({ first: true, second: false, completed: false, someoneElse: 'P0002' });
+    // The lapse, as the worker could set it: an old claim is free again.
+    await worker`UPDATE liveness_sessions SET face_index_claimed_at = now() - interval '3 minutes'
+                  WHERE id = ${pending}`;
+    const again = await asMember(
+      a,
+      async (tx) =>
+        (await tx<{ ok: boolean }[]>`SELECT claim_liveness_face(${a}, ${pending}) AS ok`)[0]!.ok,
+    );
+    expect(again).toBe(true);
+  });
+
+  test('an orphan FaceId is recorded for the worker; a second, different one is refused', async () => {
+    const session = await newSession(a);
+    const codes = await asMember(a, async (tx) => ({
+      first: await codeOf(
+        tx,
+        (i) => i`SELECT record_liveness_face_orphan(${a}, ${session}, 'f-1')`,
+      ),
+      same: await codeOf(tx, (i) => i`SELECT record_liveness_face_orphan(${a}, ${session}, 'f-1')`),
+      other: await codeOf(
+        tx,
+        (i) => i`SELECT record_liveness_face_orphan(${a}, ${session}, 'f-2')`,
+      ),
+      empty: await codeOf(tx, (i) => i`SELECT record_liveness_face_orphan(${a}, ${session}, '')`),
+      read: await codeOf(
+        tx,
+        (i) => i`SELECT orphan_face_id FROM liveness_sessions WHERE id = ${session}`,
+      ),
+    }));
+    expect(codes).toEqual({
+      first: 'ok',
+      same: 'ok',
+      other: '55000',
+      empty: '22023',
+      read: '42501',
+    });
+  });
+
+  test('neither API role may read the sealed column or an orphan FaceId; the worker may', async () => {
     const [row] = await owner<Record<string, boolean>[]>`
       SELECT has_column_privilege('app_api', 'liveness_sessions', 'vendor_face_ref_enc', 'SELECT') AS api,
              has_column_privilege('app_admin_api', 'liveness_sessions', 'vendor_face_ref_enc', 'SELECT') AS admin,
              has_column_privilege('app_worker', 'liveness_sessions', 'vendor_face_ref_enc', 'SELECT') AS worker,
              has_column_privilege('app_admin_api', 'liveness_sessions', 'face_index_failed_at', 'SELECT') AS "adminStamp",
-             has_column_privilege('app_api', 'liveness_sessions', 'vendor_session_id', 'SELECT') AS "apiOther"`;
+             has_column_privilege('app_api', 'liveness_sessions', 'vendor_session_id', 'SELECT') AS "apiOther",
+             has_column_privilege('app_api', 'liveness_sessions', 'orphan_face_id', 'SELECT') AS "apiOrphan",
+             has_column_privilege('app_admin_api', 'liveness_sessions', 'orphan_face_id', 'SELECT') AS "adminOrphan",
+             has_column_privilege('app_api', 'liveness_sessions', 'face_index_claimed_at', 'SELECT') AS "apiClaim"`;
     expect({ ...row }).toEqual({
       api: false,
       admin: false,
       worker: true,
       adminStamp: true,
       apiOther: true,
+      apiOrphan: false,
+      adminOrphan: false,
+      apiClaim: true,
     });
   });
 

@@ -71,6 +71,15 @@ export const livenessTx = (tx: Tx, memberId: string): LivenessTx => {
       await tx.execute(sql`
         SELECT record_liveness_face(${memberId}::uuid, ${sessionId}::uuid, ${Buffer.from(sealed)})`);
     },
+    async claimFace(sessionId) {
+      const [row] = await tx.execute<{ claimed: boolean }>(sql`
+        SELECT claim_liveness_face(${memberId}::uuid, ${sessionId}::uuid) AS claimed`);
+      return row?.claimed === true;
+    },
+    async recordFaceOrphan(sessionId, faceId) {
+      await tx.execute(sql`
+        SELECT record_liveness_face_orphan(${memberId}::uuid, ${sessionId}::uuid, ${faceId})`);
+    },
     async recordFaceFailed(sessionId) {
       await tx.execute(
         sql`SELECT record_liveness_face_failed(${memberId}::uuid, ${sessionId}::uuid)`,

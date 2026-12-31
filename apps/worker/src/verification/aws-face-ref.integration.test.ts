@@ -7,7 +7,8 @@ import { postgresFailureNotifier } from '../platform/failure-notifier';
 import { testAdminHolding } from '../platform/test-admins';
 import { databaseTestsReady, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
-import { alertFacesNotKept } from './poller';
+import type { LivenessVendorDeletion } from './liveness-vendor';
+import { alertFacesNotKept, pollLivenessTemplates, sweepOrphanFaces } from './poller';
 import { AWS_REKOGNITION_VENDOR, awsTemplateSource, LIVENESS_FACE_REF_COLUMN } from './aws-face';
 import { FACE_TEMPLATE_REF_COLUMN, FaceNotKeptError } from './liveness-template';
 
@@ -167,6 +168,54 @@ describe.skipIf(!databaseTestsReady)('the kept FaceId of a passed AWS face check
       expect((await sessionRow(sessionId)).due).toBe(false);
       await alertFacesNotKept(worker, postgresFailureNotifier(worker), 500);
       expect(await watcher.jobFailed('liveness.template', sessionId)).toBe(1);
+    } finally {
+      await watcher.remove();
+    }
+  });
+  test('an orphan FaceId is deleted at AWS by the poller and cleared; while AWS refuses, one alert', async () => {
+    const watcher = await testAdminHolding(worker.sql, ['jobs.read']);
+    try {
+      const { sessionId } = await passedAws(null);
+      await worker.db.execute(sql`
+        UPDATE liveness_sessions SET orphan_face_id = 'face-orphan' WHERE id = ${sessionId}::uuid`);
+      const orphanOf = async () =>
+        (
+          await worker.sql<{ face: string | null }[]>`
+            SELECT orphan_face_id AS face FROM liveness_sessions WHERE id = ${sessionId}::uuid`
+        )[0]!.face;
+      const notifier = postgresFailureNotifier(worker);
+      const refusing: LivenessVendorDeletion = {
+        name: 'refusing',
+        deleteTemplate: () => Promise.reject(new Error('vendor down')),
+        deleteSessionVideo: () => Promise.resolve(),
+      };
+      await sweepOrphanFaces(worker, refusing, notifier, 500);
+      await sweepOrphanFaces(worker, refusing, notifier, 500);
+      expect(await orphanOf()).toBe('face-orphan');
+      expect(await watcher.jobFailed('liveness.template', `orphan:${sessionId}`)).toBe(1);
+
+      const deleted: string[] = [];
+      const queue = {
+        upsert: () => Promise.resolve({ jobs: ['job'], updated: 0, inserted: 1 }),
+      };
+      // Through the poller's pass, as the worker runs it.
+      const swept = await pollLivenessTemplates({
+        database: worker,
+        queue: queue as never,
+        batchSize: 500,
+        notifier,
+        vendor: () => ({
+          name: 'recording',
+          deleteTemplate: ({ templateRef }) => (
+            deleted.push(new TextDecoder().decode(templateRef)),
+            Promise.resolve()
+          ),
+          deleteSessionVideo: () => Promise.resolve(),
+        }),
+      });
+      expect(swept.orphans).toBeGreaterThanOrEqual(1);
+      expect(deleted).toContain('face-orphan');
+      expect(await orphanOf()).toBeNull();
     } finally {
       await watcher.remove();
     }

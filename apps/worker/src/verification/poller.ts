@@ -2,6 +2,7 @@ import { withWorkerTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { LIVENESS_TEMPLATE_JOB, TEMPLATE_DUE } from '../jobs/liveness-template';
 import { enqueueOnce, type KeyedQueue } from '../platform/enqueue';
+import type { LivenessVendorDeletion } from './liveness-vendor';
 import {
   jobFailedKey,
   postgresFailureNotifier,
@@ -20,7 +21,9 @@ export const pollLivenessTemplates = async (deps: {
   batchSize?: number;
   /** P-1362: raises the face-not-kept alert; the console notification by default. */
   notifier?: FailureNotifier;
-}): Promise<{ sent: number; alerted: number }> => {
+  /** P-1362: deletes an orphan FaceId at the vendor, read on each pass; absent, none is swept. */
+  vendor?: () => LivenessVendorDeletion;
+}): Promise<{ sent: number; alerted: number; orphans: number }> => {
   const rows = await withWorkerTx(deps.database, (tx) =>
     tx.execute<{ id: string }>(sql`
       SELECT ls.id::text AS id FROM liveness_sessions ls WHERE ${TEMPLATE_DUE}
@@ -30,12 +33,53 @@ export const pollLivenessTemplates = async (deps: {
   for (const { id } of rows) {
     if (await enqueueOnce(deps.queue, LIVENESS_TEMPLATE_JOB, { session_id: id }, id)) sent += 1;
   }
-  const alerted = await alertFacesNotKept(
-    deps.database,
-    deps.notifier ?? postgresFailureNotifier(deps.database),
-    deps.batchSize ?? LIVENESS_POLL_BATCH,
-  );
-  return { sent, alerted };
+  const notifier = deps.notifier ?? postgresFailureNotifier(deps.database);
+  const batch = deps.batchSize ?? LIVENESS_POLL_BATCH;
+  const alerted = await alertFacesNotKept(deps.database, notifier, batch);
+  const orphans = deps.vendor
+    ? await sweepOrphanFaces(deps.database, deps.vendor(), notifier, batch)
+    : 0;
+  return { sent, alerted, orphans };
+};
+
+/**
+ * P-1362 (review of #1295): a FaceId the member API indexed but could not record nor delete
+ * (`orphan_face_id`) is deleted at AWS here and cleared. While the vendor refuses, the session
+ * raises one `job.failed` (`item_stuck`, `orphan:<session id>`) and the next pass tries again.
+ * Returns how many were deleted.
+ */
+export const sweepOrphanFaces = async (
+  database: Database,
+  vendor: LivenessVendorDeletion,
+  notifier: FailureNotifier,
+  batchSize: number = LIVENESS_POLL_BATCH,
+): Promise<number> => {
+  const rows = await database.sql<{ id: string; vendor: string; face_id: string }[]>`
+    SELECT id::text AS id, vendor, orphan_face_id AS face_id FROM liveness_sessions
+     WHERE orphan_face_id IS NOT NULL
+     ORDER BY created_at, id
+     LIMIT ${batchSize}`;
+  let deleted = 0;
+  for (const row of rows) {
+    try {
+      await vendor.deleteTemplate({
+        vendor: row.vendor,
+        templateRef: new TextEncoder().encode(row.face_id),
+      });
+    } catch {
+      await notifier.jobFailed({
+        job: LIVENESS_TEMPLATE_JOB,
+        jobId: `orphan:${row.id}`,
+        reason: 'item_stuck',
+      });
+      continue;
+    }
+    const done = await database.sql`
+      UPDATE liveness_sessions SET orphan_face_id = NULL
+       WHERE id = ${row.id}::uuid AND orphan_face_id = ${row.face_id}`;
+    deleted += done.count;
+  }
+  return deleted;
 };
 
 /**

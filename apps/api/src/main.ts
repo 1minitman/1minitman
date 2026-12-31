@@ -2125,6 +2125,8 @@ const app = createApp({
             indexTimeoutMs: vendorTimeout('vendors.aws.index_faces_timeout_ms'),
           })
         : placeholderLivenessVendor(env.APP_ENV),
+      // P-1362: a face neither deleted nor recorded is logged by session id only.
+      logger,
       // P-1362: the passed session's FaceId, sealed for the worker; no field key, no pass.
       ...(fieldKeys
         ? {

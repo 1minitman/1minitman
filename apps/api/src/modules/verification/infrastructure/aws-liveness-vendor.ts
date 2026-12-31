@@ -130,6 +130,13 @@ export const awsLivenessVendor = (deps: {
       return asProblem(error);
     }
   },
+  /** P-1362: a FaceId indexed but never recorded is removed from the face collection. */
+  async discardFace(faceId) {
+    await deps.client.call('DeleteFaces', {
+      CollectionId: deps.client.collectionId,
+      FaceIds: [faceId],
+    });
+  },
   async fetchResult({ vendorSessionId }) {
     try {
       const results = await deps.client.call<SessionResults>('GetFaceLivenessSessionResults', {
@@ -137,15 +144,12 @@ export const awsLivenessVendor = (deps: {
       });
       const outcome = livenessResultOf(results, await deps.passConfidence());
       if (outcome.result !== 'pass') return outcome;
-      const faceId = await indexFace(
-        deps.client,
-        results.ReferenceImage?.Bytes,
-        await deps.indexTimeoutMs(),
-      );
-      // No template, no pass: a person decides (coordinator, 31 Dec 2026).
-      return faceId
-        ? { ...outcome, face: { faceId } }
-        : { ...outcome, result: 'review' as const, face: { faceId: null } };
+      // P-1362: indexed only by the request that claims the session (liveness-step.ts).
+      const image = results.ReferenceImage?.Bytes;
+      return {
+        ...outcome,
+        indexFace: async () => indexFace(deps.client, image, await deps.indexTimeoutMs()),
+      };
     } catch (error) {
       return asProblem(error);
     }

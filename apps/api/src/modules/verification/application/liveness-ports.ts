@@ -19,12 +19,15 @@ export interface LivenessVendor {
     result: LivenessVendorResult;
     confidence: number | null;
     /**
-     * P-1362 (TRX-1137): a vendor that keeps the face template itself indexes a passed session's
-     * face while its image still exists, and answers its FaceId; null when that failed, in which
-     * case the result is never `pass`. Absent for a vendor with no such step (the placeholder).
+     * P-1362 (TRX-1137): for a pass, a vendor that keeps the face template itself gives this to
+     * index the session's face while its image still exists. It answers the FaceId, or null when
+     * no face could be indexed (then the result is never `pass`). The step calls it only once it
+     * holds the session's claim. Absent for a vendor with no such step (the placeholder).
      */
-    face?: { faceId: string | null };
+    indexFace?: () => Promise<string | null>;
   }>;
+  /** P-1362: deletes a FaceId `indexFace` gave that was never recorded; a throw means not deleted. */
+  discardFace?(faceId: string): Promise<void>;
 }
 
 export interface LivenessSessionRow {
@@ -59,6 +62,10 @@ export interface LivenessTx {
   recordFace(sessionId: string, sealed: Uint8Array): Promise<void>;
   /** P-1362: no face could be indexed for the session (the worker raises one alert). */
   recordFaceFailed(sessionId: string): Promise<void>;
+  /** P-1362: claims the indexing of the pending session's face; false while another holds it. */
+  claimFace(sessionId: string): Promise<boolean>;
+  /** P-1362: a FaceId indexed but never recorded, whose deletion failed: the worker deletes it. */
+  recordFaceOrphan(sessionId: string, faceId: string): Promise<void>;
   record(input: {
     kind: 'liveness' | 'manual_review';
     result: 'pass' | 'fail' | 'review' | 'pending';

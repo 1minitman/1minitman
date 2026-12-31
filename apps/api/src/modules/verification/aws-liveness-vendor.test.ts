@@ -127,11 +127,14 @@ describe('awsLivenessVendor (P-1345)', () => {
     });
     // P-1362: a review indexes nothing.
     expect(seen.map((call) => call.target)).toEqual(['GetFaceLivenessSessionResults']);
-    expect(await live.fetchResult({ vendorSessionId: 's' })).toEqual({
-      result: 'pass',
-      confidence: 95,
-      face: { faceId: 'face-1' },
-    });
+    const passed = await live.fetchResult({ vendorSessionId: 's' });
+    expect(passed).toMatchObject({ result: 'pass', confidence: 95 });
+    // P-1362: nothing is indexed until the step, holding the claim, asks.
+    expect(seen.map((call) => call.target)).toEqual([
+      'GetFaceLivenessSessionResults',
+      'GetFaceLivenessSessionResults',
+    ]);
+    expect(await passed.indexFace!()).toBe('face-1');
   });
 
   test('AWS refusing is a 502, a timeout a 504; neither passes anyone', async () => {
@@ -159,7 +162,7 @@ describe('awsLivenessVendor (P-1345)', () => {
 });
 
 describe("the face template of a pass, inside AWS's window (P-1362)", () => {
-  test("a pass indexes the result's own reference image, with no member id, on its own timeout", async () => {
+  test("a pass's indexFace indexes the result's own image, with no member id, on its own timeout", async () => {
     const seen: { target: string; body: Record<string, unknown> }[] = [];
     let timeoutReads = 0;
     const live = awsLivenessVendor({
@@ -175,9 +178,9 @@ describe("the face template of a pass, inside AWS's window (P-1362)", () => {
         return Promise.resolve(1000);
       },
     });
-    expect((await live.fetchResult({ vendorSessionId: 'sess-9' })).face).toEqual({
-      faceId: 'face-1',
-    });
+    const passed = await live.fetchResult({ vendorSessionId: 'sess-9' });
+    expect(timeoutReads).toBe(0);
+    expect(await passed.indexFace!()).toBe('face-1');
     expect(seen).toEqual([
       { target: 'GetFaceLivenessSessionResults', body: { SessionId: 'sess-9' } },
       {
@@ -194,15 +197,10 @@ describe("the face template of a pass, inside AWS's window (P-1362)", () => {
     expect(timeoutReads).toBe(1);
   });
 
-  test('no image, no face, a refusal or a timeout: never a pass, the check goes to review', async () => {
-    const cases: [string, Record<string, { status?: number; body: unknown }>, number][] = [
+  test('no image, no face, a refusal or a timeout: indexFace answers null', async () => {
+    const cases: [Record<string, { status?: number; body: unknown }>, number][] = [
+      [{ GetFaceLivenessSessionResults: { body: { ...SUCCEEDED, ReferenceImage: {} } } }, 1],
       [
-        'no image',
-        { GetFaceLivenessSessionResults: { body: { ...SUCCEEDED, ReferenceImage: {} } } },
-        1,
-      ],
-      [
-        'no face',
         {
           GetFaceLivenessSessionResults: { body: SUCCEEDED },
           IndexFaces: { body: { FaceRecords: [] } },
@@ -210,7 +208,6 @@ describe("the face template of a pass, inside AWS's window (P-1362)", () => {
         2,
       ],
       [
-        'refused',
         {
           GetFaceLivenessSessionResults: { body: SUCCEEDED },
           IndexFaces: { status: 400, body: { __type: 'InvalidParameterException' } },
@@ -218,15 +215,11 @@ describe("the face template of a pass, inside AWS's window (P-1362)", () => {
         2,
       ],
     ];
-    for (const [, answers, calls] of cases) {
+    for (const [answers, calls] of cases) {
       const seen: { target: string; body: Record<string, unknown> }[] = [];
-      expect(await vendor(routed(answers, seen), 90).fetchResult({ vendorSessionId: 's' })).toEqual(
-        {
-          result: 'review',
-          confidence: 95,
-          face: { faceId: null },
-        },
-      );
+      const passed = await vendor(routed(answers, seen), 90).fetchResult({ vendorSessionId: 's' });
+      expect(passed.result).toBe('pass');
+      expect(await passed.indexFace!()).toBeNull();
       expect(seen).toHaveLength(calls);
     }
     let call = 0;
@@ -236,12 +229,11 @@ describe("the face template of a pass, inside AWS's window (P-1362)", () => {
         ? Promise.resolve(new Response(JSON.stringify(SUCCEEDED), { status: 200 }))
         : Promise.reject(new DOMException('timed out', 'TimeoutError'));
     }) as unknown as typeof fetch;
-    expect((await vendor(timedOut, 90).fetchResult({ vendorSessionId: 's' })).result).toBe(
-      'review',
-    );
+    const passed = await vendor(timedOut, 90).fetchResult({ vendorSessionId: 's' });
+    expect(await passed.indexFace!()).toBeNull();
   });
 
-  test('a fail is not indexed', async () => {
+  test('a fail or a review gives nothing to index', async () => {
     const seen: { target: string; body: Record<string, unknown> }[] = [];
     const failed = { ...SUCCEEDED, Confidence: 10 };
     expect(
@@ -251,5 +243,15 @@ describe("the face template of a pass, inside AWS's window (P-1362)", () => {
       ).fetchResult({ vendorSessionId: 's' }),
     ).toEqual({ result: 'fail', confidence: 10 });
     expect(seen).toHaveLength(1);
+  });
+
+  test('discardFace deletes the FaceId from the collection; a refusal throws', async () => {
+    const seen: { target: string; body: Record<string, unknown> }[] = [];
+    await vendor(routed({ DeleteFaces: { body: { DeletedFaces: ['face-1'] } } }, seen), 90)
+      .discardFace!('face-1');
+    expect(seen).toEqual([
+      { target: 'DeleteFaces', body: { CollectionId: 'faces', FaceIds: ['face-1'] } },
+    ]);
+    await expect(vendor(routed({}), 90).discardFace!('face-1')).rejects.toBeDefined();
   });
 });
