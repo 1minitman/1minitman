@@ -3,4 +3,4 @@
 // the command again.
 
 /** The newest migration file this code knows, as `schema_migrations.name` records it. */
-export const LATEST_MIGRATION = '0359_console_zone_and_overview_ranges.sql';
+export const LATEST_MIGRATION = '0360_venue_name_trgm.sql';
