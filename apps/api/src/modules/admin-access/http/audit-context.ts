@@ -1,9 +1,9 @@
-import { isIP } from 'node:net';
 import type { Context } from 'hono';
 import { currentAdmin } from '../../../platform/auth/admin';
 import type { AppEnv } from '../../../platform/http/context';
 import { clientIp } from '../../../platform/rate-limit';
 import type { AuditContext } from '../infrastructure/audit-writer';
+import { inetOrNull } from '../../../platform/inet';
 
 /** The longest user agent kept in the log; longer ones are cut, never refused. */
 const USER_AGENT_MAX = 512;
@@ -26,8 +26,8 @@ export const auditContextFrom = (
     permissionKey: authority.permissionKey,
     reason: authority.reason,
     approvalId: authority.approvalId,
-    // `inet` refuses anything else; an unparseable address is left out, not guessed.
-    ip: isIP(ip) ? ip : undefined,
+    // `inet` refuses anything else; an unparseable address is left out, not guessed (P-1355).
+    ip: inetOrNull(ip) ?? undefined,
     userAgent: c.req.header('user-agent')?.slice(0, USER_AGENT_MAX),
     requestId: c.get('requestId'),
   };

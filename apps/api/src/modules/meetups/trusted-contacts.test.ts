@@ -287,6 +287,20 @@ describe('LG4: trusted contacts', () => {
     ]);
   });
 
+  test('P-1355: an address inet does not take is recorded as none, and the add still succeeds', async () => {
+    for (const bad of ['fe80::1%eth0', '999.1.1.1', '1.2.3']) {
+      const { store, consents } = fake();
+      const app = appWith(service(store));
+      const res = await app.request('/v1/me/trusted-contacts', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'cf-connecting-ip': bad },
+        body: JSON.stringify(ADD),
+      });
+      expect({ bad, status: res.status }).toEqual({ bad, status: 201 });
+      expect(consents[0]).toMatchObject({ ip: null });
+    }
+  });
+
   test('P-1283: with no Privacy Policy version served, an add is 503 and nothing is added or counted', async () => {
     const { store, added, consents } = fake();
     const res = await post(appWith(service(store, null)), ADD);
