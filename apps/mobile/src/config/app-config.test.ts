@@ -90,6 +90,24 @@ describe('app.config: no Android backups (P-1044)', () => {
   });
 });
 
+// P-1275 (TRX-1049): permissions that libraries' manifests add and nothing in the app uses are
+// blocked, in every environment (P-1112's four, and RECEIVE_BOOT_COMPLETED and
+// DETECT_SCREEN_CAPTURE: no scheduled local notification, no screenshot listener).
+describe('app.config: unused Android permissions blocked (P-1112, P-1275)', () => {
+  test.each(['local', 'dev', 'staging', 'production'])('%s: all six blocked', (env) => {
+    expect(load(env).config.android?.blockedPermissions).toEqual(
+      expect.arrayContaining([
+        'android.permission.SYSTEM_ALERT_WINDOW',
+        'android.permission.READ_EXTERNAL_STORAGE',
+        'android.permission.WRITE_EXTERNAL_STORAGE',
+        'android.permission.READ_MEDIA_IMAGES',
+        'android.permission.RECEIVE_BOOT_COMPLETED',
+        'android.permission.DETECT_SCREEN_CAPTURE',
+      ]),
+    );
+  });
+});
+
 // P-1265 (TRX-1039): the app-level privacy manifest. expo-updates keeps its configuration
 // override in UserDefaults and ships no manifest of its own; every other native library that uses
 // a required-reason API ships one. The collected data types follow the P-1262 draft of the App
