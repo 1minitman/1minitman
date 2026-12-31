@@ -1,4 +1,4 @@
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 import { errorLabel } from '../platform/logger';
 import type { RetentionPart } from '../retention/parts';
 
@@ -10,6 +10,15 @@ import type { RetentionPart } from '../retention/parts';
  * MOD-04's media and removed prompt answers; MOD-16-WRK-03 adds the rest. The job's error names
  * each failed part with its error's label, e.g. `retention.purge: parts failed: a (23505)`.
  */
+/** A part's counts as one number: every finite count it reports, added (P-1333). */
+export const rowsOf = (counts: unknown): number =>
+  counts && typeof counts === 'object'
+    ? Object.values(counts).reduce<number>(
+        (sum, value) => sum + (typeof value === 'number' && Number.isFinite(value) ? value : 0),
+        0,
+      )
+    : 0;
+
 export const createRetentionPurge = (parts: readonly RetentionPart[]) => {
   const names = new Set(parts.map((part) => part.name));
   if (names.size !== parts.length) throw new Error('retention.purge parts need unique names');
@@ -17,10 +26,12 @@ export const createRetentionPurge = (parts: readonly RetentionPart[]) => {
     name: 'retention.purge',
     // P-1286 (GAP-MOD16-48): never at the same time as erasure.run, or as itself.
     exclusive: 'data-destruction',
-    async handle(_payload, context) {
+    async handle(_payload, context): Promise<RetentionOutput> {
       // Each failed part with its error's label (P-1328): the thrown error is what Sentry shows,
       // so it carries the cause's driver code or name, never its message.
       const failed: string[] = [];
+      // P-1333 (GAP-MOD16-56): each part's counts, summed per registry rule it enforces.
+      const rows: Record<string, number> = {};
       for (const part of parts) {
         if (context.signal?.aborted) break;
         // P-1286: a lost lock stops the run here; the queue retries it.
@@ -28,6 +39,8 @@ export const createRetentionPurge = (parts: readonly RetentionPart[]) => {
         try {
           const counts = await part.run(context);
           context.logger.info('retention.purge part done', { part: part.name, ...counts });
+          const total = rowsOf(counts);
+          for (const rule of part.rules ?? []) rows[rule] = (rows[rule] ?? 0) + total;
         } catch (error) {
           const label = errorLabel(error);
           failed.push(`${part.name} (${label})`);
@@ -37,6 +50,7 @@ export const createRetentionPurge = (parts: readonly RetentionPart[]) => {
         }
       }
       if (failed.length > 0) throw new Error(`retention.purge: parts failed: ${failed.join(', ')}`);
+      return { rows_affected: rows };
     },
   });
 };
