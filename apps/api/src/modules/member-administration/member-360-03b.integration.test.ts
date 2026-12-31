@@ -776,7 +776,7 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
     expect(billingTab.transactions!.items[0]).toMatchObject({
       charged_amount_minor: 1462500,
       charged_currency: 'NGN',
-      charged_display: '14625.00 NGN',
+      charged_display: '14,625.00 NGN',
     });
     expect(billingTab.transactions!.items[0]).not.toHaveProperty('card_last4');
     expect(billingTab.lapse_choices!.items[0]).toMatchObject({ kept_media: 0 });
