@@ -609,8 +609,10 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'mark_match_seen(p_match uuid)': 'definer',
   'mark_read(p_conversation uuid, p_user uuid, p_message uuid)': 'definer',
   'mark_support_read(p_ticket uuid)': 'definer',
+  'meetup_pair_cancelled_now(p_a uuid, p_b uuid)': 'definer',
   'meetup_share_view(p_token_hash sha256_hash)': 'definer',
   'meetup_share_viewed(p_token_hash sha256_hash)': 'definer',
+  'meetup_update_audience(p_meetup uuid)': 'definer',
   'meetup_visible(p_meetup uuid)': 'definer',
   'member_email(p_user uuid)': 'definer',
   'member_id_by_email(p_email citext)': 'definer',
@@ -636,6 +638,11 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
     'definer',
   'read_watermark(p_conversation uuid)': 'definer',
   'record_export_download(p_user uuid, p_export uuid)': 'definer',
+  // P-1362 (migration 0364): the kept FaceId of a passed face check, or its failure stamp.
+  'claim_liveness_face(p_member uuid, p_session uuid)': 'definer',
+  'record_liveness_face(p_member uuid, p_session uuid, p_ref bytea)': 'definer',
+  'record_liveness_face_failed(p_member uuid, p_session uuid)': 'definer',
+  'record_liveness_face_orphan(p_member uuid, p_session uuid, p_face_id text)': 'definer',
   'record_liveness_result(p_member uuid, p_session uuid, p_status verification_result_t)':
     'definer',
   'record_meetup_feedback(p_actor uuid, p_meetup uuid, p_feeling text)': 'definer',

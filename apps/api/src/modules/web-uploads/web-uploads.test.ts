@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { WebUploadSchema } from '@1minitman/contracts';
+import { EnvironmentSchema, WebUploadSchema } from '@1minitman/contracts';
+import { PDF_SANITISER_READY } from '../../platform/pdf-sanitiser';
+import { pdfEvidenceRefused } from '../member-profile';
 import { errorHandler } from '../../platform/http/problem';
 import { requestContext } from '../../platform/http/middleware';
 import { createRouter, type Router } from '../../platform/http/router';
@@ -92,6 +94,28 @@ describe('the limits', () => {
     ]).toEqual(['contact', 'safety_report', 'careers_apply', 'story_submission']);
     // P-0859: a PDF CV is not refused (it opens only after a clean scan, as a download).
     expect(pdfRefused('production', 'cv', 'application/pdf')).toBe(false);
+  });
+
+  // GAP-MOD14-30 (P-1370): one flag, MOD-04's, gates both PDF evidence paths, so no environment
+  // can take a PDF on the website that the app refuses, or the other way round.
+  test('website and member PDF evidence share one sanitiser flag and refuse in the same environments', () => {
+    const environments = EnvironmentSchema.options;
+    const refusals = (ready?: boolean) =>
+      environments.map((env) => ({
+        env,
+        web: pdfRefused(env, 'safety_evidence', 'application/pdf', ready),
+        member: pdfEvidenceRefused(env, 'evidence', 'application/pdf', ready),
+      }));
+    expect(PDF_SANITISER_READY).toBe(false);
+    expect(refusals()).toEqual(
+      environments.map((env) => ({
+        env,
+        web: env === 'production',
+        member: env === 'production',
+      })),
+    );
+    // The flag turned on opens both, in every environment.
+    expect(refusals(true).every(({ web, member }) => !web && !member)).toBe(true);
   });
 });
 

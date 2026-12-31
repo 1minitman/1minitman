@@ -16,6 +16,13 @@ export type { MeetupsStore } from './application/meetup-ports';
 export { mountMeetupsRoutes, type MeetupsRoutesDeps } from './http/meetups-routes';
 export { postgresMeetupsStore } from './infrastructure/meetups-store';
 export {
+  createMeetupEvents,
+  type MeetupEvents,
+  type MeetupEventsStore,
+  type MemberPublish,
+} from './application/meetup-events';
+export { postgresMeetupEventsStore } from './infrastructure/meetup-events-store';
+export {
   createTrustedContacts,
   type TrustedContacts,
   type TrustedContactsStore,

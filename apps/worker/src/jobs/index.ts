@@ -62,9 +62,11 @@ import { createIntroAudioPurge } from './intro-audio-purge';
 import { mediaStorageFromProcess as introPurgeStorageFromProcess } from '../media/storage';
 import { exportStorageFromProcess } from '../exports/settings';
 import { createFaceTemplateDelete } from './face-template-delete';
+import { fieldCipherFromEnv } from '../verification/aws-face';
 import {
   faceMatcherForMediaRun,
   faceTemplateDeleteForRun,
+  keptFacesForRun,
   livenessTemplateSettingsForRun,
   livenessVendorForRun,
   mediaProvidersForRun,
@@ -341,6 +343,8 @@ export const jobs: JobDefinition[] = [
     log: erasureLogFromProcess,
     // Read at run time, with no default: a missing APP_ENV must not read as `local` (fail closed).
     appEnv: () => process.env.APP_ENV,
+    // P-1363 (GAP-MOD06-38): a FaceId still kept on a face check session is deleted at AWS first.
+    faces: keptFacesForRun,
   }),
   // Member data exports (MOD-16-WRK-01, P-0691): the archive and its purge.
   createExportBuild({ storage: exportStorageFromProcess, media: mediaStorageFromProcess }),
@@ -369,7 +373,7 @@ export const jobs: JobDefinition[] = [
   // only refund path) and the liveness video purge; each port is read when each run starts.
   badgeReminders,
   createBadgeRefund({ refunds: badgeRefundsFromProcess }),
-  createLivenessPurge({ vendor: livenessVendorForRun }),
+  createLivenessPurge({ vendor: livenessVendorForRun, cipher: fieldCipherFromEnv }),
   // MOD-13-WRK-01 (P-0623, TRX-406): group event reminders (N08), date invite expiry and meet-up
   // completion.
   meetupReminders,

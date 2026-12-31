@@ -6,6 +6,7 @@ import {
   CASE_DECISIONS,
   RESTRICTION_SCOPES,
 } from '@1minitman/contracts';
+import { formatUsd } from '@1minitman/i18n';
 import type { z } from 'zod';
 import { LIMITS } from './rbac';
 
@@ -257,6 +258,5 @@ export const suggestionDraft = (
 export const isOpenEnded = (draft: Pick<DecideDraft, 'decision' | 'durationHours'>) =>
   draft.decision !== '' && TIMED_DECISIONS.has(draft.decision) && draft.durationHours.trim() === '';
 
-/** US cents as dollars with two decimals ("$9.75"). */
-export const usdFromCents = (cents: number) =>
-  `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/** US cents in the brand format ("$9.75", "$1,234.56"): the shared `formatUsd` (P-1373). */
+export const usdFromCents = (cents: number) => formatUsd(Math.round(cents));

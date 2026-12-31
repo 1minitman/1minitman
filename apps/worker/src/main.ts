@@ -34,6 +34,7 @@ import { createExclusiveLock } from './platform/exclusive-lock';
 import { createShutdown } from './platform/shutdown';
 import { createQueueRelay } from './realtime/queue-relay';
 import { MEDIA_POLL_INTERVAL_MS, pollMediaPipeline } from './media/poller';
+import { livenessVendorForRun } from './jobs/face-vendor';
 import { LIVENESS_POLL_INTERVAL_MS, pollLivenessTemplates } from './verification/poller';
 import { pollTranscriptions, TRANSCRIBE_POLL_INTERVAL_MS } from './media/transcribe-poller';
 import {
@@ -110,7 +111,9 @@ const livenessTemplates = startPollLoop({
   name: 'liveness_templates',
   intervalMs: LIVENESS_POLL_INTERVAL_MS,
   logger,
-  pass: () => pollLivenessTemplates({ database, queue: boss }),
+  // P-1362: also deletes at AWS a FaceId the API indexed but could not record.
+  pass: () =>
+    pollLivenessTemplates({ database, queue: boss, vendor: () => livenessVendorForRun(database) }),
 });
 
 // MOD-04-WRK-02 (TRX-207): active voice prompts without a transcript become media.transcribe jobs.

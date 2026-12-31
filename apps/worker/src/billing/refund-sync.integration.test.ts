@@ -11,6 +11,8 @@ import {
 import { createDatabase, type Database } from '@1minitman/db';
 import { setMemberRoleForTest } from '@1minitman/db/test-support';
 import postgres from 'postgres';
+import { postgresFailureNotifier, type FailureNotifier } from '../platform/failure-notifier';
+import { testAdminHolding } from '../platform/test-admins';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import { createWorkerSystemRefunds } from './refund-request';
@@ -115,7 +117,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for refunds'
     await worker.close();
   });
 
-  const run = (ids: string[]) =>
+  const run = (ids: string[], notifier?: FailureNotifier) =>
     syncRevenueCatEvents(
       {
         database: worker,
@@ -125,6 +127,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for refunds'
         refunds: { flutterwaveRefunds, revenueCatRefunds },
         logger,
         notify: () => Promise.resolve(),
+        ...(notifier ? { notifier } : {}),
       },
       { onlyEvents: ids },
     );
@@ -600,6 +603,90 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for refunds'
     } finally {
       await set('45');
       later = 'succeeded';
+      answer = 'succeeded';
+    }
+  });
+  // P-1340 (TRX-1115): a refund that failed or waits for an admin raises one `job.failed`.
+  const dueCheck = async (refundId: string, attempt: number) => {
+    const [check] = await worker.sql<{ id: string }[]>`
+      SELECT id::text AS id FROM webhook_events
+       WHERE event_id = ${`refund-check:${refundId}:${attempt}`}`;
+    events.push(check!.id);
+    await owner`UPDATE webhook_events SET received_at = now() - interval '1 second' WHERE id = ${check!.id}::uuid`;
+    return check!.id;
+  };
+
+  test('a refund given up on raises one job.failed; a retry raises no second (P-1340)', async () => {
+    const admin = await testAdminHolding(owner, ['jobs.read']);
+    const notifier = postgresFailureNotifier(worker);
+    answer = 'pending';
+    try {
+      const paid = await subscribed();
+      const { refundId, eventId } = await requested(paid.transactionId, 250);
+      expect(await run([eventId], notifier)).toMatchObject({ processed: 1 });
+      // Still processing and young: no notice yet.
+      expect(await admin.jobFailed('billing.sync', `refund:${refundId}`)).toBe(0);
+      await owner`UPDATE refunds SET created_at = now() - interval '46 days' WHERE id = ${refundId}::uuid`;
+      later = 'pending';
+      expect(await run([await dueCheck(refundId, 1)], notifier)).toMatchObject({ processed: 1 });
+      expect(await marked(refundId)).toMatchObject({ attention: 'provider_no_answer' });
+      expect(await admin.jobFailed('billing.sync', `refund:${refundId}`)).toBe(1);
+      expect(await admin.notices(`job.failed:billing.sync:refund:${refundId}`)).toEqual([
+        expect.objectContaining({ type: 'job.failed', title: 'billing.sync' }),
+      ]);
+      // The same refund looked at again (a retry of its check): still one notice.
+      const [again] = await worker.sql<{ id: string }[]>`
+        INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
+        VALUES ('flutterwave', ${`refund-check:${refundId}:9`}, 'refund.check', true,
+                ${JSON.stringify({ source: 'refund-check', data: { refund_id: refundId } })}::jsonb)
+        RETURNING id::text AS id`;
+      events.push(again!.id);
+      expect(await run([again!.id], notifier)).toMatchObject({ processed: 1 });
+      expect(await admin.jobFailed('billing.sync', `refund:${refundId}`)).toBe(1);
+    } finally {
+      later = 'succeeded';
+      answer = 'succeeded';
+      await admin.remove();
+    }
+  });
+
+  test('a refused refund raises its notice; a settled one raises none (P-1340)', async () => {
+    const raised: string[] = [];
+    const notifier: FailureNotifier = {
+      jobFailed: ({ job, jobId, reason }) => {
+        raised.push(`${job} ${jobId} ${reason}`);
+        return Promise.resolve({ notified: 1 });
+      },
+    };
+    const paid = await subscribed();
+    answer = 'refuse';
+    const refused = await requested(paid.transactionId, 100);
+    expect(await run([refused.eventId], notifier)).toMatchObject({ processed: 1 });
+    answer = 'succeeded';
+    const done = await requested(paid.transactionId, 100);
+    expect(await run([done.eventId], notifier)).toMatchObject({ processed: 1 });
+    expect(await refund(done.refundId)).toMatchObject({ status: 'succeeded' });
+    expect(raised).toEqual([`billing.sync refund:${refused.refundId} item_stuck`]);
+  });
+
+  test('a notice that cannot be written is logged; the refund stands (P-1340)', async () => {
+    const notifier: FailureNotifier = {
+      jobFailed: () => Promise.reject(new Error('notice store down')),
+    };
+    const paid = await subscribed();
+    answer = 'refuse';
+    try {
+      const refused = await requested(paid.transactionId, 100);
+      expect(await run([refused.eventId], notifier)).toMatchObject({ processed: 1, failed: 0 });
+      expect(await refund(refused.refundId)).toMatchObject({ status: 'failed' });
+      expect(logger.lines).toContainEqual(
+        expect.objectContaining({
+          level: 'error',
+          message: 'billing.sync could not raise a refund notice',
+          fields: { event: refused.eventId, error: 'Error' },
+        }),
+      );
+    } finally {
       answer = 'succeeded';
     }
   });

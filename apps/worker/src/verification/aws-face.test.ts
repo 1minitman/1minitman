@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { Database } from '@1minitman/db';
 import { RekognitionError, type RekognitionClient } from '@1minitman/storage';
 import {
   AWS_REKOGNITION_VENDOR,
@@ -36,92 +37,22 @@ const fakeClient = (answer: (action: string, body: Record<string, unknown>) => u
 const jpeg = { name: 'review', mime: 'image/jpeg', bytes: new Uint8Array([1, 2, 3]) };
 
 describe('awsTemplateSource', () => {
-  test("indexes the session's reference image and gives the FaceId, with no fingerprint", async () => {
-    const { client, calls } = fakeClient((action) =>
-      action === 'GetFaceLivenessSessionResults'
-        ? { Status: 'SUCCEEDED', ReferenceImage: { Bytes: 'aW1hZ2U=' } }
-        : { FaceRecords: [{ Face: { FaceId: 'face-1' } }] },
-    );
-    const fetched = await awsTemplateSource(client, 'production').fetchTemplate({
-      vendor: AWS_REKOGNITION_VENDOR,
-      vendorSessionId: 'session-1',
-    });
-    expect(new TextDecoder().decode(fetched.templateRef)).toBe('face-1');
-    expect(fetched.dedupeFingerprint).toBeNull();
-    expect(calls).toEqual([
-      { action: 'GetFaceLivenessSessionResults', body: { SessionId: 'session-1' } },
-      {
-        action: 'IndexFaces',
-        body: {
-          CollectionId: 'faces',
-          Image: { Bytes: 'aW1hZ2U=' },
-          MaxFaces: 1,
-          QualityFilter: 'AUTO',
-          DetectionAttributes: [],
-        },
-      },
-    ]);
-    // No member id goes to AWS.
-    expect(JSON.stringify(calls)).not.toContain('ExternalImageId');
-  });
-
-  test('a session that did not succeed, or has no image, stores nothing and throws', async () => {
-    for (const results of [
-      { Status: 'FAILED' },
-      { Status: 'SUCCEEDED' },
-      { Status: 'SUCCEEDED', ReferenceImage: {} },
-    ]) {
-      const { client, calls } = fakeClient(() => results);
-      await expect(
-        awsTemplateSource(client, 'production').fetchTemplate({
-          vendor: AWS_REKOGNITION_VENDOR,
-          vendorSessionId: 's',
-        }),
-      ).rejects.toBeInstanceOf(RekognitionError);
-      expect(calls.map((call) => call.action)).toEqual(['GetFaceLivenessSessionResults']);
-    }
-  });
-
-  test('no indexed face throws, so the session waits for a retry', async () => {
-    const { client } = fakeClient((action) =>
-      action === 'IndexFaces'
-        ? { FaceRecords: [] }
-        : { Status: 'SUCCEEDED', ReferenceImage: { Bytes: 'eA==' } },
-    );
+  // P-1362: the FaceId is read from the session (aws-face.integration.test.ts); another vendor's
+  // session never reaches the database.
+  test("another vendor's session keeps the placeholder's answer", async () => {
+    const database = {} as Database;
     await expect(
-      awsTemplateSource(client, 'production').fetchTemplate({
-        vendor: AWS_REKOGNITION_VENDOR,
-        vendorSessionId: 's',
-      }),
-    ).rejects.toThrow(/no_face_indexed/);
-  });
-
-  test("another vendor's session keeps the placeholder's answer, with no AWS call", async () => {
-    const { client, calls } = fakeClient(() => ({}));
-    await expect(
-      awsTemplateSource(client, 'production').fetchTemplate({
+      awsTemplateSource({ database, cipher: null, appEnv: 'production' }).fetchTemplate({
         vendor: 'placeholder',
         vendorSessionId: 's',
       }),
     ).rejects.toThrow(/GAP-MOD06-19/);
-    const local = await awsTemplateSource(client, 'local').fetchTemplate({
-      vendor: 'placeholder',
-      vendorSessionId: 's',
-    });
+    const local = await awsTemplateSource({
+      database,
+      cipher: null,
+      appEnv: 'local',
+    }).fetchTemplate({ vendor: 'placeholder', vendorSessionId: 's' });
     expect(new TextDecoder().decode(local.templateRef)).toBe('placeholder:s');
-    expect(calls).toEqual([]);
-  });
-
-  test('an AWS refusal is passed on (the job retries)', async () => {
-    const { client } = fakeClient(() => {
-      throw new RekognitionError('GetFaceLivenessSessionResults', 400, 'SessionNotFoundException');
-    });
-    await expect(
-      awsTemplateSource(client, 'production').fetchTemplate({
-        vendor: AWS_REKOGNITION_VENDOR,
-        vendorSessionId: 's',
-      }),
-    ).rejects.toThrow(/SessionNotFoundException/);
   });
 });
 

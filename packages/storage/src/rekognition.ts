@@ -49,7 +49,8 @@ export class RekognitionError extends Error {
 export interface RekognitionClient {
   readonly region: string;
   readonly collectionId: string;
-  call<T>(action: string, body: object): Promise<T>;
+  /** `options.timeoutMs` overrides the client's timeout for this call (P-1362: IndexFaces' own). */
+  call<T>(action: string, body: object, options?: { timeoutMs?: number }): Promise<T>;
 }
 
 export const createRekognitionClient = (config: RekognitionConfig): RekognitionClient => {
@@ -70,8 +71,8 @@ export const createRekognitionClient = (config: RekognitionConfig): RekognitionC
   return {
     region: config.region,
     collectionId: config.collectionId,
-    async call<T>(action: string, body: object): Promise<T> {
-      const timeoutMs = await timeoutOf();
+    async call<T>(action: string, body: object, options?: { timeoutMs?: number }): Promise<T> {
+      const timeoutMs = options?.timeoutMs ?? (await timeoutOf());
       const payload = JSON.stringify(body);
       const headers = signRequest(credentials, {
         method: 'POST',

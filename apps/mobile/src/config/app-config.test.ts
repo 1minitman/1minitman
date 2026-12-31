@@ -127,10 +127,10 @@ describe('app.config: the icon appearances (P-1346, GAP-STD04-05)', () => {
 });
 
 // P-1275 (TRX-1049): permissions that libraries' manifests add and nothing in the app uses are
-// blocked, in every environment (P-1112's four, and RECEIVE_BOOT_COMPLETED and
-// DETECT_SCREEN_CAPTURE: no scheduled local notification, no screenshot listener).
+// blocked, in every environment (P-1112's four, and RECEIVE_BOOT_COMPLETED: no scheduled local
+// notification).
 describe('app.config: unused Android permissions blocked (P-1112, P-1275)', () => {
-  test.each(['local', 'dev', 'staging', 'production'])('%s: all six blocked', (env) => {
+  test.each(['local', 'dev', 'staging', 'production'])('%s: all five blocked', (env) => {
     expect(load(env).config.android?.blockedPermissions).toEqual(
       expect.arrayContaining([
         'android.permission.SYSTEM_ALERT_WINDOW',
@@ -138,10 +138,22 @@ describe('app.config: unused Android permissions blocked (P-1112, P-1275)', () =
         'android.permission.WRITE_EXTERNAL_STORAGE',
         'android.permission.READ_MEDIA_IMAGES',
         'android.permission.RECEIVE_BOOT_COMPLETED',
-        'android.permission.DETECT_SCREEN_CAPTURE',
       ]),
     );
   });
+
+  // P-1369 (TRX-1144): expo-screen-capture calls registerScreenCaptureCallback when its module is
+  // created on Android 14+ (its OnCreate), even though the app only prevents capture, and that
+  // call throws without DETECT_SCREEN_CAPTURE: blocking it stopped the app at start-up on an API 34
+  // emulator. So it must never be blocked while the app uses expo-screen-capture.
+  test.each(['local', 'dev', 'staging', 'production'])(
+    '%s: DETECT_SCREEN_CAPTURE stays allowed (expo-screen-capture needs it at start-up)',
+    (env) => {
+      expect(load(env).config.android?.blockedPermissions).not.toContain(
+        'android.permission.DETECT_SCREEN_CAPTURE',
+      );
+    },
+  );
 });
 
 // P-1265 (TRX-1039): the app-level privacy manifest. expo-updates keeps its configuration

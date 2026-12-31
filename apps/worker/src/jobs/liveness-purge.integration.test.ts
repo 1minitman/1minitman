@@ -6,6 +6,8 @@ import { postgresFailureNotifier } from '../platform/failure-notifier';
 import { testAdminHolding } from '../platform/test-admins';
 import { databaseTestsReady, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
+import { createFieldCipher, localMasterKeySource } from '@1minitman/storage';
+import { LIVENESS_FACE_REF_COLUMN } from '../verification/aws-face';
 import type { LivenessVendorDeletion } from '../verification/liveness-vendor';
 import {
   createLivenessPurge,
@@ -245,5 +247,45 @@ describe.skipIf(!databaseTestsReady)('liveness.purge', () => {
     });
     expect(logger.lines.at(-1)?.message).toBe('liveness.purge finished');
     expect(livenessVendorFromProcess().name).toBe('placeholder');
+  });
+  test('P-1362: a FaceId never moved into a template is deleted at AWS with the video, then cleared', async () => {
+    const cipher = createFieldCipher(
+      localMasterKeySource(crypto.getRandomValues(new Uint8Array(32))),
+    );
+    const user = await member();
+    const kept = await session(user, null, LIVENESS_VIDEO_MAX_DAYS + 1);
+    const sealed = await cipher.encrypt(
+      LIVENESS_FACE_REF_COLUMN,
+      kept,
+      new TextEncoder().encode('face-unmoved'),
+    );
+    await worker.sql`UPDATE liveness_sessions SET vendor_face_ref_enc = ${Buffer.from(sealed)}
+                      WHERE id = ${kept}`;
+    const faces: string[] = [];
+    const vendor: LivenessVendorDeletion = {
+      name: 'recording',
+      deleteTemplate: ({ templateRef }) => (
+        faces.push(new TextDecoder().decode(templateRef)),
+        Promise.resolve()
+      ),
+      deleteSessionVideo: () => Promise.resolve(),
+    };
+    const refOf = async () =>
+      (
+        await worker.sql<{ ref: Uint8Array | null }[]>`
+          SELECT vendor_face_ref_enc AS ref FROM liveness_sessions WHERE id = ${kept}`
+      )[0]!.ref;
+    // Without the field key the FaceId cannot be opened: nothing is deleted, the row waits.
+    expect(
+      await purgeLivenessVideos(worker, vendor, recordingLogger(), { onlyUsers: [user] }),
+    ).toMatchObject({ deleted: 0, failed: 1 });
+    expect(await deletedAt(kept)).toBe(false);
+    expect(await refOf()).not.toBeNull();
+    expect(
+      await purgeLivenessVideos(worker, vendor, recordingLogger(), { onlyUsers: [user], cipher }),
+    ).toMatchObject({ deleted: 1, failed: 0 });
+    expect(faces).toEqual(['face-unmoved']);
+    expect(await deletedAt(kept)).toBe(true);
+    expect(await refOf()).toBeNull();
   });
 });

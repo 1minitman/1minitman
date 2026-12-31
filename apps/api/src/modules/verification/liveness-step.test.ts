@@ -51,6 +51,20 @@ interface Options {
   max?: unknown;
   vendorResult?: 'pass' | 'fail' | 'review' | 'pending';
   application?: boolean;
+  /** P-1362: what the vendor's indexFace answers (absent: the vendor has no face step). */
+  face?: { faceId: string | null };
+  /** P-1362: how the FaceId is sealed: `ok` (default), `throws`, or `none` (no field key). */
+  seal?: 'ok' | 'throws' | 'none';
+  /** P-1362: whether the claim is had (default true). */
+  claim?: boolean;
+  /** P-1362: the vendor's discardFace (default ok); `none`: the vendor has none. */
+  discard?: 'ok' | 'throws' | 'none';
+  /** P-1362: the orphan record (default ok). */
+  orphan?: 'ok' | 'throws';
+  /** P-1362: the recording transaction fails at recordFace. */
+  recordThrows?: boolean;
+  /** P-1362: runs right after the vendor indexes (another request completing the session). */
+  afterIndex?: () => void;
 }
 
 const harness = (options: Options = {}) => {
@@ -88,6 +102,17 @@ const harness = (options: Options = {}) => {
       if (s) s.sentToManualReview = true;
       return Promise.resolve();
     },
+    recordFace: (id, sealed) => {
+      if (options.recordThrows) return Promise.reject(new Error('connection lost'));
+      calls.push(`face ${id} ${new TextDecoder().decode(sealed)}`);
+      return Promise.resolve();
+    },
+    claimFace: (id) => (calls.push(`claim ${id}`), Promise.resolve(options.claim ?? true)),
+    recordFaceOrphan: (id, faceId) =>
+      options.orphan === 'throws'
+        ? Promise.reject(new Error('database down'))
+        : (calls.push(`orphan ${id} ${faceId}`), Promise.resolve()),
+    recordFaceFailed: (id) => (calls.push(`face failed ${id}`), Promise.resolve()),
     record: (input) => (
       calls.push(`record ${input.kind} ${input.result} ${input.attemptNo} ${input.score}`),
       Promise.resolve()
@@ -106,9 +131,32 @@ const harness = (options: Options = {}) => {
     },
     fetchResult: ({ vendorSessionId }) => {
       calls.push(`vendor fetch ${vendorSessionId}`);
-      return Promise.resolve({ result: options.vendorResult ?? 'pass', confidence: 0.97 });
+      return Promise.resolve({
+        result: options.vendorResult ?? 'pass',
+        confidence: 0.97,
+        ...(options.face
+          ? {
+              indexFace: () => {
+                calls.push('vendor index');
+                options.afterIndex?.();
+                return Promise.resolve(options.face!.faceId);
+              },
+            }
+          : {}),
+      });
     },
+    ...(options.discard === 'none'
+      ? {}
+      : {
+          discardFace: (faceId: string) => {
+            calls.push(`vendor discard ${faceId}`);
+            return options.discard === 'throws'
+              ? Promise.reject(new Error('vendor down'))
+              : Promise.resolve();
+          },
+        }),
   };
+  const logged: { message: string; fields: unknown }[] = [];
   const step = createLivenessStep({
     store,
     vendor,
@@ -119,8 +167,17 @@ const harness = (options: Options = {}) => {
       readApplicationView: () => Promise.resolve(options.application === false ? null : VIEW),
       mainPhotoAccepted: () => Promise.resolve(options.photo ?? true),
     },
+    ...(options.seal === 'none'
+      ? {}
+      : {
+          sealFace: (sessionId: string, faceId: string) =>
+            options.seal === 'throws'
+              ? Promise.reject(new Error('kms down'))
+              : Promise.resolve(new TextEncoder().encode(`sealed:${sessionId}:${faceId}`)),
+        }),
+    logger: { error: (message, fields) => void logged.push({ message, fields }) },
   });
-  return { step, calls, sessions, setUsed: (value: number) => (used = value) };
+  return { step, calls, sessions, logged, setUsed: (value: number) => (used = value) };
 };
 
 describe('domain', () => {
@@ -369,5 +426,106 @@ describe('routes', () => {
     expect(res.status).toBe(200);
     expect(((await res.json()) as { result: string }).result).toBe('fail');
     expect(h.calls[0]).toBe('vendor fetch v-1');
+  });
+});
+
+describe('the face template of a pass (P-1362, TRX-1137)', () => {
+  const pass = async (options: Options) => {
+    const h = harness(options);
+    await h.step.startSession(MEMBER, {});
+    const answer = await h.step.result(MEMBER, { sessionId: 'v-1' }).catch((e: unknown) => e);
+    return { ...h, answer };
+  };
+  const resultOf = (answer: unknown) => (answer as { result: string }).result;
+
+  test('a pass claims the session, indexes once and keeps the FaceId sealed; nothing is discarded', async () => {
+    const { answer, calls } = await pass({ face: { faceId: 'face-1' } });
+    expect(resultOf(answer)).toBe('pass');
+    const order = calls.filter((c) => /^(claim|vendor index|complete|face )/.test(c));
+    expect(order).toEqual([
+      'claim row-1',
+      'vendor index',
+      'complete row-1 pass',
+      'face row-1 sealed:row-1:face-1',
+    ]);
+    expect(calls).toContain('step face_check');
+    expect(calls.some((c) => /^(manual|face failed|vendor discard|orphan)/.test(c))).toBe(false);
+  });
+
+  test('another request holds the claim: no index, answered as still running', async () => {
+    const { answer, calls } = await pass({ face: { faceId: 'face-1' }, claim: false });
+    expect((answer as ProblemError).code).toBe('illegal_state');
+    expect(calls).not.toContain('vendor index');
+    expect(calls.some((c) => c.startsWith('complete'))).toBe(false);
+  });
+
+  test('no face indexed: review, manual review, the failure stamped, nothing to discard', async () => {
+    const { answer, calls } = await pass({ face: { faceId: null } });
+    expect(resultOf(answer)).toBe('review');
+    expect(calls).toContain('complete row-1 review');
+    expect(calls).toContain('face failed row-1');
+    expect(calls).toContain('manual row-1');
+    expect(calls).not.toContain('step face_check');
+    expect(calls.some((c) => c.startsWith('vendor discard'))).toBe(false);
+  });
+
+  test('path 1, the seal fails: review, and the indexed face is deleted at AWS', async () => {
+    for (const seal of ['throws', 'none'] as const) {
+      const { answer, calls } = await pass({ face: { faceId: 'face-1' }, seal });
+      expect(resultOf(answer)).toBe('review');
+      expect(calls).toContain('record liveness review 1 0.97');
+      expect(calls).toContain('face failed row-1');
+      expect(calls).toContain('manual row-1');
+      expect(calls.some((c) => c.startsWith('face row-1'))).toBe(false);
+      expect(calls).toContain('vendor discard face-1');
+      expect(calls).not.toContain('step face_check');
+    }
+  });
+
+  test('path 2, the recording transaction fails: the error stands and the face is deleted', async () => {
+    const { answer, calls } = await pass({ face: { faceId: 'face-1' }, recordThrows: true });
+    expect((answer as Error).message).toBe('connection lost');
+    expect(calls).toContain('vendor discard face-1');
+  });
+
+  test('path 3, the session was completed meanwhile: the late face is deleted, the stored result stands', async () => {
+    const holder: { session?: LivenessSessionRow } = {};
+    const h = harness({
+      face: { faceId: 'face-late' },
+      // Another request recorded the result after this one read the vendor and indexed.
+      afterIndex: () => {
+        holder.session!.status = 'pass';
+      },
+    });
+    await h.step.startSession(MEMBER, {});
+    holder.session = h.sessions[0]!;
+    const answer = await h.step.result(MEMBER, { sessionId: 'v-1' });
+    expect(answer.result).toBe('pass');
+    expect(h.calls.some((c) => c.startsWith('complete'))).toBe(false);
+    expect(h.calls.some((c) => c.startsWith('face row-1'))).toBe(false);
+    expect(h.calls).toContain('vendor discard face-late');
+  });
+
+  test('a failed delete is recorded for the worker; if that fails too, only the session id is logged', async () => {
+    const recorded = await pass({ face: { faceId: 'face-1' }, seal: 'throws', discard: 'throws' });
+    expect(recorded.calls).toContain('orphan row-1 face-1');
+    expect(recorded.logged).toEqual([]);
+    const lost = await pass({
+      face: { faceId: 'face-1' },
+      seal: 'throws',
+      discard: 'none',
+      orphan: 'throws',
+    });
+    expect(resultOf(lost.answer)).toBe('review');
+    expect(lost.logged).toEqual([
+      { message: 'possible unrecorded face', fields: { session_id: 'row-1' } },
+    ]);
+    expect(JSON.stringify(lost.logged)).not.toContain('face-1');
+  });
+
+  test('a vendor with no face step (the placeholder) changes nothing', async () => {
+    const { answer, calls } = await pass({});
+    expect(resultOf(answer)).toBe('pass');
+    expect(calls.some((c) => /^(claim|face|vendor index|vendor discard)/.test(c))).toBe(false);
   });
 });

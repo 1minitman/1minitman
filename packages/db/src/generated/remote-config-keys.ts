@@ -2609,6 +2609,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'otp',
   },
+  'vendors.aws.index_faces_timeout_ms': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'ms',
+    min: 500,
+    max: 30000,
+    group: 'vendors',
+  },
   'vendors.aws.timeout_ms': {
     valueType: 'int',
     isPublic: false,

@@ -1,11 +1,13 @@
 import {
   BILLING_BANNERS,
   BillingHistoryPageSchema,
+  BillingRestoreSchema,
   InvoicePdfLinkSchema,
   MemberBillingSchema,
   MemberTrialSchema,
   TrialEligibilitySchema,
 } from '@1minitman/contracts';
+import { formatUsd } from '@1minitman/i18n';
 import { z } from 'zod';
 import { api, parseResponse } from './api';
 import { dateLocale } from './format';
@@ -19,8 +21,8 @@ import { useConfig } from './config';
  * (BL7), and where a change is made. A store plan is changed in the store (`store_manage_url`);
  * a web plan only on the billing web app (`billing.web_app_url`, P-0901; the API's Flutterwave
  * routes answer 403 `web_only` to the app, P-0593), so the "on the web" links hide while that
- * key is not set (coordinator, 23 Dec 2026). BL1 (P-0908) shows the banner. Store purchases and
- * restore come with the store SDK.
+ * key is not set (coordinator, 23 Dec 2026). BL1 (P-0908) shows the banner. Store purchases go
+ * through `lib/store` (P-1341), and so does BL1's "Restore purchases" before it calls the API.
  */
 
 /**
@@ -29,6 +31,9 @@ import { useConfig } from './config';
  */
 const MemberBillingReadSchema = MemberBillingSchema.extend({ banner: z.string() });
 export type MemberBilling = z.infer<typeof MemberBillingReadSchema>;
+/** `POST /v1/billing/restore` as the app reads it: BL1 inside read the same way (P-1341). */
+const BillingRestoreReadSchema = BillingRestoreSchema.extend({ billing: MemberBillingReadSchema });
+export type BillingRestore = z.infer<typeof BillingRestoreReadSchema>;
 export type BillingBanner = (typeof BILLING_BANNERS)[number];
 
 /**
@@ -71,6 +76,8 @@ export interface BillingCalls {
   invoicePdf: (invoiceId: string) => Promise<string>;
   trial: () => Promise<TrialEligibility>;
   cancelTrial: () => Promise<MemberTrial>;
+  /** BL1's "Restore purchases": the worker re-reads the store record; at most once an hour. */
+  restore: () => Promise<BillingRestore>;
 }
 
 export const createBillingCalls = (client: BillingClient): BillingCalls => ({
@@ -91,6 +98,8 @@ export const createBillingCalls = (client: BillingClient): BillingCalls => ({
     parseResponse(TrialEligibilitySchema, (await client.GET('/v1/billing/trial')).data),
   cancelTrial: async () =>
     parseResponse(MemberTrialSchema, (await client.POST('/v1/billing/trial/cancel')).data),
+  restore: async () =>
+    parseResponse(BillingRestoreReadSchema, (await client.POST('/v1/billing/restore')).data),
 });
 
 export const billingCalls = createBillingCalls(api as unknown as BillingClient);
@@ -178,9 +187,13 @@ export const longDate = (iso: string, locale: string): string =>
     new Date(iso),
   );
 
-/** Amounts are US cents (rule 16): "$12.99"; a refund shows as a negative amount. */
-export const money = (cents: number, locale: string): string =>
-  new Intl.NumberFormat(tagOf(locale), { style: 'currency', currency: 'USD' }).format(cents / 100);
+/**
+ * Amounts are US cents (rule 16), in the brand format in every language: "$12.99", "$1,000.00",
+ * a refund as "-$5.00" (1MM-STD-17 §6; P-1373, TRX-1148: the shared `formatUsd`, as the API, the
+ * web app and the console write money). The locale is kept for the callers; the French currency
+ * format is GAP-STD17-02.
+ */
+export const money = (cents: number, _locale?: string): string => formatUsd(Math.round(cents));
 
 /**
  * The web checkout the app may open to buy or renew a plan (P-1110, TRX-884): `billing.web_app_url`

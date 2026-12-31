@@ -207,6 +207,8 @@ describe.skipIf(!ready)('0299 · nicknames, never first names (P-1030)', () => {
     const result = await rolledBack(async (tx) => {
       const s = await seed(tx);
       const before = await names(tx, s);
+      // A later migration (0365) widened meetup_share_view(); 0142's function is what 0299 found.
+      await tx.unsafe(share0142);
       await tx.unsafe(migration);
       const once = await names(tx, s);
       await tx.unsafe(migration);
@@ -239,6 +241,7 @@ describe.skipIf(!ready)('0299 · nicknames, never first names (P-1030)', () => {
   test('N03: the other params are kept as they were', async () => {
     const params = await rolledBack(async (tx) => {
       const s = await seed(tx);
+      await tx.unsafe(share0142);
       await tx.unsafe(migration);
       const [row] = await tx<{ params: Record<string, unknown> }[]>`
         SELECT params FROM inbox_items WHERE id = ${s.inbox.ada}`;

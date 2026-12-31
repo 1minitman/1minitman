@@ -333,6 +333,24 @@ const lookUp = async (
   return refund.user_id;
 };
 
+/**
+ * P-1340 (TRX-1115): a refund that failed, or that waits for an admin (`attention`: an answer
+ * lost or unreadable, a lookup refused, or none after `billing.refund_give_up_days`), is raised
+ * once as `job.failed` (`billing.sync`, `refund:<id>`, `item_stuck`) after its event commits; the
+ * notice's dedupe key keeps it to one per refund, however often its events run or are retried.
+ * Answers the refund's id when it is in such a state, else null.
+ */
+export const refundToAlert = async (sql: Database['sql'], refundId: unknown) => {
+  if (typeof refundId !== 'string' || !/^[0-9a-f-]{36}$/i.test(refundId)) return null;
+  const [row] = await sql<{ id: string }[]>`
+    SELECT id::text AS id FROM refunds
+     WHERE id = ${refundId}::uuid AND (status = 'failed' OR attention IS NOT NULL)`;
+  return row?.id ?? null;
+};
+
+/** The `job.failed` id of a refund's notice (P-1340). */
+export const refundAlertId = (refundId: string) => `refund:${refundId}`;
+
 /** A later look at a refund Flutterwave has not finished. */
 const checkRefund = async (
   tx: Tx,

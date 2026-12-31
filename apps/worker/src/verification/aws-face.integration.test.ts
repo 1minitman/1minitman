@@ -10,6 +10,7 @@ import {
 import {
   faceMatcherForMediaRun,
   faceTemplateDeleteForRun,
+  keptFacesForRun,
   livenessTemplateSettingsForRun,
   livenessVendorForRun,
   mediaProvidersForRun,
@@ -143,6 +144,8 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('AWS face adapters on Post
     // The key alone (it also serves KMS) does not turn the face check on.
     expect(rekognitionFromEnv(worker, { ...local, ...keys })).toBeNull();
     expect(livenessVendorForRun(worker, local).name).toBe('placeholder');
+    // P-1363: erasure's kept-face deletion follows the same switch.
+    expect(keptFacesForRun(worker, local).vendor.name).toBe('placeholder');
     expect(faceTemplateDeleteForRun(worker, local).vendor.name).toBe('placeholder');
     expect(livenessTemplateSettingsForRun(worker, local).source.name).toBe('placeholder');
     const fallback = mediaProvidersForRun(worker, local).faceMatcher;
@@ -153,6 +156,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('AWS face adapters on Post
     expect(client?.collectionId).toBe('faces');
     expect(client?.region).toBe('eu-west-1');
     expect(livenessVendorForRun(worker, aws).name).toBe(AWS_REKOGNITION_VENDOR);
+    expect(keptFacesForRun(worker, aws).vendor.name).toBe(AWS_REKOGNITION_VENDOR);
     expect(faceTemplateDeleteForRun(worker, aws).vendor.name).toBe(AWS_REKOGNITION_VENDOR);
     expect(livenessTemplateSettingsForRun(worker, aws).source.name).toBe(AWS_REKOGNITION_VENDOR);
     expect(faceMatcherForRun(worker, () => fallback, aws)).not.toBe(fallback);
