@@ -176,3 +176,26 @@ export const funnelWindowsDays = async (tx: Tx): Promise<FunnelWindow[]> => {
   const kept = FUNNEL_WINDOWS_DAYS.filter((days) => listed.includes(days));
   return kept.length > 0 ? kept : [...FUNNEL_WINDOWS_DAYS];
 };
+
+/**
+ * P-1348 (TRX-1123; GAP-MOD18-05; [ADM A33]): the date ranges the overview offers, in days (1 is
+ * Today), as `analytics.overview_ranges_days` lists them: whole days from 1 to 90 (rule 15's
+ * bound), each once, in order. A list with none of those reads as the spec's [1, 7, 30, 90].
+ */
+export const OVERVIEW_RANGES_DAYS = [1, 7, 30, 90] as const;
+
+export const overviewRangesDays = async (tx: Tx): Promise<number[]> => {
+  const [row] = (await tx.execute(sql`
+    SELECT value FROM remote_config
+     WHERE key = 'analytics.overview_ranges_days'`)) as unknown as { value: unknown }[];
+  const listed = Array.isArray(row?.value) ? (row.value as unknown[]) : [];
+  const kept = [
+    ...new Set(
+      listed.filter(
+        (days): days is number =>
+          Number.isInteger(days) && (days as number) >= 1 && (days as number) <= 90,
+      ),
+    ),
+  ].sort((a, b) => a - b);
+  return kept.length > 0 ? kept : [...OVERVIEW_RANGES_DAYS];
+};
