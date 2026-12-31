@@ -94,5 +94,22 @@
   "billing.lapse.renew": "Renew instead",
   "billing.lapse.renewNote": "Your plan keeps going where you pay for it, and nothing is hidden.",
   "billing.purchase.unavailable": "Buying a plan isn't available in this app yet.",
-  "billing.payment.manageOnWeb": "Manage your payment on the 1minitman website."
+  "billing.payment.manageOnWeb": "Manage your payment on the 1minitman website.",
+  "billing.restore": "Restore purchases",
+  "billing.restore.requested": "We're checking the store for your purchases. Your plan updates here within a minute.",
+  "billing.restore.alreadyRequested": "We already checked the store for your purchases in the last hour. Your plan updates here once that's done.",
+  "billing.restore.storeFailed": "We couldn't reach the store. Check your connection and try again.",
+  "billing.pay.price": "{price} a month",
+  "billing.pay.renews": "Renews every month until you cancel it in {store}.",
+  "billing.pay.buy": "Pay with {store}",
+  "billing.pay.tryAgain": "Try again with {store}",
+  "billing.pay.pending": "Your payment is waiting for approval in {store}. Your plan starts once it's approved.",
+  "billing.pay.declined": "The payment didn't go through, and nothing was charged.",
+  "billing.pay.network": "We couldn't reach {store}. Check your connection and try again.",
+  "billing.pay.otherAccount": "This {store} account already pays for another 1minitman member. Sign in to {store} with your own account.",
+  "billing.pay.confirming": "Payment received. Setting up your plan…",
+  "billing.pay.slow": "Your payment went through. Your plan is on its way and will show here shortly. You can leave this screen.",
+  "billing.pay.offline": "You're offline. Connect to pay.",
+  "billing.pay.done": "Done",
+  "billing.pay.planFallback": "Your plan"
 }

@@ -76,3 +76,21 @@ describe('readEnv: Google sign-in client ids', () => {
     expect(set.googleIosClientId).toBeUndefined();
   });
 });
+
+describe('readEnv: the store SDK keys (P-1341)', () => {
+  it('keeps each platform key when set, treats blanks as not set, and needs neither', () => {
+    const set = readEnv(
+      {
+        EXPO_PUBLIC_API_URL: 'http://localhost:4000',
+        EXPO_PUBLIC_REVENUECAT_IOS_KEY: ' appl_public_test ',
+        EXPO_PUBLIC_REVENUECAT_ANDROID_KEY: '',
+      },
+      'local',
+    );
+    expect(set.revenueCatIosKey).toBe('appl_public_test');
+    expect(set.revenueCatAndroidKey).toBeUndefined();
+    const none = readEnv({ EXPO_PUBLIC_API_URL: 'http://localhost:4000' }, 'local');
+    expect(none.revenueCatIosKey).toBeUndefined();
+    expect(none.revenueCatAndroidKey).toBeUndefined();
+  });
+});

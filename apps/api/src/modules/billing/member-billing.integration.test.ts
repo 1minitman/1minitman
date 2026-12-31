@@ -270,7 +270,7 @@ describe.skipIf(!memberUrl || !ownerUrl)(
          WHERE id = ${local.transaction}::uuid`;
       const items = (await store.history(id, { limit: 25 })).items;
       expect(items.map((r) => [r.id, r.charged_display])).toEqual([
-        [local.transaction, '14625.00 NGN'],
+        [local.transaction, '14,625.00 NGN'],
         [plain.transaction, null],
       ]);
     });

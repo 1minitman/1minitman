@@ -15,6 +15,12 @@ export interface BlockServiceDeps {
   store: BlockStore;
   /** MOD-08's announceClosed: best effort, after the commit. */
   announce: AnnounceClosed;
+  /**
+   * P-1365: MOD-13's `meetup.updated` (`cancelled`) for each date the finalize cancelled, after the
+   * commit, to whoever can still read it (its creator; never the other member of a blocked pair).
+   * Absent, no frame goes; a failure never fails the request.
+   */
+  meetupCancelled?: (actorId: string, meetupId: string) => Promise<void>;
   /** `block.undo_seconds` and `block.rematch_hours` from remote config, read per request. */
   config: { undoSeconds(): unknown; rematchHours(): unknown };
   /** Without one, the blocked list carries no photo URL. */
@@ -68,6 +74,13 @@ export const createBlockService = (deps: BlockServiceDeps) => {
         throw new Error('unblock_member refused its arguments');
       }
       await announceAll(outcome.closed, memberId);
+      for (const meetupId of outcome.cancelledMeetups) {
+        try {
+          await deps.meetupCancelled?.(memberId, meetupId);
+        } catch {
+          // Best effort (P-1365): a frame never fails the request.
+        }
+      }
     },
 
     /** H5: the caller's live blocks, newest first. */

@@ -14,6 +14,10 @@ const EnvSchema = z.object({
   // are public by design; the web one is the audience of the id token on Android.
   EXPO_PUBLIC_GOOGLE_OAUTH_WEB_CLIENT_ID: z.string().optional(),
   EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID: z.string().optional(),
+  // The store purchase through RevenueCat (P-1341). Each platform's public SDK key; empty or
+  // missing leaves that platform's pay steps "unavailable". Public by design (not the secret key).
+  EXPO_PUBLIC_REVENUECAT_IOS_KEY: z.string().optional(),
+  EXPO_PUBLIC_REVENUECAT_ANDROID_KEY: z.string().optional(),
 });
 
 /** An unset setting arrives as an empty string from a copied .env.example. */
@@ -29,6 +33,8 @@ export const readEnv = (source: Record<string, string | undefined>, appEnv: AppE
     EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID: blankToUndefined(
       source.EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID,
     ),
+    EXPO_PUBLIC_REVENUECAT_IOS_KEY: blankToUndefined(source.EXPO_PUBLIC_REVENUECAT_IOS_KEY),
+    EXPO_PUBLIC_REVENUECAT_ANDROID_KEY: blankToUndefined(source.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY),
   });
   if (!parsed.success) {
     const names = parsed.error.issues.map((issue) => issue.path.join('.')).join(', ');
@@ -44,6 +50,8 @@ export const readEnv = (source: Record<string, string | undefined>, appEnv: AppE
     sentryDsn: parsed.data.EXPO_PUBLIC_SENTRY_DSN,
     googleWebClientId: parsed.data.EXPO_PUBLIC_GOOGLE_OAUTH_WEB_CLIENT_ID,
     googleIosClientId: parsed.data.EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID,
+    revenueCatIosKey: parsed.data.EXPO_PUBLIC_REVENUECAT_IOS_KEY,
+    revenueCatAndroidKey: parsed.data.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY,
   } as const;
 };
 
@@ -54,6 +62,8 @@ export const env = readEnv(
     EXPO_PUBLIC_SENTRY_DSN: process.env.EXPO_PUBLIC_SENTRY_DSN,
     EXPO_PUBLIC_GOOGLE_OAUTH_WEB_CLIENT_ID: process.env.EXPO_PUBLIC_GOOGLE_OAUTH_WEB_CLIENT_ID,
     EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID: process.env.EXPO_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID,
+    EXPO_PUBLIC_REVENUECAT_IOS_KEY: process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY,
+    EXPO_PUBLIC_REVENUECAT_ANDROID_KEY: process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY,
   },
   appInfo.env,
 );

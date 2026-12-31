@@ -81,6 +81,10 @@ describe('the native plugins (P-0364)', () => {
       // expo-screen-capture needs it at start-up on Android 14+ (P-1369, TRX-1144).
       'android.permission.RECEIVE_BOOT_COMPLETED',
     ]);
+    // P-1341: Google Play's purchase sheet needs BILLING, which the store SDK's manifest adds;
+    // nothing here may block it.
+    expect(config.android?.blockedPermissions).not.toContain('com.android.vending.BILLING');
+    expect(JSON.stringify(config.android ?? {})).not.toMatch(/vending\.BILLING/);
     // The purposes the app does use keep their text (the owner's copy, unchanged here).
     expect(plugin('expo-location')?.[1]).toMatchObject({
       locationWhenInUsePermission: LOCATION_PURPOSE,

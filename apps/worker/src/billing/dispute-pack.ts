@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { Database } from '@1minitman/db';
 import { putObject, type ObjectTarget } from '@1minitman/storage';
+import type { FailureNotifier } from '../platform/failure-notifier';
+import type { Logger } from '../platform/logger';
+import { raiseStuckItems } from '../platform/stuck-items';
 import { renderTextPdf } from './invoice-pdf';
 
 // P-1330 (TRX-1104; GAP-MOD10-81, decided by the coordinator on 15 Dec 2026: no new dependency,
@@ -18,9 +21,20 @@ import { renderTextPdf } from './invoice-pdf';
 // member, so it carries no member copy. Each render logs the field names it printed, never values.
 // Retention: nothing deletes disputes (`ON DELETE RESTRICT`, no retention part, PII none in
 // 1MM-DB-06), so the PDF lives with its row; the period is the owner's (GAP-MOD10-126).
+// P-1356 (TRX-1131, migration 0367): the pass takes never-tried disputes first, then the longest
+// untried, so failing ones never block the rest; five failures in a row raise one alert.
 
 /** Disputes rendered per run. */
 export const DISPUTE_PACK_BATCH = 50;
+
+/**
+ * P-1356 (TRX-1131): failed renders in a row after which a dispute raises one `job.failed`
+ * (`item_stuck`, `dispute-pack:<id>`). A code constant, not a setting (coordinator, 31 Dec 2026).
+ */
+export const DISPUTE_PACK_ALERT_AFTER = 5;
+
+/** The job whose second pass renders the packs, as its alerts name it. */
+export const DISPUTE_PACK_JOB = 'invoices.render';
 /** The longest printed line, in characters; longer values continue on the next line. */
 const WIDTH = 90;
 
@@ -121,6 +135,9 @@ export const runDisputePacks = async (
     /** A render that printed: the dispute id and the field names, never values. */
     onRendered?(disputeId: string, fields: string[]): void;
     onRenderFailed?(disputeId: string, error: unknown): void;
+    /** P-1356: raises the alert of a dispute that keeps failing; absent, none is raised. */
+    notifier?: FailureNotifier;
+    logger?: Logger;
   },
   {
     signal,
@@ -144,9 +161,13 @@ export const runDisputePacks = async (
       FROM disputes d
      WHERE d.decision = 'declined' AND d.decided_at IS NOT NULL
        AND d.evidence_pdf_storage_key IS NULL ${scoped}
-     ORDER BY d.decided_at, d.id LIMIT ${DISPUTE_PACK_BATCH}`;
+     -- P-1356: never tried first, then the longest untried, so failing ones never block the rest.
+     ORDER BY d.evidence_pdf_attempted_at NULLS FIRST, d.decided_at, d.id
+     LIMIT ${DISPUTE_PACK_BATCH}`;
+  const stuck: string[] = [];
   for (const row of due) {
-    if (signal?.aborted) return outcome;
+    if (signal?.aborted) break;
+    await sql`UPDATE disputes SET evidence_pdf_attempted_at = now() WHERE id = ${row.id}::uuid`;
     try {
       const { lines, fields } = disputePackLines(row);
       const bytes = renderTextPdf(lines);
@@ -162,14 +183,24 @@ export const runDisputePacks = async (
         signal ? { signal } : {},
       );
       await sql`
-        UPDATE disputes SET evidence_pdf_storage_key = ${key}
+        UPDATE disputes SET evidence_pdf_storage_key = ${key}, evidence_pdf_failures = 0
          WHERE id = ${row.id}::uuid AND evidence_pdf_storage_key IS NULL`;
       outcome.rendered += 1;
       deps.onRendered?.(row.id, fields);
     } catch (error) {
       outcome.failed += 1;
       deps.onRenderFailed?.(row.id, error);
+      const [counted] = await sql<{ failures: number }[]>`
+        UPDATE disputes SET evidence_pdf_failures = LEAST(evidence_pdf_failures + 1, 32767)
+         WHERE id = ${row.id}::uuid RETURNING evidence_pdf_failures AS failures`;
+      // At the mark and on every later failure: the dedupe key keeps it to one alert, and one that
+      // could not be written is tried again with the next failure.
+      if ((counted?.failures ?? 0) >= DISPUTE_PACK_ALERT_AFTER)
+        stuck.push(`dispute-pack:${row.id}`);
     }
+  }
+  if (deps.notifier && stuck.length > 0) {
+    await raiseStuckItems(deps.notifier, DISPUTE_PACK_JOB, stuck, deps.logger);
   }
   return outcome;
 };

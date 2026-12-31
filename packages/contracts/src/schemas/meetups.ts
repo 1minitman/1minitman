@@ -812,3 +812,26 @@ export const EscalationEventSchema = z
     data: AdminEscalationSchema,
   })
   .openapi('EscalationEvent');
+
+// ---- Server events (TRX-034; P-1365, GAP-MOD13-11) ----
+// Ids and a status only: what each recipient's own read of the meet-up or contact already shows.
+
+/** A meet-up's status changed; sent to each member who can still read it. */
+export const MEETUP_UPDATED_EVENT = 'meetup.updated';
+export const MeetupUpdatedDataSchema = z.strictObject({
+  meetup_id: z.uuid(),
+  status: MeetupStatusSchema,
+});
+
+/** A trusted contact's status changed; sent to the member whose contact it is. */
+export const TRUSTED_CONTACT_UPDATED_EVENT = 'trusted_contact.updated';
+export const TrustedContactUpdatedDataSchema = z.strictObject({
+  id: z.uuid(),
+  status: TrustedStatusSchema,
+});
+
+/** Server-to-client events this module publishes, by name. */
+export const MEETUPS_SERVER_EVENTS = {
+  [MEETUP_UPDATED_EVENT]: MeetupUpdatedDataSchema,
+  [TRUSTED_CONTACT_UPDATED_EVENT]: TrustedContactUpdatedDataSchema,
+} as const;
