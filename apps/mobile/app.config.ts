@@ -130,6 +130,15 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
     fallbackToCacheTimeout: 0,
   },
   ios: {
+    // P-1346 (GAP-STD04-05, [BG §04]): the system's dark and tinted icon appearances, cut from the
+    // light icon itself so the symbol's size and place match. Dark: the white symbol on a clear
+    // ground (iOS draws its own dark ground). Tinted: the white symbol on black, opaque and grey,
+    // as iOS tints by lightness (black stays clear).
+    icon: {
+      light: './assets/images/icon.png',
+      dark: './assets/images/icon-dark.png',
+      tinted: './assets/images/icon-tinted.png',
+    },
     supportsTablet: false,
     bundleIdentifier: appId('APP_IOS_BUNDLE_ID'),
     // PM8's voice answers (P-0800). Set here as well as through the expo-audio plugin: its 58.0.12
@@ -146,6 +155,9 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
   android: {
     adaptiveIcon: {
       foregroundImage: './assets/images/android-icon-foreground.png',
+      // P-1346 (GAP-STD04-05): the themed-icon layer. Android draws it from its alpha alone, in the
+      // wallpaper's colours, so the white symbol on transparent foreground is that layer as it is.
+      monochromeImage: './assets/images/android-icon-foreground.png',
       backgroundColor: INK,
     },
     package: appId('APP_ANDROID_PACKAGE'),
