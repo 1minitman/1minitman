@@ -601,6 +601,8 @@ GRANT EXECUTE ON FUNCTION remove_profile_media(uuid, uuid) TO app_api;
 -- tables directly (BYPASSRLS, table grants unchanged).
 GRANT EXECUTE ON FUNCTION record_liveness_result(uuid, uuid, verification_result_t) TO app_api;
 GRANT EXECUTE ON FUNCTION request_liveness_manual_review(uuid, uuid) TO app_api;
+-- P-1378 (migration 0370, TRX-1153): the BL6 read shows the hide end the lapse will set (P-1380).
+GRANT EXECUTE ON FUNCTION lapse_hide_end(timestamptz) TO app_api;
 -- P-1362 (migration 0364, TRX-1137): the AWS face template's sealed FaceId, or the failure stamp,
 -- written by the member API when it reads a passed face check.
 GRANT EXECUTE ON FUNCTION record_liveness_face(uuid, uuid, bytea) TO app_api;

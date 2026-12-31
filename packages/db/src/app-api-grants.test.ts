@@ -641,6 +641,8 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'record_liveness_face(p_member uuid, p_session uuid, p_ref bytea)': 'definer',
   'record_liveness_face_failed(p_member uuid, p_session uuid)': 'definer',
   'record_liveness_face_orphan(p_member uuid, p_session uuid, p_face_id text)': 'definer',
+  // P-1378 (migration 0370): the hide end of a lapse, read by BL6 (P-1380).
+  'lapse_hide_end(p_from timestamp with time zone)': 'definer',
   'record_liveness_result(p_member uuid, p_session uuid, p_status verification_result_t)':
     'definer',
   'record_meetup_feedback(p_actor uuid, p_meetup uuid, p_feeling text)': 'definer',
