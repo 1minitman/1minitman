@@ -211,10 +211,14 @@ describe.skipIf(!url || !ownerUrl)('the admin broadcast API on PostgreSQL', () =
     await member('capped', { verified: true, token: true, prefs: { push: true } });
     await member('defaults', { verified: true, token: true });
     await member('suppressed', { verified: true, prefs: { email: true } });
+    // The admin API adds no suppression (its login holds no INSERT since 0363, P-1359): the row is
+    // seeded as the migration role.
+    const owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+    await owner`
+      INSERT INTO email_suppressions (email, reason)
+      VALUES (${`suppressed.${run}@example.test`}, 'unsubscribe_marketing')`;
+    await owner.end();
     await withAdminTx(database, async (tx) => {
-      await tx.execute(sql`
-        INSERT INTO email_suppressions (email, reason)
-        VALUES (${`suppressed.${run}@example.test`}, 'unsubscribe_marketing')`);
       // One broadcast already reached `capped` today: the cap is 1 (seeded).
       const [earlier] = (await tx.execute(sql`
         INSERT INTO broadcast_campaigns (name, category_key, channels, audience, content)

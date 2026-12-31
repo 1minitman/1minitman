@@ -341,6 +341,11 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
       allow: false,
       code: 'ip_not_allowed',
     });
+    // P-1355: an IPv6 zone id passes isIP but not the inet cast: refused like no address, no error.
+    expect(await ports().ip(input(holder, 'x', { ip: 'fe80::1%eth0' }))).toEqual({
+      allow: false,
+      code: 'ip_not_allowed',
+    });
     expect(await ports().ip(input(holder, 'x', { ip: '198.51.100.9' }))).toEqual({
       allow: false,
       code: 'ip_not_allowed',

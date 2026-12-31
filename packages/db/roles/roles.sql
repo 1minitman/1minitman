@@ -113,6 +113,13 @@ GRANT SELECT, DELETE ON waitlist_rejoins TO app_worker;
 -- Resend bounce and complaint suppressions (migration 0362, P-1354): the worker writes them only
 -- through record_email_suppression(); it keeps SELECT for the send-time check and the broadcast plan.
 REVOKE INSERT ON email_suppressions FROM app_worker;
+-- P-1359 (migration 0363, TRX-1134): the worker never updates a row, and the admin API adds none
+-- (no manual-add endpoint, GAP-MOD11-24).
+REVOKE UPDATE ON email_suppressions FROM app_worker;
+REVOKE INSERT ON email_suppressions FROM app_admin_api;
+-- Kept from the blanket grant: app_worker's DELETE (coordinator, 31 Dec 2026; only test cleanup
+-- uses it today), and app_admin_api's UPDATE, which the A26 removal's SELECT ... FOR UPDATE row
+-- lock needs (delivery-logs.ts); the admin API reads and deletes rows.
 -- Trust signals are never shown to members (MOD-09 rule 33, migration 0098, TRX-275): the member
 -- API only writes them; the admin API and the worker read them.
 REVOKE SELECT, UPDATE, DELETE ON trust_signals FROM app_api;

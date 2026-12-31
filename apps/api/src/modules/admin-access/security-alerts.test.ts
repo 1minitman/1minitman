@@ -485,6 +485,25 @@ describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), ru
       expect(await n38Of(after[0]!.id)).toHaveLength(0);
     });
 
+    test('P-1355: a failure from an address inet does not take is refused as usual and raises no spray', async () => {
+      const before = (
+        await database.db
+          .select()
+          .from(adminSecurityAlerts)
+          .where(eq(adminSecurityAlerts.rule, 'spray'))
+      ).length;
+      for (const who of ['a', 'b', 'c']) {
+        await wrongPassword(`nobody.zone.${who}.${run}@1minit.com`, 'fe80::1%eth0');
+      }
+      const after = (
+        await database.db
+          .select()
+          .from(adminSecurityAlerts)
+          .where(eq(adminSecurityAlerts.rule, 'spray'))
+      ).length;
+      expect(after).toBe(before);
+    });
+
     test('without the field key the alert is raised and its e-mail skipped and logged', async () => {
       const admin = await makeAdmin('al-nokey');
       const refusing = {

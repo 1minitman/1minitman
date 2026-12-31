@@ -81,8 +81,12 @@ export const countryOf = (country: string | undefined): string | null => {
   return /^[A-Z]{2}$/.test(code) && code !== 'XX' ? code : null;
 };
 
-/** The client address, only when it is one (it is truncated in the INSERT). */
-const addressOf = (ip: string | undefined): string | null => (ip && isIP(ip) ? ip : null);
+/**
+ * The client address, only when `inet` takes it (it is truncated in the INSERT). An IPv6 zone id
+ * (`fe80::1%eth0`) passes `isIP` but not the cast (P-1355).
+ */
+export const addressOf = (ip: string | undefined): string | null =>
+  ip && !ip.includes('%') && isIP(ip) ? ip : null;
 
 export const importEdgeEvents = async (
   database: Database,

@@ -10,18 +10,19 @@ import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
 import { clientIp, rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { TrustedContacts } from '../application/trusted-contacts';
+import { inetOrNull } from '../../../platform/inet';
 
 // LG4 (MOD-13-API-05, P-0568). An add is under `trusted_contacts.add` (0141: 5 per member per
 // day), checked before anything is written: each add queues a text to a third party.
 
 /** As MOD-03's consent route keeps it (member-setup-routes.ts). */
-const IP = /^[0-9a-fA-F:.]{2,45}$/;
 
 /** The request a consent record is written from (P-1283). */
 const originOf = (c: Context<AppEnv>) => {
   const ip = clientIp(c);
   return {
-    ip: IP.test(ip) ? ip : null,
+    // P-1355: parsed as `inet` takes it, not filtered by its characters.
+    ip: inetOrNull(ip),
     userAgent: c.req.header('user-agent')?.slice(0, 512) ?? null,
   };
 };

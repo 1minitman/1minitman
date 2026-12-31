@@ -11,6 +11,7 @@ import {
   adminUsers,
 } from '@1minitman/db/schema';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import postgres from 'postgres';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import { testAppDeps } from '../../platform/observability/test-support';
@@ -24,9 +25,10 @@ import { createDeliveryLogs } from './index';
 // change nothing.
 
 const url = process.env.ADMIN_DATABASE_URL;
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 const HOUR = 3_600_000;
 
-describe.skipIf(!url)('the A26 log API on PostgreSQL', () => {
+describe.skipIf(!url || !ownerUrl)('the A26 log API on PostgreSQL', () => {
   let database: Database;
   let access: AdminAccess;
   let app: ReturnType<typeof createApp>;
@@ -174,11 +176,6 @@ describe.skipIf(!url)('the A26 log API on PostgreSQL', () => {
       await insert('ancient', { ...base, at: ago(24 * 100) });
       await insert('notObject', { ...base, params: ['x'], at: ago(1) });
       await insert('other', { ...base, user: otherMemberId, at: ago(2) });
-      await tx.execute(sql`
-        INSERT INTO email_suppressions (email, reason, created_at)
-        VALUES (${address('bounced')}, 'hard_bounce', now() - interval '3 minutes'),
-               (${address('complained')}, 'complaint', now() - interval '2 minutes'),
-               (${address('unsubscribed')}, 'unsubscribe_marketing', now() - interval '1 minute')`);
       const [contact] = (await tx.execute(sql`
         INSERT INTO trusted_contacts (user_id, name, phone, channel)
         VALUES (${memberId}::uuid, 'Synthetic Contact', ${phone}, 'sms')
@@ -196,6 +193,15 @@ describe.skipIf(!url)('the A26 log API on PostgreSQL', () => {
       await message('yes', 'reply_yes', 'inbound', ago(1));
       await message('oldMessage', 'date_shared', 'outbound', ago(48));
     });
+    // The admin API adds no suppression (no manual-add endpoint, GAP-MOD11-24; its login holds no
+    // INSERT since 0363, P-1359): the rows are seeded as the migration role.
+    const owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+    await owner`
+      INSERT INTO email_suppressions (email, reason, created_at)
+      VALUES (${address('bounced')}, 'hard_bounce', now() - interval '3 minutes'),
+             (${address('complained')}, 'complaint', now() - interval '2 minutes'),
+             (${address('unsubscribed')}, 'unsubscribe_marketing', now() - interval '1 minute')`;
+    await owner.end();
     const base = testAppDeps();
     const surfaces = {
       ...base.surfaces,

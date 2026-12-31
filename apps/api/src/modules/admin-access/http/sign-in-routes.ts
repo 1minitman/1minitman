@@ -12,7 +12,6 @@ import {
   adminTotpSignInRoute,
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
-import { isIP } from 'node:net';
 import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
 import { adminEdgeCountry } from '../../../platform/auth/admin-edge';
 import { ProblemError, type ProblemDetails } from '../../../platform/errors';
@@ -39,6 +38,7 @@ import {
 } from '../infrastructure/session-cookie';
 import { liveValue, type LiveNumber } from '../../../platform/settings';
 import { errorLabel } from '../../../platform/logger';
+import { inetOrNull } from '../../../platform/inet';
 
 const USER_AGENT_MAX = 512;
 
@@ -49,7 +49,8 @@ export const callerFrom = (c: Context<AppEnv>): Caller => {
   // here: Cloudflare does not document overwriting one the client sent (GAP-MOD01-58).
   const country = adminEdgeCountry(c);
   return {
-    ip: isIP(ip) ? ip : null,
+    // P-1355: as `inet` takes it (an IPv6 zone id passes `isIP` but not the cast).
+    ip: inetOrNull(ip),
     userAgent: c.req.header('user-agent')?.slice(0, USER_AGENT_MAX) ?? null,
     requestId: c.get('requestId'),
     ...(country ? { country } : {}),

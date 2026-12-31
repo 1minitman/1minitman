@@ -454,10 +454,6 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
         INSERT INTO inbox_items (user_id, template_code, params, deep_link)
         SELECT ${id}, t.code, ${JSON.stringify({ name: seeded.inboxParam })}::jsonb, '/likes'
           FROM notification_templates t ORDER BY t.code LIMIT 1`);
-      await tx.execute(sql`
-        INSERT INTO email_suppressions (email, reason) VALUES (${m.email}, 'manual')`);
-      await tx.execute(sql`
-        INSERT INTO email_suppressions (email, reason) VALUES (${o.email}, 'hard_bounce')`);
 
       // Support.
       await tx.execute(sql`
@@ -493,6 +489,13 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
         INSERT INTO consent_records (user_id, kind, action, version, screen_code)
         VALUES (${id}, 'terms', 'granted', '0.9', 'C5')`);
     });
+    // The suppression list: the admin API adds no suppression (its login holds no INSERT since
+    // 0363, P-1359), so the rows are seeded as the owner.
+    const owner = postgres(ownerUrl ?? '', { max: 1, onnotice: () => {} });
+    await owner`
+      INSERT INTO email_suppressions (email, reason)
+      VALUES (${m.email}, 'manual'), (${o.email}, 'hard_bounce')`;
+    await owner.end();
     // Grants and role history are written only by the entitlement service's definers (0115, MOD-10
     // rule 4), so the app logins may not insert them even in a fixture: the owner's helper does,
     // after the member's rows have committed (api-coordinator, 16 Dec 2026).
