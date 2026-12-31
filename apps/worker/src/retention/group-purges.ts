@@ -1,7 +1,7 @@
 import { OPEN_ESCALATION_STATUSES, withWorkerTx, type Database } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import type { JobContext } from '../platform/job';
-import type { RetentionPart } from './parts';
+import { rowsByRuleOf, type RetentionPart } from './parts';
 import { TIME_PURGE_BATCH } from './time-purges';
 
 // MOD-12's retention (MOD-12-WRK-01, P-0765; TRX-540; GAP-MOD12-12 (a); [DD §7], TRX-058;
@@ -213,6 +213,9 @@ export const deletedGroupsRetentionPart = (): RetentionPart => ({
   name: 'groups.deleted',
   owner: 'MOD-12',
   rules: ['groups_deleted'],
+  // P-1333: the groups deleted (their rows removed by cascade go uncounted); not `requests` (the
+  // group-member DM requests, which the rule does not name) or `held` (kept).
+  rowsByRule: rowsByRuleOf({ groups_deleted: ['groups'] }),
   run: run(purgeDeletedGroups),
 });
 
@@ -221,5 +224,6 @@ export const groupInvitesRetentionPart = (): RetentionPart => ({
   name: 'group_invites.old',
   owner: 'MOD-12',
   rules: ['group_invites'],
+  rowsByRule: rowsByRuleOf({ group_invites: ['invites'] }),
   run: run(purgeOldGroupInvites),
 });

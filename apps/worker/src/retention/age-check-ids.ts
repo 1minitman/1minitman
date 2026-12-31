@@ -19,7 +19,7 @@ export type AgeCheckIdTargets = MediaTargets & { evidence?: EvidenceTargets };
 import type { JobContext } from '../platform/job';
 import { readAgeCheckIdDays } from './age-check-id-days';
 import { releaseEvidenceAssets } from './evidence-release';
-import type { RetentionCounts, RetentionPart } from './parts';
+import { rowsByRuleOf, type RetentionCounts, type RetentionPart } from './parts';
 
 // The age-check ID part of `retention.purge` (P-1053; TRX-829; migration 0310). 1MM-DB-06 §4
 // keeps the ID a member sent for an age check "12 months after the decision" (basis: Counsel);
@@ -190,6 +190,9 @@ export const ageCheckIdRetentionPart = (deps: AgeCheckIdPartDeps): RetentionPart
   name: 'age-check-ids',
   // The retention registry rule it enforces (1MM-DB-06 §4 "Age-check ID"; P-1053).
   rules: ['age_check_id'],
+  // P-1333: the IDs cleared (`purged`), what the rule's retention means; not `assetsReleased` (the
+  // same IDs' assets, soft-deleted) or `held` (kept).
+  rowsByRule: rowsByRuleOf({ age_check_id: ['purged'] }),
   owner: 'MOD-09',
   async run(context: JobContext): Promise<RetentionCounts> {
     const storage = deps.storage();

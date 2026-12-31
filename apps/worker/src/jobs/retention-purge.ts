@@ -10,15 +10,6 @@ import type { RetentionPart } from '../retention/parts';
  * MOD-04's media and removed prompt answers; MOD-16-WRK-03 adds the rest. The job's error names
  * each failed part with its error's label, e.g. `retention.purge: parts failed: a (23505)`.
  */
-/** A part's counts as one number: every finite count it reports, added (P-1333). */
-export const rowsOf = (counts: unknown): number =>
-  counts && typeof counts === 'object'
-    ? Object.values(counts).reduce<number>(
-        (sum, value) => sum + (typeof value === 'number' && Number.isFinite(value) ? value : 0),
-        0,
-      )
-    : 0;
-
 export const createRetentionPurge = (parts: readonly RetentionPart[]) => {
   const names = new Set(parts.map((part) => part.name));
   if (names.size !== parts.length) throw new Error('retention.purge parts need unique names');
@@ -30,7 +21,7 @@ export const createRetentionPurge = (parts: readonly RetentionPart[]) => {
       // Each failed part with its error's label (P-1328): the thrown error is what Sentry shows,
       // so it carries the cause's driver code or name, never its message.
       const failed: string[] = [];
-      // P-1333 (GAP-MOD16-56): each part's counts, summed per registry rule it enforces.
+      // P-1333 (GAP-MOD16-56): the rows each part deleted per rule, as the part maps them.
       const rows: Record<string, number> = {};
       for (const part of parts) {
         if (context.signal?.aborted) break;
@@ -39,8 +30,10 @@ export const createRetentionPurge = (parts: readonly RetentionPart[]) => {
         try {
           const counts = await part.run(context);
           context.logger.info('retention.purge part done', { part: part.name, ...counts });
-          const total = rowsOf(counts);
-          for (const rule of part.rules ?? []) rows[rule] = (rows[rule] ?? 0) + total;
+          // Only the part's own mapping of its counts to its rules (review of #1265).
+          for (const [rule, n] of Object.entries(part.rowsByRule?.(counts) ?? {})) {
+            if (Number.isSafeInteger(n) && n >= 0) rows[rule] = (rows[rule] ?? 0) + n;
+          }
         } catch (error) {
           const label = errorLabel(error);
           failed.push(`${part.name} (${label})`);
