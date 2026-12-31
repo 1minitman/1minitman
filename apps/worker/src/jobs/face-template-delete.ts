@@ -11,7 +11,7 @@ import {
   postgresFailureNotifier,
   type FailureNotifier,
 } from '../platform/failure-notifier';
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 import type { Logger } from '../platform/logger';
 import { raiseStuckItems, STUCK_ITEM_HOURS } from '../platform/stuck-items';
 import {
@@ -234,11 +234,13 @@ export const faceTemplateDeleteFromProcess = (
 export const createFaceTemplateDelete = (options: { deps: () => FaceTemplateDeleteDeps }) =>
   defineJob({
     name: FACE_TEMPLATE_DELETE_JOB,
-    async handle(_payload, { database, logger, signal }) {
+    async handle(_payload, { database, logger, signal }): Promise<RetentionOutput> {
       const outcome = await deleteWithdrawnTemplates(database, options.deps(), logger, {
         ...(signal ? { signal } : {}),
         notifier: postgresFailureNotifier(database),
       });
       logger.info('face_template.delete finished', { ...outcome });
+      // P-1336 (GAP-MOD16-56): the templates deleted at the vendor and cleared with us.
+      return { rows_affected: { face_templates: outcome.deleted } };
     },
   });

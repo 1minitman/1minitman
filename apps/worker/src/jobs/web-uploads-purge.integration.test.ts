@@ -181,7 +181,10 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('web_uploads.purge', () =>
     const orphan = await insertUpload(worker, made, objects, { bytes: bytes(), hoursAgo: 30 });
     const job = createWebUploadsPurge({ storage, appEnv: 'staging', onlyIds: [orphan.id] });
     const first = recordingLogger();
-    await job.handle({}, { database: worker, logger: first });
+    // P-1336: the run's output counts the deleted upload under its registry rule.
+    expect(await job.handle({}, { database: worker, logger: first })).toEqual({
+      rows_affected: { web_uploads: 1 },
+    });
     expect(await exists(orphan.id)).toBe(false);
     expect(first.lines.find((l) => l.message === 'web uploads purged')?.fields).toEqual({
       orphans: 1,
@@ -190,7 +193,9 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('web_uploads.purge', () =>
     });
     const mark = await auditMark(worker, WEB_UPLOAD_PURGE_ACTION);
     const second = recordingLogger();
-    await job.handle({}, { database: worker, logger: second });
+    expect(await job.handle({}, { database: worker, logger: second })).toEqual({
+      rows_affected: { web_uploads: 0 },
+    });
     expect(second.lines.find((l) => l.message === 'web uploads purged')?.fields).toEqual({
       orphans: 0,
       infected: 0,

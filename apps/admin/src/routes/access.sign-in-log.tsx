@@ -20,6 +20,7 @@ import { LoadFailed, Loading, accessCrumbs } from '../access/rbac-ui';
 import { SecurityTabs } from '../access/security-tabs';
 import { api } from '../lib/api';
 import { auditTime } from '../lib/audit';
+import { useDisplayZone } from '../lib/display-zone';
 import { t } from '../lib/i18n';
 import { dataTableLabels, filterBarLabels } from '../lib/labels';
 import { call } from '../lib/problem';
@@ -74,16 +75,6 @@ const RESULT_LABEL = {
   success: 'admin.sign_in_log.result_successful',
 } as const;
 
-/** The admin's own zone and its short name ("WAT"), as the audit log reads it. */
-const ownZone = () => {
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const label =
-    new Intl.DateTimeFormat('en-GB', { timeZone: zone, timeZoneName: 'short' })
-      .formatToParts(new Date())
-      .find((part) => part.type === 'timeZoneName')?.value ?? zone;
-  return { zone, label };
-};
-
 /**
  * How many bits make one network: `admin.alerts.prefix`, the alert rules' own value, read when
  * the admin may read remote config; otherwise its seeded value (GAP-MOD01-67).
@@ -108,7 +99,8 @@ function SignInLog() {
   const navigate = Route.useNavigate();
   const { names, allowed: canListAdmins } = useAdminNames();
   const { prefix, gated: prefixGated, retry: retryPrefix } = usePrefix();
-  const [{ zone, label: zoneLabel }] = useState(ownZone);
+  // P-1349: the console's display zone (admin.display_timezone), else the browser's.
+  const { zone, label: zoneLabel } = useDisplayZone();
   // A period is counted from when it was chosen, so the query and its pages stay one search.
   const [at, setAt] = useState(() => new Date());
   const [cursor, setCursor] = usePageCursor(search);

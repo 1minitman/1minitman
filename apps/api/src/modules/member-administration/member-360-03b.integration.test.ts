@@ -283,9 +283,10 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
       const trx = await one(sql`
         INSERT INTO transactions (user_id, subscription_id, product_id, price_id, provider,
                                   provider_transaction_id, idempotency_key, kind, status,
-                                  amount_usd_cents, payment_method, card_brand, card_last4, environment)
+                                  amount_usd_cents, payment_method, card_brand, card_last4, environment,
+                                  charged_amount_minor, charged_currency)
         SELECT ${id}, ${sub}::uuid, 2, p.id, 'flutterwave', ${`trx-${run}`}, ${`idem-${run}`}, 'purchase',
-               'succeeded', 1999, 'card', ${seeded.cardBrand}, '4242', 'sandbox'
+               'succeeded', 1999, 'card', ${seeded.cardBrand}, '4242', 'sandbox', 1462500, 'NGN'
           FROM prices p WHERE p.product_id = 2 ORDER BY p.version LIMIT 1
         RETURNING id`);
       await tx.execute(sql`
@@ -771,6 +772,12 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
     const billingTab = (await tabBody(billing, 'billing')).body.sections;
     expect(billingTab.customers!.items[0]).toMatchObject({ customer_id_last4: 'WXYZ' });
     expect(billingTab.transactions!.items[0]).toMatchObject({ amount_usd_cents: 1999 });
+    // P-1331 (TRX-030, GAP-STD15-02): the charged amount pre-formatted beside its columns.
+    expect(billingTab.transactions!.items[0]).toMatchObject({
+      charged_amount_minor: 1462500,
+      charged_currency: 'NGN',
+      charged_display: '14625.00 NGN',
+    });
     expect(billingTab.transactions!.items[0]).not.toHaveProperty('card_last4');
     expect(billingTab.lapse_choices!.items[0]).toMatchObject({ kept_media: 0 });
     const safety = (await tabBody(wide, 'safety')).body.sections;

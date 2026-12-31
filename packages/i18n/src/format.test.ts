@@ -6,6 +6,7 @@ import {
   formatMediumDate,
   formatMessage,
   formattingLocale,
+  formatCharged,
   formatUsd,
   isWellFormed,
   LOCALES,
@@ -116,5 +117,40 @@ describe('which wordings may stand in for each other (P-1085)', () => {
     expect(isWellFormed('Hi {name}')).toBe(true);
     expect(isWellFormed(MEMBERS)).toBe(true);
     expect(isWellFormed('{count, plural, one {# x}')).toBe(false);
+  });
+});
+
+describe('P-1331: formatCharged (TRX-030, GAP-STD15-02)', () => {
+  test('US dollars in the brand format; other codes by their ISO 4217 exponent, then the code', () => {
+    expect([
+      formatCharged(975, 'USD'),
+      formatCharged(975, 'usd'),
+      formatCharged(1_500_000, 'NGN'),
+      formatCharged(5, 'NGN'),
+      formatCharged(500, 'JPY'),
+      formatCharged(12_345, 'KWD'),
+      formatCharged(-250, 'EUR'),
+      formatCharged(0, 'GHS'),
+    ]).toEqual([
+      '$9.75',
+      '$9.75',
+      '15000.00 NGN',
+      '0.05 NGN',
+      '500 JPY',
+      '12.345 KWD',
+      '-2.50 EUR',
+      '0.00 GHS',
+    ]);
+  });
+
+  test('null when the amount or code is missing, not whole, not three letters or not a currency', () => {
+    expect([
+      formatCharged(null, 'NGN'),
+      formatCharged(100, null),
+      formatCharged(1.5, 'NGN'),
+      formatCharged(100, 'USDT'),
+      formatCharged(100, 'XYZ'),
+      formatCharged(100, 'NG'),
+    ]).toEqual([null, null, null, null, null, null]);
   });
 });

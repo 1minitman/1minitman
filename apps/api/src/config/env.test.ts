@@ -114,6 +114,43 @@ describe('R2 settings (storage port)', () => {
   test('refuse an endpoint that is not a URL', () => {
     expect(() => loadEnv({ ...base, R2_ENDPOINT: 'not a url' })).toThrow(/R2_ENDPOINT/);
   });
+
+  // P-1294 (TRX-1068): the local media store of `pnpm dev:media` is for this machine only.
+  test('accept a local store on this machine, over http, in local', () => {
+    for (const R2_ENDPOINT of [
+      'http://localhost:8333',
+      'http://127.0.0.1:8333',
+      'http://[::1]:8333',
+    ]) {
+      expect(loadEnv({ ...base, R2_ENDPOINT }).R2_ENDPOINT).toBe(R2_ENDPOINT);
+    }
+  });
+
+  test.each(['dev', 'demo', 'staging', 'production'])(
+    '%s refuses an endpoint on this machine or over http, naming R2_ENDPOINT only',
+    (APP_ENV) => {
+      const hosted = { ...base, APP_ENV, ORIGIN_SHARED_SECRET: 'a'.repeat(64) };
+      for (const R2_ENDPOINT of [
+        'http://localhost:8333',
+        'https://localhost:8333',
+        'http://127.0.0.1:8333',
+        'https://[::1]:8333',
+        'http://acct.r2.cloudflarestorage.com',
+      ]) {
+        let message = '';
+        try {
+          loadEnv({ ...hosted, R2_ENDPOINT });
+        } catch (error) {
+          message = (error as Error).message;
+        }
+        expect(message).toContain('R2_ENDPOINT: must be an https endpoint off this machine');
+        expect(message).not.toContain(R2_ENDPOINT);
+      }
+      const r2 = 'https://acct.eu.r2.cloudflarestorage.com';
+      expect(loadEnv({ ...hosted, R2_ENDPOINT: r2 }).R2_ENDPOINT).toBe(r2);
+      expect(loadEnv(hosted).R2_ENDPOINT).toBe('');
+    },
+  );
 });
 
 describe('Sentry settings (MOD-00-API-09)', () => {
@@ -337,5 +374,24 @@ describe('database pool sizes (P-1271)', () => {
         expect(() => loadEnv({ ...base, [name]: bad })).toThrow(name);
       }
     }
+  });
+});
+
+describe('AWS_REKOGNITION_COLLECTION_ID (P-1345; GAP-MOD06-19)', () => {
+  const hosted = { ...base, ORIGIN_SHARED_SECRET: 'a'.repeat(64), APP_ENV: 'production' };
+  const keys = { AWS_ACCESS_KEY_ID: 'AKIDEXAMPLE', AWS_SECRET_ACCESS_KEY: 'secret' };
+
+  test('is empty by default, so the face check keeps its stand-in', () => {
+    expect(loadEnv(base).AWS_REKOGNITION_COLLECTION_ID).toBe('');
+  });
+
+  test('production refuses a collection without a complete access key', () => {
+    expect(() =>
+      loadEnv({ ...hosted, AWS_REKOGNITION_COLLECTION_ID: 'faces', AWS_ACCESS_KEY_ID: 'AKID' }),
+    ).toThrow(/AWS_REKOGNITION_COLLECTION_ID: refused in production/);
+    expect(
+      loadEnv({ ...hosted, ...keys, AWS_REKOGNITION_COLLECTION_ID: 'faces' })
+        .AWS_REKOGNITION_COLLECTION_ID,
+    ).toBe('faces');
   });
 });

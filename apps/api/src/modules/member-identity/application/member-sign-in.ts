@@ -3,7 +3,7 @@ import { forgetEndedSessionsPushTokens, withMemberTx, type Database, type Tx } f
 import { createHash } from 'node:crypto';
 import type { MemberPrincipal, ReauthMethod } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 import {
   dummyPasswordHash,
   hashBusyProblem,
@@ -440,7 +440,7 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
       );
     } catch (error) {
       deps.logger.error('re-auth window not written', {
-        error: error instanceof Error ? error.message : String(error),
+        error: errorLabel(error),
       });
       throw new ProblemError('dependency_unavailable');
     }
@@ -475,7 +475,7 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
         await deps.sessions.deny(ended);
       } catch (error) {
         deps.logger.error('session deny list not written for not_me', {
-          error: error instanceof Error ? error.message : String(error),
+          error: errorLabel(error),
         });
         throw new ProblemError('dependency_unavailable');
       }

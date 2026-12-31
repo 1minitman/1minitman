@@ -88,6 +88,7 @@ module plans → code.
 | `pnpm install`, `pnpm preflight`              | Install (pnpm 10; Node 24 from `.nvmrc`); check this machine                 |
 | `pnpm dev`                                    | Database, Redis, migrations and every app                                    |
 | `pnpm dev:core` / `pnpm dev:api`              | API + admin + website + Metro / API + worker only                            |
+| `pnpm dev:media`                              | API + worker with a local S3 store (SeaweedFS) for media; loopback only      |
 | `pnpm services:up` / `down` / `reset`         | Local PostgreSQL 16 + PostGIS and Redis                                      |
 | `pnpm db:migrate` / `db:status`               | Apply / list migrations                                                      |
 | `pnpm db:roles`                               | Apply database roles after a migration (`pnpm dev` runs it for you on start) |

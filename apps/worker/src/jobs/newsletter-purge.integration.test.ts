@@ -119,7 +119,10 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('newsletter.purge', () => 
     const controller = new AbortController();
     controller.abort();
     const logger = recordingLogger();
-    await newsletterPurge.handle({}, { database: worker, logger, signal: controller.signal });
+    // P-1336: nothing deleted, under the registry rule.
+    expect(
+      await newsletterPurge.handle({}, { database: worker, logger, signal: controller.signal }),
+    ).toEqual({ rows_affected: { newsletter: 0 } });
     expect(
       logger.lines.find((line) => line.message === 'newsletter subscribers purged')?.fields,
     ).toEqual({

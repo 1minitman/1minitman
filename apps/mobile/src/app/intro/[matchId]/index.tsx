@@ -2,13 +2,7 @@ import { Button, Skeleton, Text, TextField, useReduceMotion } from '@1minitman/u
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import {
-  ScrollView,
-  View,
-  AccessibilityInfo,
-  Keyboard,
-  type ScrollViewInstance,
-} from 'react-native';
+import { View, AccessibilityInfo } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { useKeyedAction } from '@/lib/action-key';
@@ -39,6 +33,7 @@ import { MyIntroMessage, TheirIntroMessage } from '@/components/intro/intro-mess
 import { MEDIA_WAITS_MS, mayBeProcessing } from '@/lib/thread';
 import { z } from 'zod';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 import { useLeaveIfBlocked } from '@/lib/use-leave-if-blocked';
 
 const TextMaxSchema = z.number().int().min(1).max(1000);
@@ -76,29 +71,6 @@ export default function IntroScreen() {
   const wait = useRetryWait();
   const [voiceMode, setVoiceMode] = useState(false);
   const mounted = useRef(true);
-  // P-1312 (TRX-1086): once the keyboard is up, the message field and Send are scrolled into view.
-  // iOS does not scroll a focused field above the keyboard by itself, so with the offline banner
-  // up the field and Send stayed under it (the frame now ends at the keyboard, the content not).
-  // On Android the frame shrinks after the keyboard's event, so the scroll also follows the frame.
-  const scroller = useRef<ScrollViewInstance>(null);
-  const typing = useRef(false);
-  const keyboardUp = useRef(false);
-  const toEnd = useCallback(() => {
-    if (typing.current && keyboardUp.current) scroller.current?.scrollToEnd({ animated: !still });
-  }, [still]);
-  useEffect(() => {
-    const shown = Keyboard.addListener('keyboardDidShow', () => {
-      keyboardUp.current = true;
-      toEnd();
-    });
-    const hidden = Keyboard.addListener('keyboardDidHide', () => {
-      keyboardUp.current = false;
-    });
-    return () => {
-      shown.remove();
-      hidden.remove();
-    };
-  }, [toEnd]);
   useEffect(
     () => () => {
       mounted.current = false;
@@ -172,9 +144,10 @@ export default function IntroScreen() {
   const frame = (body: ReactNode) => (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.D6">
       <KeyboardSafe>
-        <ScrollView
-          ref={scroller}
-          onLayout={toEnd}
+        {/* P-1312 (TRX-1086): once the keyboard is up, the message field and Send are scrolled into
+            view; P-1326 (TRX-1100) made that the shared KeyboardScrollView. */}
+        <KeyboardScrollView
+          toEnd
           testID="intro.scroll"
           contentContainerClassName="items-center gap-5 px-6 py-8"
         >
@@ -182,7 +155,7 @@ export default function IntroScreen() {
             {t('intro.title')}
           </Text>
           {body}
-        </ScrollView>
+        </KeyboardScrollView>
       </KeyboardSafe>
     </SafeAreaView>
   );
@@ -395,12 +368,6 @@ export default function IntroScreen() {
             label={t('intro.message')}
             value={text}
             onChangeText={setText}
-            onFocus={() => {
-              typing.current = true;
-            }}
-            onBlur={() => {
-              typing.current = false;
-            }}
             multiline
             testID="d6-msg"
             hint={fillMessage(t('intro.count'), { count: length(text), max: textMax })}

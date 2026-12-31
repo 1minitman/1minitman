@@ -1,6 +1,6 @@
 import type { ProblemCode } from '@1minitman/contracts';
 import { parseAddress } from '../../../platform/ip-rules/match';
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 import type { Caller, SignInAlerts, SignInState } from './sign-in-ports';
 import type { SessionsEnded } from './sessions';
 
@@ -206,11 +206,12 @@ export const createSecurityAlerts = (deps: SecurityAlertsDeps) => {
   /** The stream is told after the commit; a failure there never undoes the alert. */
   const tell = async (alerts: RaisedAlert[]) => {
     for (const alert of alerts) {
-      await deps
-        .alertRaised?.(alert)
-        .catch((error: unknown) =>
-          deps.logger?.warn('security alert not announced', { alert_id: alert.id, error }),
-        );
+      await deps.alertRaised?.(alert).catch((error: unknown) =>
+        deps.logger?.warn('security alert not announced', {
+          alert_id: alert.id,
+          error: errorLabel(error),
+        }),
+      );
     }
   };
 
@@ -222,7 +223,7 @@ export const createSecurityAlerts = (deps: SecurityAlertsDeps) => {
     try {
       await tell(await work());
     } catch (error) {
-      deps.logger?.warn('security alert rule failed', { rule, error });
+      deps.logger?.warn('security alert rule failed', { rule, error: errorLabel(error) });
     }
   };
 
@@ -260,7 +261,10 @@ export const createSecurityAlerts = (deps: SecurityAlertsDeps) => {
         prefixReadAt = now().getTime();
       })
       .catch((error: unknown) =>
-        deps.logger?.warn('security alert rule failed', { rule: 'alert_prefix', error }),
+        deps.logger?.warn('security alert rule failed', {
+          rule: 'alert_prefix',
+          error: errorLabel(error),
+        }),
       )
       .finally(() => {
         prefixReading = false;

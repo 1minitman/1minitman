@@ -49,7 +49,8 @@ describe('createDiscoveryModule', () => {
     expect(warned).toEqual([
       [
         'redis refused a batched command; reading one key at a time',
-        { command: 'SMISMEMBER', error: "ERR unknown command 'SMISMEMBER'" },
+        // P-1328: the error's label, never its message.
+        { command: 'SMISMEMBER', error: 'Error' },
       ],
     ]);
     expect(sent.filter((cmd) => cmd === 'SMISMEMBER')).toHaveLength(1);

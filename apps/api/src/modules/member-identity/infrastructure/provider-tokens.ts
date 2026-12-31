@@ -1,4 +1,5 @@
 import { createHash, createPublicKey, verify, type KeyObject } from 'node:crypto';
+import { errorLabel } from '../../../platform/logger';
 import { withOutboundTimeout } from '../../../platform/outbound';
 import type { VerifyInput } from '../application/oauth-ports';
 import {
@@ -109,7 +110,8 @@ export const createJwksCache = (fetcher: Fetch, now: () => number = () => Date.n
     try {
       res = await fetcher(PROVIDERS[provider].jwksUrl);
     } catch (error) {
-      throw new ProviderUnavailable(`keys unreachable: ${(error as Error).message}`);
+      // P-1328: the label, not the message: `reason` is logged (1MM-STD-14 section 16 rule 10).
+      throw new ProviderUnavailable(`keys unreachable (${errorLabel(error)})`);
     }
     if (!res.ok) throw new ProviderUnavailable(`keys answered ${res.status}`);
     const body = (await res.json().catch(() => null)) as { keys?: unknown } | null;

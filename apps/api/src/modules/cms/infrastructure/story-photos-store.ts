@@ -1,7 +1,7 @@
 import type { Database, Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 import type { ObjectStorage } from '../../../platform/storage';
 import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
 import { contentIssue, fieldErrorsOf, type ContentIssue } from '../domain/content';
@@ -173,7 +173,7 @@ export const createCmsStoryPhotoService = (deps: CmsStoryPhotoDeps): CmsStoryPho
       await storage().delete({ bucket: 'quarantine', key });
     } catch (error) {
       deps.logger.warn('could not delete a copied story photo; it stays in quarantine', {
-        error: error instanceof Error ? error.message : String(error),
+        error: errorLabel(error),
       });
     }
   };

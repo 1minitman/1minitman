@@ -276,8 +276,49 @@ describe.skipIf(!ready)('A36 Retention and Biometrics on PostgreSQL (MOD-16-API-
     const read = await createAdminRetentionReads(database).retention();
     expect(read.rules.map((r) => r.id)).toEqual(RETENTION_REGISTRY.map((r) => r.id));
     for (const job of read.rules.flatMap((r) => r.jobs)) {
-      expect(job.rows_affected).toBeNull();
       if (!read.runs_available) expect(job.failures_7d).toBeNull();
+    }
+  });
+
+  test("P-1333 (GAP-MOD16-56): rows affected come from retention.purge's last completed run, per rule", async () => {
+    // The queue schema is pg-boss's own, made by the worker; a database without it (CI's
+    // verify-db) answers no runs, and so no rows, for every job.
+    const [schema] = await owner<{ queue: string | null }[]>`
+      SELECT to_regclass('pgboss.queue')::text AS queue`;
+    if (!schema!.queue) {
+      const read = await createAdminRetentionReads(database).retention();
+      expect(read.runs_available).toBe(false);
+      expect(read.rules.flatMap((r) => r.jobs).every((j) => j.rows_affected === null)).toBe(true);
+      return;
+    }
+    // As the worker stores it: the job's output, counts per registry rule (`storableOutput`).
+    const queued = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM pgboss.queue WHERE name = 'retention.purge'`;
+    if (queued[0]!.n === 0)
+      await owner`SELECT pgboss.create_queue('retention.purge', '{"policy":"standard"}')`;
+    const id = crypto.randomUUID();
+    await owner`
+      INSERT INTO pgboss.job (id, name, data, state, created_on, started_on, completed_on, output)
+      VALUES (${id}::uuid, 'retention.purge', '{}', 'completed', now() + interval '1 day',
+              now() + interval '1 day', now() + interval '1 day',
+              '{"rows_affected":{"support":12,"auth_records":0}}')`;
+    try {
+      const read = await createAdminRetentionReads(database).retention();
+      const purge = (ruleId: string) =>
+        read.rules.find((r) => r.id === ruleId)!.jobs.find((j) => j.name === 'retention.purge');
+      expect(purge('support')?.rows_affected).toBe(12);
+      expect(purge('auth_records')?.rows_affected).toBe(0);
+      // A rule retention.purge serves that the run did not count, and a job that counts nothing yet.
+      const uncounted = read.rules.find(
+        (r) =>
+          r.jobs.some((j) => j.name === 'retention.purge') &&
+          !['support', 'auth_records'].includes(r.id),
+      )!;
+      expect(uncounted.jobs.find((j) => j.name === 'retention.purge')?.rows_affected).toBeNull();
+      const other = read.rules.flatMap((r) => r.jobs).find((j) => j.name !== 'retention.purge')!;
+      expect(other.rows_affected).toBeNull();
+    } finally {
+      await owner`DELETE FROM pgboss.job WHERE id = ${id}::uuid`;
     }
   });
 

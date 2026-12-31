@@ -25,5 +25,34 @@ services:
       interval: 3s
       timeout: 3s
       retries: 30
+  # P-1294 (TRX-1068): an S3-compatible stand-in for R2, for `pnpm dev:media` only. In the `media`
+  # profile, so a plain `docker compose up` (and `pnpm dev`) never starts it. One process (`weed
+  # mini`); only its S3 port is published, on this machine only. The dev access key is
+  # infra/dev/seaweedfs-s3.json (throwaway values; R2 tokens never go there). No bucket is created
+  # on upload: scripts/dev.mjs creates the .env.example buckets, as on R2 a wrong name fails.
+  seaweedfs:
+    # Tag for readers, digest decides (P-1125): change both together.
+    image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
+    profiles: ['media']
+    command:
+      - mini
+      - -dir=/data
+      - -s3.config=/etc/seaweedfs/s3-local.json
+      - -s3.autoCreateBucket=false
+      - -admin.ui=false
+      - -webdav=false
+      - -mq.broker=false
+      - -s3.port.iceberg=0
+      - -s3.port.lance=0
+    ports: ['127.0.0.1:${SEAWEEDFS_S3_PORT:-8333}:8333']
+    volumes:
+      - 'seaweedfs:/data'
+      - './infra/dev/seaweedfs-s3.json:/etc/seaweedfs/s3-local.json:ro'
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8333/healthz']
+      interval: 3s
+      timeout: 3s
+      retries: 40
 volumes:
   pgdata:
+  seaweedfs:

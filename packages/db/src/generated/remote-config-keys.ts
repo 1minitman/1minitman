@@ -112,6 +112,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 50,
     group: 'admin',
   },
+  'admin.display_timezone': {
+    valueType: 'string',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'admin',
+  },
   'admin.export_link_ttl_minutes': {
     valueType: 'int',
     isPublic: false,
@@ -542,6 +551,15 @@ export const REMOTE_CONFIG_KEYS = {
     unit: 'members',
     min: 5,
     max: 100,
+    group: 'analytics',
+  },
+  'analytics.overview_ranges_days': {
+    valueType: 'json',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
     group: 'analytics',
   },
   'app.recommended_update_snooze_days': {
@@ -1628,6 +1646,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 3650,
     group: 'presence',
   },
+  'media.face_match_threshold': {
+    valueType: 'number',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'percent',
+    min: 0,
+    max: 100,
+    group: 'presence',
+  },
   'media.face_no_match_purge_days': {
     valueType: 'int',
     isPublic: false,
@@ -2680,6 +2707,15 @@ export const REMOTE_CONFIG_KEYS = {
     min: 500,
     max: 30000,
     group: 'vendors',
+  },
+  'verification.liveness_pass_confidence': {
+    valueType: 'number',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'percent',
+    min: 0,
+    max: 100,
+    group: 'badge-rules',
   },
   'waitlist.invite_valid_days': {
     valueType: 'int',

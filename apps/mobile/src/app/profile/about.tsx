@@ -3,7 +3,7 @@ import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
@@ -18,6 +18,7 @@ import { FRESH_ME_MS, ME_KEY, settingsCalls, type Me } from '@/lib/settings';
 import { charCount, NICKNAME_MAX } from '@/lib/sign-up/rules';
 import { usePreferencesStore } from '@/stores/preferences';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 
 /** The contract's bio ceiling (`BioSchema`, 300). */
 const BIO_MAX = BioSchema.maxLength ?? 300;
@@ -152,7 +153,10 @@ export default function AboutYou() {
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.PM3">
       <KeyboardSafe>
-        <ScrollView contentContainerClassName="grow px-4 pb-8" keyboardShouldPersistTaps="handled">
+        <KeyboardScrollView
+          contentContainerClassName="grow px-4 pb-8"
+          keyboardShouldPersistTaps="handled"
+        >
           <AuthHeader onBack={() => router.back()} title={t('pm3.title')} />
 
           {stale ? (
@@ -234,7 +238,7 @@ export default function AboutYou() {
               </Text>
             ) : null}
           </View>
-        </ScrollView>
+        </KeyboardScrollView>
       </KeyboardSafe>
     </SafeAreaView>
   );

@@ -20,13 +20,26 @@ variable "region" {
 }
 
 variable "num_replicas" {
-  description = "Replicas of each service in the region. 1 unless the environment asks for more (production: railway_replicas)."
+  description = "Replicas of the api service in the region. 1 unless the environment asks for more (production: railway_replicas)."
   type        = number
   default     = 1
 
   validation {
     condition     = var.num_replicas >= 1 && floor(var.num_replicas) == var.num_replicas
     error_message = "num_replicas is a whole number, at least 1."
+  }
+}
+
+# P-1270 (TRX-1044): the worker does not scale with the api. Its loops are written for one worker
+# (P-1269 lists which would run twice); a second replica is a separate, deliberate choice.
+variable "worker_num_replicas" {
+  description = "Replicas of the worker service in the region. 1 unless the environment asks for more (production: railway_worker_replicas)."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.worker_num_replicas >= 1 && floor(var.worker_num_replicas) == var.worker_num_replicas
+    error_message = "worker_num_replicas is a whole number, at least 1."
   }
 }
 
