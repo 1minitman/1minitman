@@ -21,11 +21,17 @@ import { LEGAL_HOLDS_PERMISSION } from '../domain/deletions';
 //   `pending_approval` hold whose placement request expired undecided (an abandoned request must
 //   not keep a member's data forever; it is never dropped silently). Approval makes it `released`,
 //   `released_by` the requester, the note as `release_note`. The hold protects until then.
+// - Changing the review date (`privacy.legal_hold.review_update`, P-1322; TRX-1096; GAP-MOD16-52):
+//   the same approval path as placing, on a `live` hold, the new `review_at` in the future at the
+//   request and again when it runs. `approval_id` stays the placing approval (coordinator, 30 Dec
+//   2026); the change's own approval is in its audit rows. `holds.review` reads `review_at` live
+//   and its notice key carries the date, so the new date is reminded of again.
 // - An expired placement request runs no hook: the hold stays `pending_approval` and protecting
 //   (fail-safe); the list marks it `approval_expired`.
 
 export const LEGAL_HOLD_PLACE_ACTION = 'privacy.legal_hold.place';
 export const LEGAL_HOLD_RELEASE_ACTION = 'privacy.legal_hold.release';
+export const LEGAL_HOLD_REVIEW_UPDATE_ACTION = 'privacy.legal_hold.review_update';
 export const LEGAL_HOLD_TARGET = 'legal_holds';
 
 type Row = Record<string, unknown>;
@@ -51,7 +57,7 @@ const approvalExpired = (approvalId: SQL) => sql`EXISTS (
 
 /**
  * Whether the subject exists: a member (not erased), a report, a conversation, a submission, a job
- * application (P-1058).
+ * application (P-1058), a security incident (P-1325).
  */
 const subjectExists = async (tx: Tx, kind: string, id: string) => {
   const table: Record<string, SQL> = {
@@ -60,6 +66,8 @@ const subjectExists = async (tx: Tx, kind: string, id: string) => {
     conversation: sql`SELECT 1 FROM conversations WHERE id = ${id}::uuid`,
     contact_submission: sql`SELECT 1 FROM contact_submissions WHERE id = ${id}::uuid`,
     job_application: sql`SELECT 1 FROM job_applications WHERE id = ${id}::uuid`,
+    // P-1325 (TRX-1099): an incident on MOD-17's register.
+    security_incident: sql`SELECT 1 FROM security_incidents WHERE id = ${id}::uuid`,
   };
   const query = table[kind];
   if (!query) return false;
@@ -252,10 +260,92 @@ export const createLegalHoldReleaseExecutor = (): ApprovalExecutor<LegalHoldRele
   },
 });
 
-/** Registers both executors with the MOD-01 engine; called once at start-up. */
+// ---- changing the review date -----------------------------------------------------------------
+
+const reviewUpdateChange = z.object({ review_at: z.iso.datetime({ offset: true }) }).strict();
+export type LegalHoldReviewUpdateChange = z.infer<typeof reviewUpdateChange>;
+
+/** A live hold and a review date still in the future; else a refusal. */
+const reviewUpdateRefusal = (
+  hold: LockedHold,
+  change: LegalHoldReviewUpdateChange,
+): ApprovalCheckRefusal | null => {
+  if (hold.status !== 'live') {
+    return {
+      code: 'illegal_state',
+      details: {
+        detail:
+          hold.status === 'pending_approval'
+            ? 'The placement still waits for a decision: its review date is set with it.'
+            : 'This hold no longer protects anything.',
+      },
+    };
+  }
+  if (Date.parse(change.review_at) <= Date.now()) {
+    return {
+      code: 'validation',
+      details: {
+        errors: [{ path: 'review_at', code: 'out_of_range', message: 'Must be in the future' }],
+      },
+    };
+  }
+  return null;
+};
+
+export const createLegalHoldReviewUpdateExecutor =
+  (): ApprovalExecutor<LegalHoldReviewUpdateChange> => ({
+    action: LEGAL_HOLD_REVIEW_UPDATE_ACTION,
+    permissionKey: LEGAL_HOLDS_PERMISSION,
+    targetType: LEGAL_HOLD_TARGET,
+    parse: (value) => reviewUpdateChange.safeParse(value).data ?? null,
+
+    async current(tx, targetId) {
+      if (!targetId) return null;
+      const rows = (await tx.execute(sql`
+        SELECT review_at FROM legal_holds WHERE id = ${targetId}::uuid FOR UPDATE`)) as unknown as {
+        review_at: string | Date;
+      }[];
+      return rows[0] ? { review_at: iso(rows[0].review_at) } : null;
+    },
+
+    async check(tx, targetId, change) {
+      if (!targetId) return null;
+      const hold = await lockHold(tx, targetId);
+      return hold ? reviewUpdateRefusal(hold, change) : null;
+    },
+
+    async execute(tx, { targetId, change }) {
+      if (!targetId) throw new Error('a legal hold review update needs its id');
+      const hold = await lockHold(tx, targetId);
+      if (!hold) throw new Error(`legal hold ${targetId} is gone`);
+      const refused = reviewUpdateRefusal(hold, change);
+      if (refused) {
+        throw new ProblemError(refused.code, refused.details as ProblemDetails | undefined);
+      }
+      const [before] = (await tx.execute(sql`
+        SELECT review_at FROM legal_holds WHERE id = ${targetId}::uuid`)) as unknown as {
+        review_at: string | Date;
+      }[];
+      const [updated] = (await tx.execute(sql`
+        UPDATE legal_holds SET review_at = ${change.review_at}::timestamptz
+         WHERE id = ${targetId}::uuid
+         RETURNING public_ref, review_at`)) as unknown as {
+        public_ref: string;
+        review_at: string | Date;
+      }[];
+      return {
+        before: { review_at: iso(before!.review_at) },
+        after: { review_at: iso(updated!.review_at), public_ref: updated!.public_ref },
+        plain: ['review_at', 'public_ref'],
+      };
+    },
+  });
+
+/** Registers the three executors with the MOD-01 engine; called once at start-up. */
 export const registerLegalHoldExecutors = (registry: ApprovalRegistry): void => {
   registry.register(createLegalHoldPlaceExecutor());
   registry.register(createLegalHoldReleaseExecutor());
+  registry.register(createLegalHoldReviewUpdateExecutor());
 };
 
 // ---- the reads ---------------------------------------------------------------------------------

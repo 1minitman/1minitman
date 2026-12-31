@@ -11,6 +11,7 @@ import type {
   QueueQuery,
   WriteEffects,
 } from './ports';
+import { errorLabel } from '../../../platform/logger';
 
 // A13 as a service (MOD-04-API-05, TRX-206): config read per request, the store's transaction,
 // then the effects that must follow a commit and never undo it: stream events and the member's
@@ -37,7 +38,7 @@ export const createModeration = (deps: ModerationDeps) => {
     for (const result of await Promise.allSettled(tasks.filter(Boolean))) {
       if (result.status === 'rejected') {
         deps.warn?.(`${what} failed after commit`, {
-          error: result.reason instanceof Error ? result.reason.message : String(result.reason),
+          error: errorLabel(result.reason),
         });
       }
     }

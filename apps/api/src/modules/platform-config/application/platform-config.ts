@@ -1,5 +1,5 @@
 import type { RemoteConfigKey, RemoteConfigValue } from '@1minitman/db';
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 import { evaluateFlag, type FlagCaller } from '../domain/flags';
 import type { ConfigCache, ConfigSource } from '../domain/ports';
 import {
@@ -60,11 +60,14 @@ export const createPlatformConfig = ({
       const hit = await read();
       if (hit) return hit;
     } catch (error) {
-      logger.warn('config cache read failed; reading the database', { what, error: String(error) });
+      logger.warn('config cache read failed; reading the database', {
+        what,
+        error: errorLabel(error),
+      });
     }
     const rows = await load();
     write(rows).catch((error: unknown) =>
-      logger.warn('config cache refill failed', { what, error: String(error) }),
+      logger.warn('config cache refill failed', { what, error: errorLabel(error) }),
     );
     return rows;
   };

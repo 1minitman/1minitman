@@ -65,8 +65,9 @@ describe('errorMessage', () => {
   });
 
   it('uses the internal wording for a code this build has no words for', () => {
+    // P-1335 (TRX-1109): with no reference, the form that names none.
     expect(errorMessage(t, refused('brand_new_code', { requestId: null }))).toBe(
-      'We hit a problem on our side. Try again, or contact support and quote reference {request_id}.',
+      'We hit a problem on our side. Try again, or contact support.',
     );
   });
 });

@@ -2235,6 +2235,7 @@ export interface components {
             tax_usd_cents: number;
             charged_amount_minor: number | null;
             charged_currency: string | null;
+            charged_display: string | null;
             card_brand: string | null;
             card_last4: string | null;
             /** Format: uuid */

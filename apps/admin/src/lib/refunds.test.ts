@@ -38,6 +38,7 @@ const detail = (
       proration_credit_usd_cents: 0,
       charged_amount_minor: null,
       charged_currency: null,
+      charged_display: null,
       payment_method: 'card',
       three_ds_required: null,
       failure_code: null,

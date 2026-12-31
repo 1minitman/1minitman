@@ -300,6 +300,73 @@ describe.skipIf(!ready)('A36 legal holds on PostgreSQL (MOD-16-API-05a)', () => 
     expect((await release(pending!.id)).status).toBe(409);
   });
 
+  test('P-1322 (GAP-MOD16-52): a live hold’s review date changes through approval, only to a future date; the placing approval stays; audited', async () => {
+    const member = await addMember();
+    const reviewDate = (holdId: string, review_at: string, who = requester) =>
+      call(who, 'POST', `/privacy/legal-holds/${holdId}/review-date`, {
+        review_at,
+        reason: REASON,
+      });
+    const asked = await place(member);
+    const placing = (await json(asked)).approval_id as string;
+    const hold = (await holdOf(member))!;
+
+    // Not while the placement waits for a decision (409), not to a past date (422), no such hold (404).
+    expect((await reviewDate(hold.id, inDays(60))).status).toBe(409);
+    expect(await approve(placing)).toMatchObject({ ok: true });
+    const past = await reviewDate(hold.id, inDays(-1));
+    expect(past.status).toBe(422);
+    expect((await json(past)).errors).toEqual([expect.objectContaining({ path: 'review_at' })]);
+    expect((await reviewDate(crypto.randomUUID(), inDays(60))).status).toBe(404);
+
+    const reviewAt = async () =>
+      (
+        (await database.db.execute(sql`
+          SELECT review_at, approval_id::text AS approval_id FROM legal_holds
+           WHERE id = ${hold.id}::uuid`)) as unknown as {
+          review_at: string | Date;
+          approval_id: string;
+        }[]
+      )[0]!;
+    const before = await reviewAt();
+    const next = inDays(90);
+    const asking = await reviewDate(hold.id, next);
+    expect(asking.status).toBe(202);
+    const changing = (await json(asking)).approval_id as string;
+    // Unchanged until approved; the requester cannot approve their own request.
+    expect(new Date((await reviewAt()).review_at).toISOString()).toBe(
+      new Date(before.review_at).toISOString(),
+    );
+    expect(await approve(changing, requester)).toMatchObject({ ok: false });
+    expect(await approve(changing)).toMatchObject({ ok: true });
+    const after = await reviewAt();
+    expect(new Date(after.review_at).toISOString()).toBe(next);
+    // The hold keeps its placing approval (coordinator, 30 Dec 2026); the change's is audited.
+    expect(after.approval_id).toBe(placing);
+    expect(await audits(hold.id)).toEqual([
+      'privacy.legal_hold.place.request',
+      'privacy.legal_hold.place',
+      'privacy.legal_hold.review_update.request',
+      'privacy.legal_hold.review_update',
+    ]);
+    const [row] = (await database.db.execute(sql`
+      SELECT before, after FROM admin_audit_log
+       WHERE target_type = 'legal_holds' AND target_id = ${hold.id}
+         AND action = 'privacy.legal_hold.review_update'`)) as unknown as {
+      before: { review_at: string };
+      after: { review_at: string };
+    }[];
+    expect(row!.before.review_at).toBe(new Date(before.review_at).toISOString());
+    expect(row!.after.review_at).toBe(next);
+
+    // A released hold has no review date to change.
+    const releasing = await release(hold.id);
+    expect(await approve((await json(releasing)).approval_id as string)).toMatchObject({
+      ok: true,
+    });
+    expect((await reviewDate(hold.id, inDays(120))).status).toBe(409);
+  });
+
   test('GAP-MOD16-51 (0211): a rejected placement frees its subject for a new hold', async () => {
     const member = await addMember();
     const placing = (await json(await place(member))).approval_id as string;
@@ -329,6 +396,31 @@ describe.skipIf(!ready)('A36 legal holds on PostgreSQL (MOD-16-API-05a)', () => 
       (await call(requester, 'GET', `/privacy/legal-holds/${crypto.randomUUID()}`)).status,
     ).toBe(404);
     expect((await release(crypto.randomUUID())).status).toBe(404);
+  });
+
+  test('P-1325 (TRX-1099): a hold may name a security incident, which it then protects; a missing incident is refused', async () => {
+    const [incident] = await owner<{ id: string }[]>`
+      INSERT INTO security_incidents (title, severity, category, status, contained_at, resolved_at)
+      VALUES ('Synthetic incident for a hold', 3, 'other', 'resolved', now() - interval '8 years',
+              now() - interval '8 years')
+      RETURNING id::text AS id`;
+    // The suite's clean-up removes every hold on its subjects; the incident is one of them.
+    users.push(incident!.id);
+    try {
+      const asked = await place(incident!.id, requester, { scope_kind: 'security_incident' });
+      expect(asked.status).toBe(202);
+      expect(await approve((await json(asked)).approval_id as string)).toMatchObject({ ok: true });
+      const [held] = await owner<{ held: boolean }[]>`
+        SELECT has_legal_hold('security_incident', ${incident!.id}::uuid) AS held`;
+      expect(held!.held).toBe(true);
+      const missing = await place(crypto.randomUUID(), requester, {
+        scope_kind: 'security_incident',
+      });
+      expect(missing.status).toBe(409);
+    } finally {
+      await owner`DELETE FROM legal_holds WHERE scope_id = ${incident!.id}::uuid`;
+      await owner`DELETE FROM security_incidents WHERE id = ${incident!.id}::uuid`;
+    }
   });
 
   test('P-1058: a hold may name a job application; a missing application is refused', async () => {

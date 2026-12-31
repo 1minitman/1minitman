@@ -1,6 +1,7 @@
 import { myConsentsRoute, sensitiveConsentsRoute } from '@1minitman/contracts/routes';
 import { currentMember, type MemberGuards } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
+import { inetOrNull } from '../../../platform/http/inet';
 import type { Router } from '../../../platform/http/router';
 import { clientIp } from '../../../platform/rate-limit';
 import type { MemberConsents } from '../application/member-consents';
@@ -15,9 +16,6 @@ export interface MemberConsentRoutesDeps {
   /** Absent: both routes answer 503 after their guard. */
   consents?: MemberConsents;
 }
-
-/** As MOD-03's consent route keeps it (member-setup-routes.ts). */
-const IP = /^[0-9a-fA-F:.]{2,45}$/;
 
 export const mountMemberConsentRoutes = (router: Router, deps: MemberConsentRoutesDeps): Router => {
   const need = () => {
@@ -40,7 +38,6 @@ export const mountMemberConsentRoutes = (router: Router, deps: MemberConsentRout
   router.openapi(sensitiveConsentsRoute, async (c) => {
     const consents = need();
     const body = c.req.valid('json');
-    const ip = clientIp(c);
     const states = await consents.setSensitive(
       currentMember(c).memberId,
       {
@@ -48,7 +45,7 @@ export const mountMemberConsentRoutes = (router: Router, deps: MemberConsentRout
         ...(body.faith === undefined ? {} : { faith: body.faith }),
       },
       {
-        ip: IP.test(ip) ? ip : null,
+        ip: inetOrNull(clientIp(c)),
         userAgent: c.req.header('user-agent')?.slice(0, 512) ?? null,
       },
     );

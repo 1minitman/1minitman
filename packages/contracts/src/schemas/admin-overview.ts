@@ -77,6 +77,11 @@ export const AdminOverviewSchema = z
     country: z.string().nullable(),
     tiles: z.array(AdminOverviewTileSchema),
     charts: z.array(AdminOverviewChartSchema),
+    /**
+     * P-1348 (GAP-MOD18-05): the date ranges to offer, in days (1 is Today), from
+     * `analytics.overview_ranges_days`; whole days within rule 15's 90-day bound, in order.
+     */
+    range_options_days: z.array(z.number().int().min(1).max(90)),
   })
   .openapi('AdminOverview');
 

@@ -4,7 +4,7 @@ import Feather from '@expo/vector-icons/Feather';
 import type { MessageKey } from '@1minitman/i18n';
 import { useRouter } from 'expo-router';
 import { type ReactNode } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { type AppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
@@ -12,6 +12,7 @@ import { errorText, useTranslate } from '@/lib/i18n';
 import { SIGN_UP_STEPS } from '@/lib/sign-up/rules';
 import { ErrorText } from '@/components/feedback';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 
 export { ErrorText, useAnnounce, useAnnounceChange } from '@/components/feedback';
 
@@ -112,7 +113,7 @@ export const SignUpFrame = ({
         <View className="px-4">
           <SignUpProgress step={step} />
         </View>
-        <ScrollView
+        <KeyboardScrollView
           className="flex-1"
           contentContainerClassName="gap-6 px-5 pb-6 pt-4"
           keyboardShouldPersistTaps="handled"
@@ -127,7 +128,7 @@ export const SignUpFrame = ({
             <Text muted>{body}</Text>
           </View>
           {children}
-        </ScrollView>
+        </KeyboardScrollView>
         <View className="gap-3 px-5 pb-4">{footer}</View>
       </KeyboardSafe>
     </SafeAreaView>
