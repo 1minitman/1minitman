@@ -37,19 +37,57 @@ const load = (
   }
 };
 
-describe('app.config: plain HTTP for a local build only (P-0974)', () => {
-  const manifestMod = (config: ExpoConfig) =>
-    (config as ExpoConfig & { mods?: { android?: { manifest?: unknown } } }).mods?.android
-      ?.manifest;
+type ManifestMod = (input: unknown) => Promise<{ modResults: TemplateManifest }>;
+type TemplateManifest = {
+  manifest: {
+    $: Record<string, string>;
+    application: { $: Record<string, string>; activity?: { $: Record<string, string> }[] }[];
+  };
+};
 
-  test('a local build gets the cleartext manifest change', () => {
-    expect(manifestMod(load('local').config)).toEqual(expect.any(Function));
+// The shape of Expo's Android template: an application with MainActivity, `singleTask`.
+const templateManifest = (): TemplateManifest => ({
+  manifest: {
+    $: { 'xmlns:android': 'x' },
+    application: [
+      {
+        $: { 'android:name': '.MainApplication' },
+        activity: [{ $: { 'android:name': '.MainActivity', 'android:launchMode': 'singleTask' } }],
+      },
+    ],
+  },
+});
+
+/** Runs a config's Android manifest mods (all of them, in order) on `manifest`. */
+const runManifestMods = async (config: ExpoConfig, manifest: TemplateManifest) => {
+  const mod = (config as ExpoConfig & { mods?: { android?: { manifest?: ManifestMod } } }).mods
+    ?.android?.manifest;
+  if (!mod) return manifest;
+  const result = await mod({
+    ...config,
+    modResults: manifest,
+    modRequest: { platform: 'android', modName: 'manifest', introspect: true },
+  });
+  return result.modResults;
+};
+
+describe('app.config: plain HTTP for a local build only (P-0974)', () => {
+  const cleartext = (manifest: TemplateManifest) =>
+    manifest.manifest.application[0]!.$['android:usesCleartextTraffic'];
+
+  test('a local build gets the cleartext manifest change', async () => {
+    expect(cleartext(await runManifestMods(load('local').config, templateManifest()))).toBe('true');
   });
 
-  test.each(['dev', 'demo', 'staging', 'production'])('%s gets none of it', (appEnv) => {
+  // Since P-1358 every environment has one Android manifest change (MainActivity's launch mode),
+  // so this runs them all and checks that cleartext is not among a hosted build's.
+  test.each(['dev', 'demo', 'staging', 'production'])('%s gets none of it', async (appEnv) => {
     const { config } = load(appEnv);
-    expect(manifestMod(config)).toBeUndefined();
-    expect((config as { mods?: unknown }).mods).toBeUndefined();
+    expect(cleartext(await runManifestMods(config, templateManifest()))).toBeUndefined();
+    expect(Object.keys((config as { mods?: { android?: object } }).mods?.android ?? {})).toEqual([
+      'manifest',
+    ]);
+    expect(Object.keys((config as { mods?: object }).mods ?? {})).toEqual(['android']);
   });
 
   test('the plugin sets usesCleartextTraffic on the application, and nothing else', async () => {
@@ -80,9 +118,51 @@ describe('app.config: plain HTTP for a local build only (P-0974)', () => {
     expect(() => load('local', { EAS_BUILD: 'true' })).toThrow('APP_ENV is "local" on EAS Build');
   });
 
-  test('an EAS production build loads, with no cleartext change', () => {
+  test('an EAS production build loads, with no cleartext change', async () => {
     const { config } = load('production', { EAS_BUILD: 'true' });
-    expect(manifestMod(config)).toBeUndefined();
+    expect(cleartext(await runManifestMods(config, templateManifest()))).toBeUndefined();
+  });
+});
+
+// P-1358 (TRX-1133): MainActivity is `singleTop` in every environment, so a purchase survives the
+// member coming back from their bank's app. `android-launch-mode.test.ts` runs Expo's whole chain
+// (its scheme plugin included); these check the change itself.
+describe('app.config: Android MainActivity singleTop (P-1358)', () => {
+  test.each(['local', 'dev', 'demo', 'staging', 'production'])(
+    '%s: MainActivity becomes singleTop',
+    async (appEnv) => {
+      const manifest = await runManifestMods(load(appEnv).config, templateManifest());
+      expect(manifest.manifest.application[0]!.activity).toEqual([
+        { $: { 'android:name': '.MainActivity', 'android:launchMode': 'singleTop' } },
+      ]);
+    },
+  );
+
+  const plugin = () =>
+    load('production').module as unknown as {
+      withSingleTopMainActivity: (config: ExpoConfig) => ExpoConfig;
+    };
+
+  test('another activity keeps its own launch mode', async () => {
+    const manifest = templateManifest();
+    manifest.manifest.application[0]!.activity!.push({
+      $: { 'android:name': '.OtherActivity', 'android:launchMode': 'singleTask' },
+    });
+    const configured = plugin().withSingleTopMainActivity({ name: 't', slug: 't' });
+    const result = await runManifestMods(configured, manifest);
+    expect(result.manifest.application[0]!.activity).toEqual([
+      { $: { 'android:name': '.MainActivity', 'android:launchMode': 'singleTop' } },
+      { $: { 'android:name': '.OtherActivity', 'android:launchMode': 'singleTask' } },
+    ]);
+  });
+
+  test('a manifest without one MainActivity stops the build', async () => {
+    const manifest = templateManifest();
+    manifest.manifest.application[0]!.activity = [{ $: { 'android:name': '.Elsewhere' } }];
+    const configured = plugin().withSingleTopMainActivity({ name: 't', slug: 't' });
+    await expect(runManifestMods(configured, manifest)).rejects.toThrow(
+      'Expected one .MainActivity in the Android manifest, found 0.',
+    );
   });
 });
 

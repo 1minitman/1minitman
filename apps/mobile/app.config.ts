@@ -52,6 +52,30 @@ export const withLocalCleartext: ConfigPlugin = (config) =>
 export const localOnly = (appEnv: AppEnv, config: ExpoConfig): ExpoConfig =>
   appEnv === 'local' ? withLocalCleartext(config) : config;
 
+/*
+ * P-1358 (TRX-1133): Android's MainActivity launches `singleTop`, not the template's `singleTask`.
+ * When a card payment sends the member to their bank's app to approve it (3-D Secure), coming back
+ * through the launcher icon makes a `singleTask` activity clear everything above it, so Google
+ * Play's purchase screen closes and the purchase is cancelled (RevenueCat's Android guidance).
+ * `singleTop` keeps it. A link the app is already showing on top still arrives in the same screen
+ * (onNewIntent). Expo adds the `oneminitman` scheme to the `singleTask` activity before this runs,
+ * which `src/config/app-config.test.ts` holds. A template without exactly one MainActivity stops the
+ * build rather than quietly keeping `singleTask`.
+ */
+export const withSingleTopMainActivity: ConfigPlugin = (config) =>
+  withAndroidManifest(config, (mod) => {
+    const mains = (mod.modResults.manifest.application ?? []).flatMap((application) =>
+      (application.activity ?? []).filter(
+        (activity) => activity.$['android:name'] === '.MainActivity',
+      ),
+    );
+    if (mains.length !== 1) {
+      throw new Error(`Expected one .MainActivity in the Android manifest, found ${mains.length}.`);
+    }
+    mains[0]!.$['android:launchMode'] = 'singleTop';
+    return mod;
+  });
+
 /**
  * The store ids come from build settings and are never guessed here (GAP-MOD00-53). A native
  * build cannot be made without them, so a build on a developer's machine (APP_ENV=local) falls
@@ -308,4 +332,5 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
   },
 });
 
-export default (context: ConfigContext): ExpoConfig => localOnly(APP_ENV, appConfig(context));
+export default (context: ConfigContext): ExpoConfig =>
+  localOnly(APP_ENV, withSingleTopMainActivity(appConfig(context)));
