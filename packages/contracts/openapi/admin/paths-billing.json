@@ -6347,6 +6347,12 @@
               "null"
             ]
           },
+          "charged_display": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "payment_method": {
             "type": "string"
           },
@@ -6388,6 +6394,7 @@
           "proration_credit_usd_cents",
           "charged_amount_minor",
           "charged_currency",
+          "charged_display",
           "payment_method",
           "three_ds_required",
           "failure_code",

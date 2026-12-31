@@ -1,5 +1,6 @@
 import type { Database, Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
+import { inetOrNull } from '../../../platform/http/inet';
 import type { OAuthAccount, OAuthStore } from '../application/oauth-sign-in';
 import type { AccountStatus } from '../application/sign-in';
 import { insertUnlessEmailTaken } from './new-account';
@@ -115,7 +116,7 @@ export const createOAuthStore = (database: Database): OAuthStore => ({
                            integrity_checked_at, last_ip, model, os_version, last_city)
       VALUES (${input.memberId}::uuid, ${bytes(input.device.fingerprintHash)},
               ${input.device.platform}::platform_t, ${input.device.integrity}, now(),
-              ${input.device.ip}::inet, ${input.device.model ?? null},
+              ${inetOrNull(input.device.ip)}::inet, ${input.device.model ?? null},
               ${input.device.osVersion ?? null}, ${input.device.city ?? null})
       RETURNING id::text AS id`);
     return { deviceId: device!.id };

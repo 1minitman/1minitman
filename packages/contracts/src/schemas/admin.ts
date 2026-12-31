@@ -78,6 +78,12 @@ export const AdminMeSchema = z
       reauth_window_minutes: z.number().int().nullable(),
       recovery_codes_low_water: z.number().int().nullable(),
       /**
+       * P-1348 (GAP-MOD00-05): `admin.display_timezone`, the IANA time zone the console shows
+       * dates in ([ADM A01]: `Africa/Lagos`); null when unset or not a zone the API knows, and
+       * the console then keeps the browser's zone.
+       */
+      display_timezone: z.string().nullable(),
+      /**
        * The password rules that are fixed in the API, not in `remote_config` (rule 17,
        * GAP-MOD01-27): the console reads them here so its checklist never repeats a constant.
        */

@@ -13,6 +13,7 @@ import {
   runResult,
   type ChainRun,
 } from '../lib/audit';
+import { useDisplayZone } from '../lib/display-zone';
 import { t } from '../lib/i18n';
 import { PageHeader } from '../shell/page-header';
 
@@ -39,7 +40,8 @@ function ChainPage() {
     refetchInterval: (state) =>
       rangeRunAwaited(state.state.data?.range_run ?? null, asked) ? RANGE_POLL_MS : false,
   });
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // P-1348: the console's display zone (admin.display_timezone), else the browser's.
+  const { zone } = useDisplayZone();
   const title = t('admin.audit.chain_title');
   const crumbs = [
     ...accessCrumbs({ label: t('admin.audit.title'), to: '/access/audit' }),

@@ -1,7 +1,7 @@
 import { myVerificationRoute, withdrawFaceRoute } from '@1minitman/contracts/routes';
 import { currentMember, type MemberGuards } from '../../../platform/auth/member';
 import { ProblemError } from '../../../platform/errors';
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 import type { Router } from '../../../platform/http/router';
 import type { VerificationStore } from '../infrastructure/verification-store';
 
@@ -41,7 +41,7 @@ export const mountVerificationRoutes = (router: Router, deps: VerificationRoutes
       await deps.afterWithdraw?.(memberId);
     } catch (error) {
       deps.logger?.warn('after-withdrawal step failed', {
-        error: error instanceof Error ? error.message : String(error),
+        error: errorLabel(error),
       });
     }
     return c.body(null, 204);

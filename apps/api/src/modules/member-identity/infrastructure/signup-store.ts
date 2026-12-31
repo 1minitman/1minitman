@@ -1,5 +1,6 @@
 import { withMemberTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
+import { inetOrNull } from '../../../platform/http/inet';
 import type { AgeGate, SignupAccounts } from '../application/email-signup';
 import type { SessionTokens } from './token-sessions';
 import { insertUnlessEmailTaken } from './new-account';
@@ -84,7 +85,7 @@ export const postgresSignupAccounts = (
         INSERT INTO devices (user_id, fingerprint_hash, platform, integrity_verdict,
                              integrity_checked_at, last_ip, model, os_version, last_city)
         VALUES (${memberId}::uuid, ${bytes(input.deviceHash)}, ${input.platform}::platform_t,
-                ${input.verdict}, now(), ${input.ip}::inet, ${input.details?.model ?? null},
+                ${input.verdict}, now(), ${inetOrNull(input.ip)}::inet, ${input.details?.model ?? null},
                 ${input.details?.osVersion ?? null}, ${input.details?.city ?? null})
         ON CONFLICT (user_id, fingerprint_hash) DO UPDATE
            SET platform = EXCLUDED.platform, integrity_verdict = EXCLUDED.integrity_verdict,

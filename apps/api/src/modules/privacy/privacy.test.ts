@@ -322,7 +322,13 @@ const memberApp = (consents: MemberConsents | undefined, logger: Logger) => {
     guards: createMemberGuards(ports),
     ...(consents ? { consents } : {}),
   });
-  return (method: string, path: string, body?: unknown, token = 'good') =>
+  return (
+    method: string,
+    path: string,
+    body?: unknown,
+    token = 'good',
+    headers: Record<string, string> = {},
+  ) =>
     app.request(`/v1${path}`, {
       method,
       headers: {
@@ -330,6 +336,7 @@ const memberApp = (consents: MemberConsents | undefined, logger: Logger) => {
         'user-agent': 'Mozilla/5.0 (iPhone) test',
         'cf-connecting-ip': '192.0.2.44',
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...headers,
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
@@ -391,6 +398,28 @@ describe('member routes', () => {
       expect(text).not.toContain(word);
     }
     expect(lines.map((l) => l.message)).toEqual(['request']);
+  });
+
+  // P-1332 (TRX-1106): values made of address characters that are not addresses are not kept.
+  test('PUT /me/privacy/sensitive keeps no address for a malformed one, and answers as before', async () => {
+    const f = fakeStore({ current: { genotype: 'granted', faith: 'granted' } });
+    const call = memberApp(
+      createMemberConsents({ store: f.store, privacyVersion: () => Promise.resolve('1.0') }),
+      recordingLogger().logger,
+    );
+    const bad = ['1.2.3', '999.1.1.1', '1.2.3.4.5', 'abc', '::g', 'fe80::1%eth0'];
+    for (const ip of bad) {
+      const res = await call('PUT', '/me/privacy/sensitive', { faith: false }, 'good', {
+        'cf-connecting-ip': ip,
+      });
+      expect(res.status).toBe(200);
+    }
+    expect(f.inserted.map((row) => row.ip)).toEqual(bad.map(() => null));
+    const good = await call('PUT', '/me/privacy/sensitive', { genotype: false }, 'good', {
+      'cf-connecting-ip': '2001:db8::7',
+    });
+    expect(good.status).toBe(200);
+    expect(f.inserted.at(-1)?.ip).toBe('2001:db8::7');
   });
 
   test('PUT /me/privacy/sensitive refuses an empty, extra or non-boolean body', async () => {

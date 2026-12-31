@@ -354,11 +354,22 @@ describe.skipIf(!databaseTestsReady)('restrictions.expire on PostgreSQL', () => 
     await expireRestrictions(worker, {
       onlyIds: [ended],
       logger,
-      accountSignal: { changed: () => Promise.reject(new Error('redis down')), close: () => {} },
+      accountSignal: {
+        // P-1328: a canary in the message; the log line carries the driver code only.
+        changed: () =>
+          Promise.reject(
+            Object.assign(new Error('redis down canary.member@example.com +447700900123'), {
+              code: 'ECONNRESET',
+            }),
+          ),
+        close: () => {},
+      },
     });
     expect((await rowOf(ended)).lifted).toBe(true);
     expect(
-      logger.lines.some((line) => line.message === 'restriction expiry follow-up failed'),
-    ).toBe(true);
+      logger.lines.find((line) => line.message === 'restriction expiry follow-up failed')?.fields,
+    ).toEqual({ restriction_id: ended, error: 'ECONNRESET' });
+    expect(JSON.stringify(logger.lines)).not.toContain('canary.member@example.com');
+    expect(JSON.stringify(logger.lines)).not.toContain('447700900123');
   });
 });

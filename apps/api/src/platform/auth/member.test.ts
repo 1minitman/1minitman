@@ -325,7 +325,12 @@ describe('requireRecentAuth', () => {
 
   test('re-auth window unreadable: fails closed with 503 dependency_unavailable and logs', async () => {
     const app = appWith(
-      ports({ recentAuth: { isRecent: () => Promise.reject(new Error('store down')) } }),
+      ports({
+        recentAuth: {
+          isRecent: () =>
+            Promise.reject(new Error('store down canary.member@example.com +447700900123')),
+        },
+      }),
     );
     const logged = spyOn(console, 'error').mockImplementation(() => {});
     try {
@@ -341,9 +346,11 @@ describe('requireRecentAuth', () => {
         expect.objectContaining({
           level: 'error',
           message: 're-auth window unavailable, refusing request',
-          error: 'store down',
+          error: 'Error',
         }),
       );
+      expect(JSON.stringify(lines)).not.toContain('canary.member@example.com');
+      expect(JSON.stringify(lines)).not.toContain('447700900123');
     } finally {
       logged.mockRestore();
     }

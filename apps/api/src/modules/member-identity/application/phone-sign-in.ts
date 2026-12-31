@@ -2,7 +2,7 @@ import type { ClientKind } from '../../../platform/auth';
 import { withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { createHash } from 'node:crypto';
 import { ProblemError } from '../../../platform/errors';
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 import { fingerprintHash, type DeviceDetails, type IntegrityVerdict } from '../domain/device';
 import { destinationHash } from '../domain/otp';
 import type { IntegrityVerifier } from './credential-ports';
@@ -144,7 +144,7 @@ export const createPhoneSignIn = (deps: PhoneSignInDeps) => {
       // Fails closed: without an answer no code leaves; the member asks again after the cool-down.
       deps.logger.error('phone sign-in: SIM-swap signal failed, code not sent', {
         challengeId,
-        error: error instanceof Error ? error.message : String(error),
+        error: errorLabel(error),
       });
     }
     return false;
@@ -235,7 +235,7 @@ export const createPhoneSignIn = (deps: PhoneSignInDeps) => {
       void sending.catch((error: unknown) => {
         deps.logger.error('phone sign-in code not sent', {
           challengeId: issued.challengeId,
-          error: error instanceof Error ? error.message : String(error),
+          error: errorLabel(error),
         });
       });
     }
@@ -278,7 +278,7 @@ export const createPhoneSignIn = (deps: PhoneSignInDeps) => {
         const swap = await deps.simSwap.recentSwap(member.e164).catch((error: unknown) => {
           deps.logger.error('phone sign-in: SIM-swap signal failed at verify', {
             challengeId: challenge.id,
-            error: error instanceof Error ? error.message : String(error),
+            error: errorLabel(error),
           });
           throw new ProblemError('dependency_unavailable');
         });

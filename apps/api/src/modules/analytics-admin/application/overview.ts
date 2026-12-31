@@ -13,6 +13,7 @@ import {
   moderationTotals,
   monthlyActiveCount,
   openDisputes,
+  overviewRangesDays,
   revenueSeries,
   roleDriftCount,
   SMALL_CELL,
@@ -425,5 +426,7 @@ export const buildOverview = async (
     country: query.country ?? null,
     tiles,
     charts,
+    // P-1348 (GAP-MOD18-05): the ranges A33 offers, read per request.
+    range_options_days: await ports.reader((tx) => overviewRangesDays(tx)),
   };
 };

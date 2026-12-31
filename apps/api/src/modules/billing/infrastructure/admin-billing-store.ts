@@ -1,3 +1,4 @@
+import { formatCharged } from '@1minitman/i18n';
 import { type Database, type Tx } from '@1minitman/db';
 import {
   invoices,
@@ -317,6 +318,10 @@ const transactionOf = (r: Row) => ({
   proration_credit_usd_cents: num(r.proration_credit_usd_cents),
   charged_amount_minor: numOrNull(r.charged_amount_minor),
   charged_currency: (r.charged_currency ?? null) as string | null,
+  charged_display: formatCharged(
+    numOrNull(r.charged_amount_minor),
+    (r.charged_currency ?? null) as string | null,
+  ),
   payment_method: r.payment_method as string,
   three_ds_required: (r.three_ds_required ?? null) as boolean | null,
   failure_code: (r.failure_code ?? null) as string | null,
