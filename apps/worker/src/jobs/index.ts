@@ -62,7 +62,6 @@ import { createIntroAudioPurge } from './intro-audio-purge';
 import { mediaStorageFromProcess as introPurgeStorageFromProcess } from '../media/storage';
 import { exportStorageFromProcess } from '../exports/settings';
 import { createFaceTemplateDelete } from './face-template-delete';
-import { fieldCipherFromEnv } from '../verification/aws-face';
 import {
   faceMatcherForMediaRun,
   faceTemplateDeleteForRun,
@@ -370,7 +369,7 @@ export const jobs: JobDefinition[] = [
   // only refund path) and the liveness video purge; each port is read when each run starts.
   badgeReminders,
   createBadgeRefund({ refunds: badgeRefundsFromProcess }),
-  createLivenessPurge({ vendor: livenessVendorForRun, cipher: fieldCipherFromEnv }),
+  createLivenessPurge({ vendor: livenessVendorForRun }),
   // MOD-13-WRK-01 (P-0623, TRX-406): group event reminders (N08), date invite expiry and meet-up
   // completion.
   meetupReminders,

@@ -2,7 +2,6 @@ import { withWorkerTx, readVendorTimeoutSql, type Database } from '@1minitman/db
 import {
   createFieldCipher,
   createRekognitionClient,
-  FieldEncryptionUnavailableError,
   fieldKeySourceFromEnv,
   RekognitionError,
   rekognitionConfigFromEnv,
@@ -12,7 +11,6 @@ import {
 import { sql } from 'drizzle-orm';
 import type { FaceMatcher, FaceMatchResult } from '../media/ports';
 import {
-  FaceNotKeptError,
   FACE_TEMPLATE_REF_COLUMN,
   placeholderTemplateSource,
   type LivenessTemplateSource,
@@ -40,50 +38,52 @@ export const SEARCH_MAX_FACES = 4096;
 
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
 
+interface LivenessResults {
+  Status?: string;
+  ReferenceImage?: { Bytes?: string };
+}
+
+interface IndexFacesResult {
+  FaceRecords?: { Face?: { FaceId?: string } }[];
+}
+
 interface SearchFacesResult {
   FaceMatches?: { Similarity?: number; Face?: { FaceId?: string } }[];
 }
 
-/** The sealed FaceId's column label, as the API seals it (`LIVENESS_FACE_REF_COLUMN`, P-1362). */
-export const LIVENESS_FACE_REF_COLUMN = 'liveness_sessions.vendor_face_ref_enc';
-
 /**
- * The template of a passed session (coordinator, 31 Dec 2026). AWS keeps a session's data for three
- * minutes ("a SessionId expires 3 minutes after it's sent, making all Liveness data associated
- * with the session (e.g., sessionID, reference image, audit images, etc.) unavailable", API
- * reference, CreateFaceLivenessSession), so the member API indexes the face when it reads the
- * passed result and keeps the FaceId sealed on the session (P-1362, TRX-1137, migration 0364).
- * This opens it; the template reference is that FaceId, sealed again for `face_templates`. No
- * duplicate fingerprint is given (GAP-MOD06-36). A session with no FaceId, or one that will not
- * open, is a `FaceNotKeptError`: the job sends it to a person instead of retrying. A session
- * another vendor ran keeps the placeholder's answer (which refuses in production).
+ * The template of a passed session (coordinator, 31 Dec 2026, Q1 and Q2 (a)): the session's
+ * reference image, indexed into the face collection; the template reference is the collection's
+ * FaceId, sealed as before. No image is kept (no `ExternalImageId`, no member id at AWS) and no
+ * duplicate fingerprint is given (GAP-MOD06-36). A session another vendor ran keeps the
+ * placeholder's answer (which refuses in production).
  */
-export const awsTemplateSource = (deps: {
-  database: Database;
-  cipher: FieldCipher | null;
-  appEnv: string;
-}): LivenessTemplateSource => {
-  const fallback = placeholderTemplateSource(deps.appEnv);
+export const awsTemplateSource = (
+  client: RekognitionClient,
+  appEnv: string,
+): LivenessTemplateSource => {
+  const fallback = placeholderTemplateSource(appEnv);
   return {
     name: AWS_REKOGNITION_VENDOR,
     async fetchTemplate(input) {
       if (input.vendor !== AWS_REKOGNITION_VENDOR) return fallback.fetchTemplate(input);
-      const [row] = await withWorkerTx(deps.database, (tx) =>
-        tx.execute<{ id: string; ref: Uint8Array | null }>(sql`
-          SELECT id::text AS id, vendor_face_ref_enc AS ref FROM liveness_sessions
-           WHERE vendor = ${AWS_REKOGNITION_VENDOR} AND vendor_session_id = ${input.vendorSessionId}`),
-      );
-      if (!row?.ref || row.ref.length === 0) throw new FaceNotKeptError('no_face_ref');
-      if (!deps.cipher)
-        throw new Error('field encryption is not configured: the FaceId cannot be opened');
-      let faceId: Uint8Array;
-      try {
-        faceId = await deps.cipher.decrypt(LIVENESS_FACE_REF_COLUMN, row.id, row.ref);
-      } catch (error) {
-        if (error instanceof FieldEncryptionUnavailableError) throw error;
-        throw new FaceNotKeptError('face_ref_unreadable');
+      const result = await client.call<LivenessResults>('GetFaceLivenessSessionResults', {
+        SessionId: input.vendorSessionId,
+      });
+      const image = result.ReferenceImage?.Bytes;
+      if (result.Status !== 'SUCCEEDED' || !image) {
+        throw new RekognitionError('GetFaceLivenessSessionResults', 200, 'no_reference_image');
       }
-      return { templateRef: faceId, dedupeFingerprint: null };
+      const indexed = await client.call<IndexFacesResult>('IndexFaces', {
+        CollectionId: client.collectionId,
+        Image: { Bytes: image },
+        MaxFaces: 1,
+        QualityFilter: 'AUTO',
+        DetectionAttributes: [],
+      });
+      const faceId = indexed.FaceRecords?.[0]?.Face?.FaceId;
+      if (!faceId) throw new RekognitionError('IndexFaces', 200, 'no_face_indexed');
+      return { templateRef: new TextEncoder().encode(faceId), dedupeFingerprint: null };
     },
   };
 };
