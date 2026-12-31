@@ -5,7 +5,7 @@ import {
   type Database,
 } from '@1minitman/db';
 import { defineJob } from '../platform/job';
-import type { Logger } from '../platform/logger';
+import { errorLabel, type Logger } from '../platform/logger';
 
 /**
  * One step of `cases.release_stale`. The job is shared (rulings R16 and R29): MOD-04 builds it
@@ -62,7 +62,7 @@ export const runReleaseSteps = async (
       failed ??= error;
       context.logger.warn('release step failed', {
         step: step.name,
-        error: error instanceof Error ? error.message : String(error),
+        error: errorLabel(error),
       });
     }
   }

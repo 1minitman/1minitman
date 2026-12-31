@@ -601,6 +601,44 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
     expect(unknown.events.map((e) => e.trial_flag)).toEqual([null, null]);
   });
 
+  test('P-1305 (GAP-MOD10-101): a store purchase flagged for review shows on its subscription and its event; the list filters by it', async () => {
+    const user = await member();
+    const flagged = await subscription(user, 'app_store');
+    const other = await member();
+    const plain = await subscription(other, 'app_store');
+    // As billing.sync writes it on an unverified member's first store purchase.
+    await database.db.execute(sql`
+      INSERT INTO subscription_events (subscription_id, event, to_plan, details, occurred_at)
+      VALUES (${flagged}::uuid, 'created', 'gold',
+              ${JSON.stringify({ store: 'app_store', environment: 'production', type: 'INITIAL_PURCHASE', review_flag: 'verification_required' })}::jsonb,
+              now() - interval '1 minute')`);
+    type Page = { items: { id: string; review_flag: string | null; trial_flag: string | null }[] };
+    const list = async (query = '', who = user) =>
+      (await get(finance, `/billing/subscriptions?user_id=${who}${query}`)).body as Page;
+    expect((await list()).items.map((i) => [i.id, i.review_flag, i.trial_flag])).toEqual([
+      [flagged, 'verification_required', null],
+    ]);
+    expect((await list('', other)).items.map((i) => [i.id, i.review_flag])).toEqual([
+      [plain, null],
+    ]);
+    expect((await list('&review_flag=any')).items.map((i) => i.id)).toEqual([flagged]);
+    expect((await list('&review_flag=verification_required')).items.map((i) => i.id)).toEqual([
+      flagged,
+    ]);
+    expect((await list('&review_flag=any', other)).items).toEqual([]);
+    // Only the contract's flags are a filter.
+    expect((await get(finance, `/billing/subscriptions?review_flag=recorded`)).status).toBe(422);
+    const detail = (await get(finance, `/billing/subscriptions/${flagged}`)).body as {
+      subscription: { review_flag: string | null };
+      events: { event: string; review_flag: string | null }[];
+    };
+    expect(detail.subscription.review_flag).toBe('verification_required');
+    expect(detail.events.map((e) => [e.event, e.review_flag])).toEqual([
+      ['created', null],
+      ['created', 'verification_required'],
+    ]);
+  });
+
   test('A19 pending fulfilment: each waiting payment with its cause and the refund form', async () => {
     const user = await member();
     const doubled = await payment(user, { pending: true, failure: 'subscription_exists' });
@@ -674,6 +712,25 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
         SELECT action, target_type, after FROM admin_audit_log WHERE target_id = ${targetId}
          ORDER BY id`)
     ).map((r) => ({ action: r.action, target_type: r.target_type, after: r.after }));
+
+  test('P-1331 (TRX-030, GAP-STD15-02): a transaction carries its charged amount pre-formatted', async () => {
+    const user = await member();
+    const local = await payment(user);
+    const plain = await payment(user);
+    await database.db.execute(sql`
+      UPDATE transactions SET charged_amount_minor = 1462500, charged_currency = 'NGN'
+       WHERE id = ${local}::uuid`);
+    expect((await get(finance, `/billing/transactions/${local}`)).body).toMatchObject({
+      transaction: {
+        charged_amount_minor: 1462500,
+        charged_currency: 'NGN',
+        charged_display: '14625.00 NGN',
+      },
+    });
+    expect((await get(finance, `/billing/transactions/${plain}`)).body).toMatchObject({
+      transaction: { charged_amount_minor: null, charged_display: null },
+    });
+  });
 
   test('P-1043 (TRX-819): the subscription and transaction view rows name the member in after.member_id', async () => {
     const user = await member();

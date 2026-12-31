@@ -265,6 +265,15 @@ export const AdminUserIdParamSchema = z.object({ user_id: uuid });
 export const TRIAL_FLAGS = ['trial_already_used', 'identity_unavailable'] as const;
 const TRIAL_FLAG = z.enum(TRIAL_FLAGS);
 
+/**
+ * P-1305 (TRX-1079; GAP-MOD10-101): a store Premium or Gold purchase by a member not verified when
+ * billing.sync records it is honoured (the store cannot refuse it) and its purchase event flagged
+ * (`subscription_events.details.review_flag`) for A19's review; gated features still check
+ * verification. The flag stays if the member verifies later.
+ */
+export const REVIEW_FLAGS = ['verification_required'] as const;
+const REVIEW_FLAG = z.enum(REVIEW_FLAGS);
+
 export const AdminSubscriptionsQuerySchema = z.object({
   ...directedListQuerySchema(['created_at:desc', 'created_at:asc'], 'created_at:desc').shape,
   user_id: uuid.optional(),
@@ -273,6 +282,8 @@ export const AdminSubscriptionsQuerySchema = z.object({
   environment: ENVIRONMENT.optional(),
   /** P-1203: subscriptions with a flagged store trial; `any` for either flag. */
   trial_flag: z.enum(['any', ...TRIAL_FLAGS]).optional(),
+  /** P-1305: subscriptions with a purchase flagged for review; `any` for any review flag. */
+  review_flag: z.enum(['any', ...REVIEW_FLAGS]).optional(),
 });
 
 export const AdminSubscriptionSchema = z
@@ -294,6 +305,8 @@ export const AdminSubscriptionSchema = z
     paused_reason: z.enum(['suspension', 'store_pause', 'admin']).nullable(),
     /** P-1203: the flag on the subscription's latest flagged store-trial event; null when none. */
     trial_flag: TRIAL_FLAG.nullable(),
+    /** P-1305: the review flag on the subscription's latest flagged event; null when none. */
+    review_flag: REVIEW_FLAG.nullable(),
     created_at: at,
   })
   .openapi('AdminSubscription');
@@ -315,6 +328,8 @@ export const AdminTransactionSchema = z
     proration_credit_usd_cents: z.number().int(),
     charged_amount_minor: z.number().int().nullable(),
     charged_currency: z.string().nullable(),
+    /** P-1331 (TRX-030, GAP-STD15-02): the charged amount pre-formatted (`$9.75`, `15000.00 NGN`); null when it cannot be formatted. */
+    charged_display: z.string().nullable(),
     payment_method: z.string(),
     three_ds_required: z.boolean().nullable(),
     failure_code: z.string().nullable(),
@@ -334,6 +349,8 @@ export const AdminSubscriptionDetailSchema = z
         to_plan: PLAN.nullable(),
         /** P-1203: a flagged store trial's flag on its event; null otherwise. */
         trial_flag: TRIAL_FLAG.nullable(),
+        /** P-1305: a purchase flagged for review on its event; null otherwise. */
+        review_flag: REVIEW_FLAG.nullable(),
         occurred_at: at,
       }),
     ),

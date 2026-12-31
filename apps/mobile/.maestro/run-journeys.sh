@@ -50,7 +50,7 @@ if [ ${#JOURNEYS[@]} -eq 0 ]; then
   JOURNEYS=(signup onboarding smoke tab-shell d4-report-block d1-react d7-match pm-edit
     chat-details group-info discovery-settings profile-more security help states-by-link
     b-grace b-trial b-received b-intro b-article-group b-restricted direct-spec request-accept
-    intro-decide es1-empty as6-capped chat-unmatch b-suspended
+    intro-decide es1-empty as6-capped chat-replay chat-unmatch b-suspended
     age-blocked auth-sign-in auth-reset auth-locked restart offline-banner
     offline-banner-retry offline-relaunch offline-start offline-start-settings)
 fi
@@ -87,6 +87,8 @@ FEEDBACK_TEXT="Maestro feedback $(printf %s "$TAG" | tr 0-9 a-j)"
 # P-1196: a D6 intro message and a D11 note, letters only for the same filters.
 INTRO_TEXT="Maestro intro $(printf %s "$TAG" | tr 0-9 a-j)"
 NOTE_TEXT="Maestro note $(printf %s "$TAG" | tr 0-9 a-j)"
+# P-1229: chat-replay's three texts share this run's marker, which dev-journey-check reads back.
+REPLAY_TEXT="Maestro replay $(printf %s "$TAG" | tr 0-9 a-j)"
 
 API_LOG=$(mktemp)
 IDS=$(mktemp)
@@ -114,7 +116,7 @@ chmod 600 "$RUN_ENV"
 } >"$RUN_ENV"
 
 cd "$ROOT/apps/api"
-check() { bun --env-file="$ENV_FILE" src/cli/dev-journey-check.ts --member "$1"; }
+check() { bun --env-file="$ENV_FILE" src/cli/dev-journey-check.ts --member "$1" "${@:2}"; }
 field() { jq -r "$1"; }
 
 # The API and the worker, their output (with the console mail sink) in the temporary file only.
@@ -288,6 +290,27 @@ for journey in "${JOURNEYS[@]}"; do
       # A clean install (clearState), signed out: the device is signed out afterwards.
       signed_in=0
       if maestro_run "signed-out/$journey"; then pass "$journey"; else fail "$journey"; fi
+      ;;
+    chat-replay)
+      # P-1229 (TRX-1003): ES6 and the outbox replay. Android only, as the offline flows.
+      if ! android; then
+        skip "$journey" "Android only: Maestro cannot cut an iOS simulator's network"
+        continue
+      fi
+      [ $signed_in = 1 ] || sign_in
+      if ! maestro_run "signed-in/$journey" -e CONVERSATION_ID="$CONVERSATION_ID" \
+        -e TEXT_A="$REPLAY_TEXT first" -e TEXT_B="$REPLAY_TEXT second" \
+        -e TEXT_C="$REPLAY_TEXT third"; then
+        fail "$journey"
+        continue
+      fi
+      # The server's rows: the two sent in order, once each, and never the deleted one.
+      sent=$(check "$MEMBER" --text-prefix "$REPLAY_TEXT" | jq -c .sentTexts)
+      if [ "$sent" = "$(jq -nc --arg t "$REPLAY_TEXT" '[$t + " first", $t + " second"]')" ]; then
+        pass "$journey"
+      else
+        fail "$journey" "database check: $sent"
+      fi
       ;;
     offline-banner | offline-banner-retry)
       if ! android; then

@@ -9,6 +9,7 @@ import type {
 import { OTP_MAX_TTL_MINUTES } from '../domain/otp';
 import { MEMBER_PASSWORD_MAX_LENGTH } from '../domain/password-rule';
 import { ProblemError } from '../../../platform/errors';
+import { inetOrNull } from '../../../platform/http/inet';
 
 /** A malformed id finds nothing, rather than failing the uuid cast. */
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -92,7 +93,7 @@ export const createCredentialStore = (database: Database): CredentialStore => {
           expiresAt: sql`now() + ${minutes(Math.min(input.ttlMinutes, OTP_MAX_TTL_MINUTES))}`,
           maxAttempts: input.maxAttempts,
           deviceId: input.deviceId,
-          ip: input.ip,
+          ip: inetOrNull(input.ip),
           // GAP-MOD18-12 (P-0979): the country of the longest matching dial code, or null when
           // several countries share it (as +1 does); the number itself is not stored.
           country: input.phone === null ? null : countryOfNumber(input.phone),

@@ -1,4 +1,4 @@
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 import type { Platform } from '../domain/flags';
 import { readOnlyState, type ReadOnlyState } from '../domain/read-only';
 import type { BootstrapSource } from './bootstrap';
@@ -34,7 +34,7 @@ export const createReadOnlyGate = (deps: {
         // Fail open: the write itself needs the same database, so a 503 here would only hide
         // the real failure. Kept windows, if any, still apply.
         deps.logger.warn('maintenance windows unreadable; read-only mode not checked', {
-          error: String(error),
+          error: errorLabel(error),
         });
         if (!kept) return { readOnly: false };
       }

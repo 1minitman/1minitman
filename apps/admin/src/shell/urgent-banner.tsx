@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
-import { internalLink, isUrgent } from '../lib/console-shell';
+import { isUrgent, noticeLink, noticeText } from '../lib/console-shell';
 import { t } from '../lib/i18n';
 import { noticesQuery, useMarkRead } from './console-queries';
 
@@ -20,7 +20,7 @@ export const UrgentBanner = () => {
     (item) => isUrgent(item) && !item.read_at && !dismissed.has(item.id),
   );
   if (!notice) return null;
-  const link = internalLink(notice.link);
+  const link = noticeLink(notice);
   return (
     <div
       role="alert"
@@ -28,7 +28,7 @@ export const UrgentBanner = () => {
       className="flex shrink-0 flex-wrap items-center gap-3 border-b px-6 py-2.5 text-body-sm font-bold"
     >
       <TriangleAlert aria-hidden focusable={false} className="size-4.5 shrink-0 text-error" />
-      <span className="min-w-0 flex-1">{notice.title}</span>
+      <span className="min-w-0 flex-1">{noticeText(notice).title}</span>
       {link ? (
         <Button
           variant="secondary"

@@ -28,18 +28,50 @@ describe('retention.purge (TRX-207)', () => {
     const order: string[] = [];
     const logger = recordingLogger();
     const job = createRetentionPurge([
-      part('a', () => Promise.reject(new Error('object store down'))),
+      part('a', () => Promise.reject(new TypeError('object store down'))),
       part('b', () => (order.push('b'), Promise.resolve({}))),
     ]);
     await expect(job.handle({}, { database: unusedDatabase, logger })).rejects.toThrow(
-      'retention.purge parts failed: a',
+      'retention.purge: parts failed: a (TypeError)',
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(order).toEqual(['b']);
     expect(logger.lines[0]).toMatchObject({
       level: 'error',
-      fields: { part: 'a', error: 'object store down' },
+      fields: { part: 'a', error: 'TypeError' },
     });
+  });
+
+  test('logs and throws the error label, never the raw message (P-1320, P-1328)', async () => {
+    const canary = 'canary.member@example.com +447700900123';
+    const logger = recordingLogger();
+    const driverError = Object.assign(new Error(`duplicate key value (${canary})`), {
+      code: '23505',
+    });
+    const job = createRetentionPurge([
+      part('driver', () => Promise.reject(new Error('failed query', { cause: driverError }))),
+      part('plain', () => Promise.reject(new RangeError(`bad row ${canary}`))),
+    ]);
+    const thrown = await job.handle({}, { database: unusedDatabase, logger }).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    // P-1328: the thrown error (what Sentry shows) names each failed part with its label only.
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).toBe(
+      'retention.purge: parts failed: driver (23505), plain (RangeError)',
+    );
+    const reported = `${(thrown as Error).message}\n${(thrown as Error).stack ?? ''}`;
+    expect(reported).not.toContain('canary.member@example.com');
+    expect(reported).not.toContain('447700900123');
+    expect((thrown as Error).cause).toBeUndefined();
+    expect(logger.lines.map((line) => line.fields)).toEqual([
+      { part: 'driver', error: '23505' },
+      { part: 'plain', error: 'RangeError' },
+    ]);
+    const logged = JSON.stringify(logger.lines);
+    expect(logged).not.toContain('canary.member@example.com');
+    expect(logged).not.toContain('447700900123');
   });
 
   test('stops between parts once aborted', async () => {

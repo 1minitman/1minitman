@@ -127,6 +127,11 @@ export const THEMES = ['system', 'light', 'dark'] as const;
 export const theme = pgEnum('theme_t', THEMES);
 export type Theme = (typeof THEMES)[number];
 
+/** `intro_time_t` (0352, P-1276): the 1-Minute Intro length a member needs (D17 Accessibility). */
+export const INTRO_TIMES = ['standard', 'extended', 'untimed'] as const;
+export const introTime = pgEnum('intro_time_t', INTRO_TIMES);
+export type IntroTime = (typeof INTRO_TIMES)[number];
+
 /** `consent_kind_t` [SQL]. */
 export const CONSENT_KINDS = [
   'age_18',
@@ -569,6 +574,8 @@ export const userSettings = pgTable('user_settings', {
   showPlanRing: boolean('show_plan_ring').notNull().default(true),
   sendReadReceipts: boolean('send_read_receipts').notNull().default(true),
   quietHoursEnabled: boolean('quiet_hours_enabled').notNull().default(true),
+  /** P-1276 (0352): standard, extended or untimed; either member's choice applies to the intro. */
+  introTime: introTime('intro_time').notNull().default('standard'),
 });
 
 /** Append-only consent log; a withdrawal is a new row. PII: personal. */

@@ -21,14 +21,21 @@ export const NOTIFICATION_DAYS = 90;
 export const INBOX_DAYS = 180;
 // DB-06 §5 row 19: support_tickets, support_messages, feedback, 24 months after close.
 export const SUPPORT_MONTHS_AFTER_CLOSE = 24;
+// Not a DB-06 §5 row: help votes, 24 months after the vote ([TR §16.1] and TRX-058 name them with
+// tickets and feedback; P-1321, TRX-1095; GAP-MOD14-17).
+export const HELP_VOTE_MONTHS = 24;
 // DB-06 §5 row 10: meetup_shares links expire 24 h after the meet-up; rows purged at 30 days.
 export const SHARE_ROW_DAYS_AFTER_EXPIRY = 30;
 // Not a DB-06 §5 row: vendor probe results, "Retention 30 days" in the table's comment
 // (0001_baseline_v3_4.sql) and [DD §13]'s row (P-1289, TRX-1063; GAP-MOD02-38).
 export const VENDOR_HEALTH_CHECK_DAYS = 30;
+// Not a DB-06 §5 row: MOD-17's security incidents, kept 7 years (MOD-17 plan §3.1; P-1324, TRX-1098;
+// GAP-MOD17-14), counted from the resolution.
+export const SECURITY_INCIDENT_YEARS = 7;
 
 const days = (n: number) => sql`make_interval(days => ${n}::int)`;
 const months = (n: number) => sql`make_interval(months => ${n}::int)`;
+const years = (n: number) => sql`make_interval(years => ${n}::int)`;
 
 /** Not held: no member, or a member no legal hold covers. */
 const notHeld = (member: SQL) => sql`(${member} IS NULL OR NOT has_legal_hold('user', ${member}))`;
@@ -134,12 +141,15 @@ export const notificationHistoryRetentionPart = (): RetentionPart => ({
  * 2026): a ticket solved or closed 24 months ago goes with its messages (ON DELETE CASCADE);
  * feedback, which has no close, goes 24 months after it was given. Message attachments
  * (`attachment_media_ids`, no foreign key) are not built (GAP-MOD14-07); when they are, their media
- * must go with the ticket (review of #722).
+ * must go with the ticket (review of #722). Help votes go 24 months after the vote (P-1321,
+ * TRX-1095; GAP-MOD14-17): a member's vote is kept while a legal hold covers the member; a
+ * visitor's vote (no member, only `anon_device_hash`) names nobody a hold can cover, so the period
+ * alone decides. The articles' `helpful_yes` / `helpful_no` counters are not changed.
  */
 export const supportRetentionPart = (): RetentionPart => ({
   name: 'support.closed',
   owner: 'MOD-14',
-  rules: ['support'],
+  rules: ['support', 'help_article_votes'],
   async run({ database, signal }) {
     const opts = signal ? { signal } : {};
     return {
@@ -155,6 +165,12 @@ export const supportRetentionPart = (): RetentionPart => ({
         table: 'feedback',
         key: 'id',
         due: sql`t.created_at < now() - ${months(SUPPORT_MONTHS_AFTER_CLOSE)} AND ${notHeld(sql`t.user_id`)}`,
+        ...opts,
+      }),
+      help_votes: await purgeInBatches(database, {
+        table: 'help_article_votes',
+        key: 'id',
+        due: sql`t.created_at < now() - ${months(HELP_VOTE_MONTHS)} AND ${notHeld(sql`t.user_id`)}`,
         ...opts,
       }),
     };
@@ -195,6 +211,35 @@ export const vendorHealthChecksRetentionPart = ({
         table: 'vendor_health_checks',
         key: 'id',
         due: sql`t.checked_at < now() - ${days(VENDOR_HEALTH_CHECK_DAYS)}`,
+        ...(signal ? { signal } : {}),
+        ...(batchSize ? { batchSize } : {}),
+      }),
+    };
+  },
+});
+
+/**
+ * MOD-17's security incidents (P-1324, TRX-1098; GAP-MOD17-14): an incident resolved, or in
+ * post-mortem, more than 7 years ago (`resolved_at`, which both statuses carry) is deleted. An
+ * open or contained one is never due, however old. One a legal hold names (scope kind
+ * `security_incident`, migration 0356; a hold waiting for approval included) stays. Every key to
+ * the table is ON DELETE SET NULL, so a detection, an admin's lock or a trusted device that named
+ * it loses only the link. `batchSize` is for tests only.
+ */
+export const securityIncidentsRetentionPart = ({
+  batchSize,
+}: { batchSize?: number } = {}): RetentionPart => ({
+  name: 'security.incidents',
+  owner: 'MOD-17',
+  rules: ['security_incidents'],
+  async run({ database, signal }) {
+    return {
+      incidents: await purgeInBatches(database, {
+        table: 'security_incidents',
+        key: 'id',
+        due: sql`t.status IN ('resolved', 'post_mortem')
+                 AND t.resolved_at < now() - ${years(SECURITY_INCIDENT_YEARS)}
+                 AND NOT has_legal_hold('security_incident', t.id)`,
         ...(signal ? { signal } : {}),
         ...(batchSize ? { batchSize } : {}),
       }),

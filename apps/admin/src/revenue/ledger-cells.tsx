@@ -77,6 +77,21 @@ export function TrialFlagBadge({ flag }: { flag: string | null }) {
   );
 }
 
+/**
+ * P-1305 (GAP-MOD10-101): a store purchase billing.sync flagged for review (bought before the
+ * member was verified; the store cannot refuse it); nothing when unflagged.
+ */
+export function ReviewFlagBadge({ flag }: { flag: string | null }) {
+  if (!flag) return null;
+  return (
+    <span data-testid="billing.review_flag">
+      <StatusBadge tone="warning">
+        {t(`admin.billing.review_flag_${flag}` as MessageKey)}
+      </StatusBadge>
+    </span>
+  );
+}
+
 export function StatusCell({ status }: { status: string }) {
   const tone =
     status === 'active' || status === 'succeeded'

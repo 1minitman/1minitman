@@ -7,7 +7,7 @@ import {
 import { sql } from 'drizzle-orm';
 import type { MemberPrincipal } from '../../../platform/auth/principals';
 import { ProblemError, type ProblemDetails } from '../../../platform/errors';
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 import type { SessionTokens } from './token-sessions';
 
 /*
@@ -79,7 +79,7 @@ export const createPasswordChange = (deps: PasswordChangeDeps): PasswordChange =
             await deps.tokens.deny(ids);
           } catch (error) {
             deps.logger?.error('session deny list not written, password change refused', {
-              error: error instanceof Error ? error.message : String(error),
+              error: errorLabel(error),
             });
             throw new ProblemError('dependency_unavailable');
           }

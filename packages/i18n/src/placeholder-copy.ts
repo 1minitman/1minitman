@@ -5,12 +5,39 @@
  * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
  */
 export const PLACEHOLDER_COPY = {
-  // GAP-MOD02-10: 74 (P-1016, the console's own wording for API refusals; P-1056, A35's
+  // GAP-MOD02-10: 102 (P-1016, the console's own wording for API refusals; P-1056, A35's
   // fail-closed switch; P-1201, A27's audience and staff help; P-1208, A27's "No, then chat" count;
   // P-1203, A19's flagged store trials; P-1043, the export link's life, now at most an hour and set
   // by a key, so without a number; P-1209, A21's price warnings and approval notice; P-1207, A09's
   // orders; P-1225, A21's matrix step-up and refusals; P-1301, A19's unmatched-renewal refund
-  // refusal; English only)
+  // refusal; P-1311, A19's waiting payments and the refund's renewal check; P-1305, A19's purchases
+  // flagged for review; P-1316, the job.failed notice's title and body; P-1323, A27's ticket from
+  // feedback; English only)
+  'admin.feedback.column_ticket': 'GAP-MOD02-10',
+  'admin.feedback.open_ticket': 'GAP-MOD02-10',
+  'admin.feedback.view_ticket': 'GAP-MOD02-10',
+  'admin.feedback.ticket_exists': 'GAP-MOD02-10',
+  'admin.notifications.job_failed_title': 'GAP-MOD02-10',
+  'admin.notifications.job_failed_body': 'GAP-MOD02-10',
+  'admin.billing.pending': 'GAP-MOD02-10',
+  'admin.billing.pending_description': 'GAP-MOD02-10',
+  'admin.billing.pending_column_waiting': 'GAP-MOD02-10',
+  'admin.billing.pending_column_cause': 'GAP-MOD02-10',
+  'admin.billing.pending_column_next': 'GAP-MOD02-10',
+  'admin.billing.pending_cause_subscription_exists': 'GAP-MOD02-10',
+  'admin.billing.pending_cause_subscription_changed': 'GAP-MOD02-10',
+  'admin.billing.pending_cause_badge_unfulfilled': 'GAP-MOD02-10',
+  'admin.billing.pending_cause_renewal_unmatched': 'GAP-MOD02-10',
+  'admin.billing.pending_cause_other': 'GAP-MOD02-10',
+  'admin.billing.pending_next_investigate': 'GAP-MOD02-10',
+  'admin.billing.pending_next_refund': 'GAP-MOD02-10',
+  'admin.billing.pending_investigate': 'GAP-MOD02-10',
+  'admin.billing.pending_refund': 'GAP-MOD02-10',
+  'admin.billing.pending_empty': 'GAP-MOD02-10',
+  'admin.billing.refund_renewal_check_title': 'GAP-MOD02-10',
+  'admin.billing.refund_renewal_check_body': 'GAP-MOD02-10',
+  'admin.billing.refund_renewal_check_label': 'GAP-MOD02-10',
+  'admin.billing.refund_renewal_check_required': 'GAP-MOD02-10',
   'admin.audit_export.link_life': 'GAP-MOD02-10',
   'admin.common.problem_already_decided': 'GAP-MOD02-10',
   'admin.common.problem_already_paid': 'GAP-MOD02-10',
@@ -74,6 +101,10 @@ export const PLACEHOLDER_COPY = {
   'admin.billing.trial_flag_trial_already_used': 'GAP-MOD02-10',
   'admin.billing.trial_flag_identity_unavailable': 'GAP-MOD02-10',
   'admin.billing.store_trial_flagged': 'GAP-MOD02-10',
+  // P-1305 (TRX-1079): A19's purchases flagged for review (GAP-MOD10-101)
+  'admin.billing.column_review_flag': 'GAP-MOD02-10',
+  'admin.billing.review_flag_any': 'GAP-MOD02-10',
+  'admin.billing.review_flag_verification_required': 'GAP-MOD02-10',
   // P-1209 (MOD-10-ADM-03): A21's "Not set" store id, lower-amount warning and approval notice
   'admin.plans.not_set': 'GAP-MOD02-10',
   'admin.plans.tbd_warning': 'GAP-MOD02-10',
@@ -373,6 +404,19 @@ export const PLACEHOLDER_COPY = {
   // GAP-STD03-08: 1 (P-1274, screen-reader labels across modules under STD-03: H3's numbered
   // screenshot Remove)
   'h3.shots.removeLabel': 'GAP-STD03-08',
+  // GAP-MOD03-121: 6 (P-1308, D17's ACCESSIBILITY section: the 1-Minute Intro length, P-1276)
+  'settings.accessibility': 'GAP-MOD03-121',
+  'settings.introTime': 'GAP-MOD03-121',
+  'settings.introTimeHint': 'GAP-MOD03-121',
+  'settings.introTime.standard': 'GAP-MOD03-121',
+  'settings.introTime.extended': 'GAP-MOD03-121',
+  'settings.introTime.untimed': 'GAP-MOD03-121',
+  // GAP-MOD00-101: 3 (P-1335, a refusal's words when the answer carries no reference or no wait:
+  // `error.internal`, `error.bad_response` and `error.device_unavailable` name `{request_id}`, and
+  // `error.rate_limited` names `{seconds}`)
+  'common.problemNoRef': 'GAP-MOD00-101',
+  'common.badResponseNoRef': 'GAP-MOD00-101',
+  'common.rateLimitedNoWait': 'GAP-MOD00-101',
 } as const satisfies Record<string, PlaceholderGap>;
 
 /** The copy gaps a placeholder may wait on. */
@@ -413,4 +457,8 @@ export type PlaceholderGap =
   | 'GAP-MOD10-111'
   | 'GAP-MOD03-83'
   | 'GAP-MOD03-85'
-  | 'GAP-MOD03-86';
+  | 'GAP-MOD03-86'
+  // P-1308: D17's ACCESSIBILITY section, raised by api-coordinator on 30 Dec 2026.
+  | 'GAP-MOD03-121'
+  // P-1335: a refusal's words with no reference or no wait, ruled by api-coordinator on 30 Dec 2026.
+  | 'GAP-MOD00-101';

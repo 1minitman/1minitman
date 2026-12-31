@@ -4,6 +4,10 @@ import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { recordingLogger } from '../platform/test-support';
 import {
+  SECURITY_INCIDENT_YEARS,
+  securityIncidentsRetentionPart,
+  HELP_VOTE_MONTHS,
+  supportRetentionPart,
   TIME_PURGE_BATCH,
   VENDOR_HEALTH_CHECK_DAYS,
   vendorHealthChecksRetentionPart,
@@ -118,5 +122,59 @@ describe('retention.purge: vendor probe results (GAP-MOD02-38)', () => {
       }),
     ).toEqual({ checks: TIME_PURGE_BATCH });
     expect(during.deletes).toHaveLength(1);
+  });
+});
+
+describe('retention.purge: security incidents (GAP-MOD17-14, P-1324)', () => {
+  test('the part is MOD-17\'s "security.incidents", enforcing the security_incidents rule at 7 years', () => {
+    const part = securityIncidentsRetentionPart();
+    expect([part.name, part.owner, part.rules]).toEqual([
+      'security.incidents',
+      'MOD-17',
+      ['security_incidents'],
+    ]);
+    expect(SECURITY_INCIDENT_YEARS).toBe(7);
+  });
+
+  test('deletes only resolved or post-mortem incidents resolved over 7 years ago that no legal hold names, in bounded batches', async () => {
+    const pool = workerAnswering([TIME_PURGE_BATCH, 3]);
+    const counts = await securityIncidentsRetentionPart().run({
+      database: pool.database,
+      logger: recordingLogger(),
+    });
+    expect(counts).toEqual({ incidents: TIME_PURGE_BATCH + 3 });
+    expect(pool.transactions()).toBe(2);
+    for (const { sql, params } of pool.deletes) {
+      expect(sql).toBe(
+        'DELETE FROM "security_incidents" WHERE "id" IN ( SELECT "id" FROM "security_incidents" t ' +
+          "WHERE t.status IN ('resolved', 'post_mortem') AND t.resolved_at < now() - " +
+          "make_interval(years => $1::int) AND NOT has_legal_hold('security_incident', t.id) " +
+          'LIMIT $2) RETURNING 1',
+      );
+      expect(params).toEqual([SECURITY_INCIDENT_YEARS, TIME_PURGE_BATCH]);
+    }
+  });
+});
+
+describe('retention.purge: help votes in the support part (GAP-MOD14-17)', () => {
+  test('MOD-14\'s "support.closed" also enforces the help_article_votes rule, 24 months after the vote, member votes under a legal hold kept', async () => {
+    const part = supportRetentionPart();
+    expect([part.name, part.owner, part.rules]).toEqual([
+      'support.closed',
+      'MOD-14',
+      ['support', 'help_article_votes'],
+    ]);
+    expect(HELP_VOTE_MONTHS).toBe(24);
+    const pool = workerAnswering([0, 0, 3]);
+    const counts = await part.run({ database: pool.database, logger: recordingLogger() });
+    expect(counts).toEqual({ tickets: 0, feedback: 0, help_votes: 3 });
+    const votes = pool.deletes.find((d) => d.sql.startsWith('DELETE FROM "help_article_votes"'));
+    expect(votes).toEqual({
+      sql:
+        'DELETE FROM "help_article_votes" WHERE "id" IN ( SELECT "id" FROM "help_article_votes" t ' +
+        "WHERE t.created_at < now() - make_interval(months => $1::int) AND (t.user_id IS NULL OR NOT has_legal_hold('user', t.user_id)) " +
+        'LIMIT $2) RETURNING 1',
+      params: [HELP_VOTE_MONTHS, TIME_PURGE_BATCH],
+    });
   });
 });

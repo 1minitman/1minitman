@@ -3,7 +3,7 @@ import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Pressable, ScrollView, Switch, View } from 'react-native';
+import { Pressable, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { z } from 'zod';
 import { ErrorText } from '@/components/feedback';
@@ -28,6 +28,7 @@ import {
 import { useMediaUpload } from '@/lib/use-media-upload';
 import { REPORT_DETAILS_MAX, REPORT_SCREENSHOTS_MAX } from '@1minitman/contracts';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 import { forgetMember } from '@/lib/forget-member';
 
 type Step = 'reason' | 'details' | 'sent';
@@ -160,7 +161,7 @@ export default function Report() {
   if (!userId || !context) {
     return (
       <SafeAreaView className="flex-1 bg-bg px-4 pt-6" testID="screen.H3">
-        <ErrorText testID="h3.invalid">{t('error.internal')}</ErrorText>
+        <ErrorText testID="h3.invalid">{t('common.problemNoRef')}</ErrorText>
         <Button
           label={t('h3.done')}
           variant="ghost"
@@ -174,7 +175,7 @@ export default function Report() {
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.H3">
       <KeyboardSafe>
-        <ScrollView contentContainerClassName="gap-4 px-4 pb-8 pt-6">
+        <KeyboardScrollView contentContainerClassName="gap-4 px-4 pb-8 pt-6">
           {step === 'reason' ? (
             <>
               <Text variant="h2" accessibilityRole="header">
@@ -388,7 +389,7 @@ export default function Report() {
               />
             </View>
           )}
-        </ScrollView>
+        </KeyboardScrollView>
       </KeyboardSafe>
     </SafeAreaView>
   );

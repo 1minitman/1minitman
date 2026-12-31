@@ -9,7 +9,7 @@ import {
 import { sql } from 'drizzle-orm';
 import { billingWorkerPort } from '../billing/port-adapters';
 import { defineJob } from '../platform/job';
-import type { Logger } from '../platform/logger';
+import { errorLabel, type Logger } from '../platform/logger';
 import { accountSignalFromProcess, type WorkerAccountSignal } from '../realtime/account-signal';
 
 // `restrictions.expire` (MOD-05-WRK-01, P-0403, TRX-217; plan §4.2, rules 10 and 12): every 15
@@ -196,7 +196,7 @@ export const expireRestrictions = async (
         } catch (error) {
           logger?.warn('restriction expiry follow-up failed', {
             restriction_id: done.id,
-            error: error instanceof Error ? error.message : String(error),
+            error: errorLabel(error),
           });
         }
       }

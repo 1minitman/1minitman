@@ -75,7 +75,7 @@ export const meetupCreateRoute = createRoute({
   path: '/meetups',
   summary: 'Plan a date or a group event (EV3, GC5)',
   description:
-    'A date by a participant of an open conversation, a group event by the group’s owner or an admin (rule 3; its pinned card is a post, so they also need `groups.post`, as to post there: 403 `entitlement`, upsell D15 Premium, for an owner or admin whose plan lapsed, DEC-031), always at an active venue (rule 1; 422 `validation` otherwise). A date starts `proposed` with `invite_expires_at` from `meetup.invite_expiry_hours` and posts a `date_invite` message (rule 5); a group event starts `scheduled`. 409 `illegal_state` while the conversation already has an open invite, and for a conversation that is not live: unmatched, closed, read-only, hidden, or a blocked pair (MOD-09 rule 12: a block is never told; rule 29 still holds, no date is planned).',
+    'A date by a participant of an open conversation, a group event by the group’s owner or an admin (rule 3; its pinned card is a post, so they also need `groups.post`, as to post there: 403 `entitlement`, upsell D15 Premium, for an owner or admin whose plan lapsed, DEC-031), always at an active venue (rule 1; 422 `validation` otherwise). A date starts `proposed` with `invite_expires_at` from `meetup.invite_expiry_hours` and posts a `date_invite` message (rule 5); a group event starts `scheduled`. 409 `illegal_state` while the conversation already has an open invite, and for a conversation that is not live: unmatched, closed, read-only, hidden, or a blocked pair (MOD-09 rule 12: a block is never told; rule 29 still holds, no date is planned). A group event posts its pinned card in the same transaction (TRX-1062), and a refusal of the card is the request’s, with neither written: 404 when the creator cannot reach the group’s room (a block with its owner), 403 `group_role_required` when their membership ended, or 409 `group_paused` when the group was paused, after the meet-up’s checks and before its card.',
   request: { headers: IdempotencyHeadersSchema, body: json(CreateMeetupRequestSchema) },
   responses: {
     ...problemResponses(
@@ -85,8 +85,10 @@ export const meetupCreateRoute = createRoute({
       'not_found',
       'permission',
       'entitlement',
+      'group_role_required',
       'restricted',
       'illegal_state',
+      'group_paused',
       ...IDEMPOTENCY,
     ),
     201: { description: 'The new meet-up.', content: body(MeetupSchema) },

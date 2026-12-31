@@ -1672,6 +1672,11 @@ export interface components {
             discreet_mode: boolean;
             show_plan_ring: boolean;
             send_read_receipts: boolean;
+            /**
+             * @description The 1-Minute Intro length you need: standard, extended (more time) or untimed (no timer). Either member's choice applies to the intro (P-1276).
+             * @enum {string}
+             */
+            intro_time: "standard" | "extended" | "untimed";
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
             /** @description Others see your distance. Your own choice; not a paid feature (P-1034). */
@@ -1692,6 +1697,11 @@ export interface components {
             discreet_mode?: boolean;
             show_plan_ring?: boolean;
             send_read_receipts?: boolean;
+            /**
+             * @description The 1-Minute Intro length you need: standard, extended (more time) or untimed (no timer). Either member's choice applies to the intro (P-1276).
+             * @enum {string}
+             */
+            intro_time?: "standard" | "extended" | "untimed";
             /** @enum {string} */
             locale?: "en" | "pcm" | "fr";
             /** @description Others see your distance. Your own choice; not a paid feature (P-1034). */
@@ -2225,6 +2235,7 @@ export interface components {
             tax_usd_cents: number;
             charged_amount_minor: number | null;
             charged_currency: string | null;
+            charged_display: string | null;
             card_brand: string | null;
             card_last4: string | null;
             /** Format: uuid */

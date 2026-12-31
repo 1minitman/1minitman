@@ -36,5 +36,11 @@
   "settings.partnerPreferences": "Partner preferences",
   "settings.blocked": "Blocked & hidden",
   "settings.safetyBriefing": "Safety briefing",
-  "settings.international": "International countries"
+  "settings.international": "International countries",
+  "settings.accessibility": "ACCESSIBILITY",
+  "settings.introTime": "1-Minute Intro",
+  "settings.introTimeHint": "More time or no timer applies to intros with you.",
+  "settings.introTime.standard": "Standard",
+  "settings.introTime.extended": "More time",
+  "settings.introTime.untimed": "No timer"
 }

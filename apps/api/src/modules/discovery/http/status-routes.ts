@@ -2,7 +2,7 @@ import { memberStatusRoute } from '@1minitman/contracts/routes';
 import { currentMember, type MemberGuards } from '../../../platform/auth/member';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 import type { MemberStatusService } from '../application/status';
 import type { Presence } from '../domain/status';
 
@@ -32,7 +32,7 @@ export const mountStatusRoutes = (router: Router, deps: StatusRoutesDeps): Route
       await deps.afterSave?.(memberId, input.presence);
     } catch (error) {
       deps.logger?.warn('live presence not updated after a status change', {
-        error: error instanceof Error ? error.message : String(error),
+        error: errorLabel(error),
       });
     }
     return c.json(saved as never, 200);

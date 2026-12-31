@@ -3,7 +3,10 @@ import { problem, type FakeConsole } from './console-api';
 // A19's ledger (P-0888) on the fake API: a web (Flutterwave) Gold plan with an upgrade paid
 // ($9.75 with a $1.67 credit) and its rendered invoice; an App Store Premium plan in grace; a
 // sandbox Google Play plan; their transactions and invoices; one invoice not rendered yet. The
-// lists filter by what the API reads; details by id; the PDF answers a signed link. Made-up data.
+// lists filter by what the API reads; details by id; the PDF answers a signed link. P-1311: two
+// payments still waiting (A19's pending list), a Flutterwave charge on the member's own live plan
+// (`renewal_unmatched`) and a Black Badge not given yet; and a payment that looks settled here but
+// that the API finds is an unmatched renewal when it is refunded. Made-up data.
 
 export const WEB_SUB = '0191a2b3-c4d5-7e6f-8a9b-810000000001';
 export const STORE_SUB = '0191a2b3-c4d5-7e6f-8a9b-810000000002';
@@ -13,6 +16,9 @@ export const STORE_TX = '0191a2b3-c4d5-7e6f-8a9b-820000000002';
 export const SANDBOX_TX = '0191a2b3-c4d5-7e6f-8a9b-820000000003';
 export const INVOICE = '0191a2b3-c4d5-7e6f-8a9b-830000000001';
 export const PENDING_INVOICE = '0191a2b3-c4d5-7e6f-8a9b-830000000002';
+export const UNMATCHED_TX = '0191a2b3-c4d5-7e6f-8a9b-820000000011';
+export const WAITING_TX = '0191a2b3-c4d5-7e6f-8a9b-820000000012';
+export const LATE_TX = '0191a2b3-c4d5-7e6f-8a9b-820000000013';
 export const MEMBER = '0191a2b3-c4d5-7e6f-8a9b-8d00000abcd1';
 export const PDF_URL = 'https://r2.test.invalid/invoices/INV-2026-0042.pdf?sig=x';
 
@@ -31,6 +37,7 @@ const sub = (over: { id: string } & Record<string, unknown>) => ({
   scheduled_change_at: null,
   paused_reason: null,
   trial_flag: null,
+  review_flag: null,
   created_at: '2026-12-20T09:00:00.000Z',
   ...over,
 });
@@ -48,6 +55,7 @@ const tx = (over: { id: string } & Record<string, unknown>) => ({
   proration_credit_usd_cents: 167,
   charged_amount_minor: 1560000,
   charged_currency: 'NGN',
+  charged_display: '15600.00 NGN',
   payment_method: 'card',
   three_ds_required: true,
   failure_code: null,
@@ -93,6 +101,7 @@ export const answerBilling = (console: FakeConsole) => {
       proration_credit_usd_cents: 0,
       charged_amount_minor: null,
       charged_currency: null,
+      charged_display: null,
       payment_method: 'store',
       three_ds_required: null,
       failure_code: 'billing_issue',
@@ -152,13 +161,21 @@ export const answerBilling = (console: FakeConsole) => {
   console.answer('GET /admin/v1/billing/subscriptions', (_body, _state, _path, query) =>
     page(
       sorted(
-        filtered(subscriptions, query, ['status', 'provider', 'environment', 'user_id']).filter(
-          (item) =>
-            !query.get('trial_flag') ||
-            (query.get('trial_flag') === 'any'
-              ? item.trial_flag !== null
-              : item.trial_flag === query.get('trial_flag')),
-        ),
+        filtered(subscriptions, query, ['status', 'provider', 'environment', 'user_id'])
+          .filter(
+            (item) =>
+              !query.get('trial_flag') ||
+              (query.get('trial_flag') === 'any'
+                ? item.trial_flag !== null
+                : item.trial_flag === query.get('trial_flag')),
+          )
+          .filter(
+            (item) =>
+              !query.get('review_flag') ||
+              (query.get('review_flag') === 'any'
+                ? item.review_flag !== null
+                : item.review_flag === query.get('review_flag')),
+          ),
         'created_at',
         query.get('sort') === 'created_at:asc',
       ),
@@ -188,6 +205,7 @@ export const answerBilling = (console: FakeConsole) => {
             from_plan: null,
             to_plan: 'premium',
             trial_flag: null,
+            review_flag: null,
             occurred_at: '2026-12-10T09:00:00.000Z',
           },
           ...(item.trial_flag
@@ -197,6 +215,7 @@ export const answerBilling = (console: FakeConsole) => {
                   from_plan: null,
                   to_plan: 'premium',
                   trial_flag: item.trial_flag,
+                  review_flag: null,
                   occurred_at: '2026-12-10T09:00:01.000Z',
                 },
               ]
@@ -206,6 +225,7 @@ export const answerBilling = (console: FakeConsole) => {
             from_plan: 'premium',
             to_plan: 'gold',
             trial_flag: null,
+            review_flag: null,
             occurred_at: '2026-12-20T09:05:00.000Z',
           },
         ],
@@ -225,7 +245,51 @@ export const answerBilling = (console: FakeConsole) => {
       },
     }));
   }
-  for (const item of transactions) {
+  // P-1311: A19's waiting payments, oldest first. Kept apart from the ledger's own list.
+  const waiting = [
+    tx({
+      id: UNMATCHED_TX,
+      provider_transaction_id: 'flw-990011',
+      kind: 'renewal',
+      amount_usd_cents: 1300,
+      proration_credit_usd_cents: 0,
+      failure_code: 'renewal_unmatched',
+      fulfilment_pending_at: '2026-12-22T08:00:00.000Z',
+      occurred_at: '2026-12-22T08:00:00.000Z',
+    }),
+    tx({
+      id: WAITING_TX,
+      subscription_id: null,
+      product: 'black_badge',
+      provider_transaction_id: 'flw-990012',
+      kind: 'purchase',
+      amount_usd_cents: 4900,
+      proration_credit_usd_cents: 0,
+      failure_code: 'badge_unfulfilled',
+      fulfilment_pending_at: '2026-12-23T08:00:00.000Z',
+      occurred_at: '2026-12-23T08:00:00.000Z',
+    }),
+  ];
+  const late = tx({
+    id: LATE_TX,
+    provider_transaction_id: 'flw-990013',
+    kind: 'renewal',
+    amount_usd_cents: 1300,
+    proration_credit_usd_cents: 0,
+  });
+  console.answer('GET /admin/v1/billing/pending-fulfilment', () =>
+    page(
+      waiting.map((item) => ({
+        transaction: item,
+        cause: item.failure_code,
+        next_step: item.failure_code === 'renewal_unmatched' ? 'investigate' : 'refund',
+        refund_path: '/admin/v1/billing/refunds',
+        investigate_path: `/admin/v1/billing/transactions/${item.id}`,
+      })),
+    ),
+  );
+
+  for (const item of [...transactions, ...waiting, late]) {
     console.answer(`GET /admin/v1/billing/transactions/${item.id}`, () => ({
       status: 200,
       json: {
@@ -251,5 +315,5 @@ export const answerBilling = (console: FakeConsole) => {
   }));
   const missing = '0191a2b3-c4d5-7e6f-8a9b-810000000099';
   console.answer(`GET /admin/v1/billing/subscriptions/${missing}`, () => problem(404, 'not_found'));
-  return { subscriptions, transactions, invoices, missing };
+  return { subscriptions, transactions, invoices, missing, waiting };
 };

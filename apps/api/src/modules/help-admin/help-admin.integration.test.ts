@@ -32,6 +32,7 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('help admin on PostgreSQL'
   const users: string[] = [];
   const articles: string[] = [];
   const categories: number[] = [];
+  const tickets: string[] = [];
   let category = '';
   const GLOBAL: Scope[] = [{ kind: 'global', value: null }];
   const literal = (values: readonly string[]) => `{${values.join(',')}}`;
@@ -62,6 +63,9 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('help admin on PostgreSQL'
     await owner`DELETE FROM help_categories WHERE key LIKE ${`t%_${run}`}`;
     await owner`DELETE FROM admin_macros WHERE name LIKE ${`t ${run} %`}`;
     await owner`DELETE FROM feedback WHERE screen_code = ${`t_${run}`}`;
+    if (tickets.length > 0) {
+      await owner`DELETE FROM support_tickets WHERE id = ANY(${literal(tickets)}::uuid[])`;
+    }
     if (users.length > 0) {
       await owner`DELETE FROM support_client_ids WHERE user_id = ANY(${literal(users)}::uuid[])`;
       await owner`DELETE FROM users WHERE id = ANY(${literal(users)}::uuid[])`;
@@ -653,6 +657,7 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('help admin on PostgreSQL'
         'rating',
         'screen_code',
         'text',
+        'ticket_id',
       ].sort(),
     );
     expect((await store.list(NG, { screen }, 50)).map((f) => f.member_id)).toEqual([ng, ng]);
@@ -690,6 +695,74 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('help admin on PostgreSQL'
     expect(await store.weekly(NG, { screen })).toEqual([
       { week: '2026-W50', week_start: '2026-12-07', count: 2, average_rating: 3.5 },
     ]);
+  });
+
+  test('P-1323 (GAP-MOD14-43): a ticket from feedback is a feedback-channel ticket for its member, with the text as the first message; once per row, in scope, never for a gone member; audited', async () => {
+    const ng = await newMember('NG');
+    const screen = `t_${run}`;
+    const feedbackRow = async (user: string | null, text: string | null) => {
+      const [row] = await owner<{ id: string }[]>`
+        INSERT INTO feedback (user_id, rating, text, screen_code, platform, app_version)
+        VALUES (${user}::uuid, 2, ${text}, ${screen}, 'android', '1.2.0')
+        RETURNING id::text AS id`;
+      return row!.id;
+    };
+    const agent = await newAdmin('feedback agent');
+    const store = postgresFeedbackStore(admin);
+    const by = actor(agent, 'support.tickets');
+    const withText = await feedbackRow(ng, 'The chat freezes when I send a photo');
+
+    // Outside the admin's scope the row is not found, and nothing is written.
+    expect(await codeOf(store.openTicket(by, [{ kind: 'country', value: 'GH' }], withText))).toBe(
+      'not_found',
+    );
+    const { ticket_id } = await store.openTicket(by, [{ kind: 'country', value: 'NG' }], withText);
+    tickets.push(ticket_id);
+    const [ticket] = await owner<
+      { user_id: string; channel: string; status: string; subject: string; due: boolean }[]
+    >`
+      SELECT user_id::text, channel::text, status::text, subject,
+             reply_due_at IS NOT NULL AS due
+        FROM support_tickets WHERE id = ${ticket_id}::uuid`;
+    expect({ ...ticket }).toEqual({
+      user_id: ng,
+      channel: 'feedback',
+      status: 'pending_agent',
+      subject: `Feedback 2/5 · ${screen}`,
+      due:
+        (await owner`SELECT 1 FROM remote_config WHERE key = 'support.first_response_hours'`)
+          .length > 0,
+    });
+    const messages = await owner<{ author_kind: string; author_user_id: string; body: string }[]>`
+      SELECT author_kind::text, author_user_id::text, body FROM support_messages
+       WHERE ticket_id = ${ticket_id}::uuid`;
+    expect(messages.map((m) => ({ ...m }))).toEqual([
+      { author_kind: 'member', author_user_id: ng, body: 'The chat freezes when I send a photo' },
+    ]);
+    const [linked] = await store.list(GLOBAL, { screen, platform: 'android' }, 50);
+    expect(linked!.ticket_id).toBe(ticket_id);
+    expect(await audits('feedback', withText)).toEqual([
+      {
+        action: 'support.ticket_from_feedback',
+        reason: 'Help centre integration test',
+        permission_key: 'support.tickets',
+      },
+    ]);
+
+    // Once per row: a second open is 409 and writes nothing more.
+    expect(await codeOf(store.openTicket(by, GLOBAL, withText))).toBe('already_requested');
+    expect(await actions('feedback', withText)).toEqual(['support.ticket_from_feedback']);
+
+    // A rating with no text opens a ticket with no message; a gone member's feedback opens none.
+    const silent = await feedbackRow(ng, null);
+    const second = await store.openTicket(by, GLOBAL, silent);
+    tickets.push(second.ticket_id);
+    expect(
+      await owner`SELECT 1 FROM support_messages WHERE ticket_id = ${second.ticket_id}::uuid`,
+    ).toHaveLength(0);
+    const orphan = await feedbackRow(null, 'From a deleted account');
+    expect(await codeOf(store.openTicket(by, GLOBAL, orphan))).toBe('illegal_state');
+    expect(await actions('feedback', orphan)).toEqual([]);
   });
 
   test('GAP-MOD14-63: an article’s helpful_no_then_chat counts its No votes followed by a chat, in the read and the list', async () => {

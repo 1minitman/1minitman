@@ -9418,6 +9418,15 @@
           "send_read_receipts": {
             "type": "boolean"
           },
+          "intro_time": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "extended",
+              "untimed"
+            ],
+            "description": "The 1-Minute Intro length you need: standard, extended (more time) or untimed (no timer). Either member's choice applies to the intro (P-1276)."
+          },
           "locale": {
             "type": "string",
             "enum": [
@@ -9452,6 +9461,7 @@
           "discreet_mode",
           "show_plan_ring",
           "send_read_receipts",
+          "intro_time",
           "locale",
           "show_distance",
           "incognito",
@@ -9495,6 +9505,15 @@
           },
           "send_read_receipts": {
             "type": "boolean"
+          },
+          "intro_time": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "extended",
+              "untimed"
+            ],
+            "description": "The 1-Minute Intro length you need: standard, extended (more time) or untimed (no timer). Either member's choice applies to the intro (P-1276)."
           },
           "locale": {
             "type": "string",
@@ -11659,6 +11678,12 @@
               "null"
             ]
           },
+          "charged_display": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "card_brand": {
             "type": [
               "string",
@@ -11697,6 +11722,7 @@
           "tax_usd_cents",
           "charged_amount_minor",
           "charged_currency",
+          "charged_display",
           "card_brand",
           "card_last4",
           "invoice_id",

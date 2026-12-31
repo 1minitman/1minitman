@@ -14,6 +14,8 @@ import {
 import { adminChannel, createAdminEvents } from '../realtime/admin-events';
 
 /** The admin stream as a fake Redis sees it: every PUBLISH, in order. */
+const CANARY = 'canary.member@example.com +447700900123';
+
 const recordingEvents = (failFor: ReadonlySet<string> = new Set()) => {
   const published: { channel: string; message: Record<string, unknown> }[] = [];
   let closed = 0;
@@ -21,7 +23,8 @@ const recordingEvents = (failFor: ReadonlySet<string> = new Set()) => {
     publish: (channel, message) => {
       const parsed = JSON.parse(message) as Record<string, unknown>;
       const id = (parsed.data as { approval_id: string }).approval_id;
-      if (failFor.has(id)) return Promise.reject(new Error('redis down'));
+      // P-1328: a canary in the message; the log line carries the label only.
+      if (failFor.has(id)) return Promise.reject(new Error(`redis down ${CANARY}`));
       published.push({ channel, message: parsed });
       return Promise.resolve(1);
     },
@@ -425,7 +428,10 @@ describe.skipIf(!databaseTestsReady)('approvals.expire', () => {
     expect((await statusOf(lost))?.status).toBe('expired');
     expect(await bellOf(lost)).toHaveLength(1);
     const warning = logger.lines.find((entry) => entry.message === 'approval event not sent');
-    expect(warning?.fields).toEqual({ approval_id: lost, error: 'redis down' });
+    // P-1328: the error's label, never its message.
+    expect(warning?.fields).toEqual({ approval_id: lost, error: 'Error' });
+    expect(JSON.stringify(logger.lines)).not.toContain('canary.member@example.com');
+    expect(JSON.stringify(logger.lines)).not.toContain('447700900123');
   });
 
   test('the handler opens the stream connection per run and closes it, even when aborted', async () => {

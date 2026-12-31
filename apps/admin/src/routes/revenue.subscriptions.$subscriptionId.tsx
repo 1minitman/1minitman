@@ -14,6 +14,7 @@ import {
   Money,
   providerLabel,
   StatusCell,
+  ReviewFlagBadge,
   TrialFlagBadge,
 } from '../revenue/ledger-cells';
 import { LedgerTabs } from '../revenue/ledger-tabs';
@@ -147,6 +148,7 @@ function SubscriptionPage() {
                   ? ` (${plan(event.from_plan)} → ${plan(event.to_plan)})`
                   : ''}{' '}
                 <TrialFlagBadge flag={event.trial_flag} />
+                <ReviewFlagBadge flag={event.review_flag} />
               </li>
             ))}
           </ol>

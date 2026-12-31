@@ -1,13 +1,16 @@
 import type { FlutterwaveClient, RevenueCatClient } from '@1minitman/billing';
+import type { ObjectTarget } from '@1minitman/storage';
 import { runBillingReconcile } from '../billing/billing-reconcile';
 import { runBriefingRefresh } from '../billing/briefing-refresh';
 import { runEntitlementsReconcile } from '../billing/entitlements-reconcile';
 import { runBillingGrace, type GraceDeps } from '../billing/grace';
 import { runBillingPeriodEnd } from '../billing/period-end';
 import { runRenewalWatch } from '../billing/renewal-watch';
+import { runDisputePacks } from '../billing/dispute-pack';
 import { runInvoices, type InvoiceStorage } from '../billing/invoices';
 import { runLapsePurge } from '../billing/lapse-purge';
 import { loadEnv } from '../config/env';
+import { evidenceTargetsOf, mediaStorageFromProcess } from '../media/settings';
 import { exportStorageFromEnv } from '../exports/settings';
 import { runTrialReminders } from '../billing/trial-reminder';
 import { retryFailedWebhooks } from '../billing/webhooks-retry';
@@ -239,8 +242,25 @@ export const invoiceStorageFromProcess = (
   return storage;
 };
 
-/** `invoices.render`: numbers (off in production, GAP-MOD10-88), then PDFs. */
-export const createInvoicesRender = (options: { storage: () => InvoiceStorage; appEnv: string }) =>
+/**
+ * P-1330: the evidence bucket a dispute's evidence pack is stored in (the evidence token; the media
+ * `originals` until R2_BUCKET_EVIDENCE is set, P-1258), or null without storage settings.
+ */
+export const disputePackTargetFromProcess = (): ObjectTarget | null => {
+  const storage = mediaStorageFromProcess();
+  return storage.ok ? evidenceTargetsOf(storage).originals : null;
+};
+
+/**
+ * `invoices.render`: numbers (off in production, GAP-MOD10-88), then PDFs; then (P-1330,
+ * GAP-MOD10-81) the evidence pack PDF of each declined dispute.
+ */
+export const createInvoicesRender = (options: {
+  storage: () => InvoiceStorage;
+  appEnv: string;
+  /** P-1330: the evidence bucket for dispute packs; absent or null, none is rendered. */
+  disputePacks?: () => ObjectTarget | null;
+}) =>
   defineJob({
     name: 'invoices.render',
     expireInSeconds: 240,
@@ -261,11 +281,34 @@ export const createInvoicesRender = (options: { storage: () => InvoiceStorage; a
       );
       if (!storage.ok)
         logger.warn('invoices.render is waiting for storage', { missing: storage.missing });
-      logger.info('invoices.render finished', { ...outcome });
+      const packs = await runDisputePacks(
+        {
+          database,
+          target: options.disputePacks?.() ?? null,
+          // The field names printed, never their values (the coordinator's P-1330 condition).
+          onRendered: (disputeId, fields) =>
+            logger.info('invoices.render stored a dispute evidence pack', {
+              dispute: disputeId,
+              fields,
+            }),
+          onRenderFailed: (disputeId, error) =>
+            logger.warn('invoices.render could not store a dispute evidence pack', {
+              dispute: disputeId,
+              error: error instanceof Error ? error.name : 'error',
+            }),
+        },
+        signal ? { signal } : {},
+      );
+      logger.info('invoices.render finished', {
+        ...outcome,
+        disputePacks: packs.rendered,
+        disputePacksFailed: packs.failed,
+      });
     },
   });
 
 export const invoicesRender = createInvoicesRender({
   storage: invoiceStorageFromProcess,
+  disputePacks: disputePackTargetFromProcess,
   appEnv: process.env.APP_ENV ?? 'local',
 });

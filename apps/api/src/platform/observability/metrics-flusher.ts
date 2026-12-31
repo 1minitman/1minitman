@@ -1,4 +1,4 @@
-import type { Logger } from '../logger';
+import { errorLabel, type Logger } from '../logger';
 import {
   minuteStart,
   type IpRollupRow,
@@ -214,7 +214,7 @@ export const startMetricsFlusher = ({
       // Put them back for the next tick; anything recorded meanwhile merges in.
       absorb({ rollups, ipRollups, samples });
       logger.warn('metrics flush failed; will retry next minute', {
-        error: error instanceof Error ? error.message : String(error),
+        error: errorLabel(error),
         rollup_count: rollups.length,
         ip_rollup_count: ipRollups.length,
         sample_count: samples.length,

@@ -2,7 +2,7 @@ import { Button, Skeleton, Text, TextField, useReduceMotion } from '@1minitman/u
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ScrollView, View, AccessibilityInfo } from 'react-native';
+import { View, AccessibilityInfo } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { useKeyedAction } from '@/lib/action-key';
@@ -33,6 +33,7 @@ import { MyIntroMessage, TheirIntroMessage } from '@/components/intro/intro-mess
 import { MEDIA_WAITS_MS, mayBeProcessing } from '@/lib/thread';
 import { z } from 'zod';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 import { useLeaveIfBlocked } from '@/lib/use-leave-if-blocked';
 
 const TextMaxSchema = z.number().int().min(1).max(1000);
@@ -143,12 +144,18 @@ export default function IntroScreen() {
   const frame = (body: ReactNode) => (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.D6">
       <KeyboardSafe>
-        <ScrollView contentContainerClassName="items-center gap-5 px-6 py-8">
+        {/* P-1312 (TRX-1086): once the keyboard is up, the message field and Send are scrolled into
+            view; P-1326 (TRX-1100) made that the shared KeyboardScrollView. */}
+        <KeyboardScrollView
+          toEnd
+          testID="intro.scroll"
+          contentContainerClassName="items-center gap-5 px-6 py-8"
+        >
           <Text variant="h2" accessibilityRole="header">
             {t('intro.title')}
           </Text>
           {body}
-        </ScrollView>
+        </KeyboardScrollView>
       </KeyboardSafe>
     </SafeAreaView>
   );
