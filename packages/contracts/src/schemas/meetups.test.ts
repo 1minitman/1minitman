@@ -12,6 +12,7 @@ import {
   PublicShareSchema,
   SafetyHelpRequestSchema,
   VenuesQuerySchema,
+  MEETUPS_SERVER_EVENTS,
 } from './meetups';
 
 // MOD-13-API-01 (P-0548): the request rules of plan §4.3 that a schema can hold, and rule 20's
@@ -216,5 +217,26 @@ describe('rule 20: no member location in a member or public schema', () => {
   });
   test('13 admin routes in the package', () => {
     expect(MEETUP_ADMIN_ROUTES).toHaveLength(13);
+  });
+});
+
+describe('MOD-13 server events (P-1365, TRX-034)', () => {
+  const ID = '0190a5a0-0000-7000-8000-000000000000';
+  test('meetup.updated and trusted_contact.updated: an id and a status, nothing else', () => {
+    expect(Object.keys(MEETUPS_SERVER_EVENTS)).toEqual([
+      'meetup.updated',
+      'trusted_contact.updated',
+    ]);
+    const meetup = MEETUPS_SERVER_EVENTS['meetup.updated'];
+    const contact = MEETUPS_SERVER_EVENTS['trusted_contact.updated'];
+    expect([
+      meetup.safeParse({ meetup_id: ID, status: 'cancelled' }).success,
+      meetup.safeParse({ meetup_id: ID, status: 'gone' }).success,
+      meetup.safeParse({ meetup_id: ID, status: 'cancelled', reason: 'blocked' }).success,
+      meetup.safeParse({ meetup_id: ID, status: 'cancelled', user_id: ID }).success,
+      contact.safeParse({ id: ID, status: 'active' }).success,
+      contact.safeParse({ id: ID, status: 'active', phone: '+2348000000001' }).success,
+      contact.safeParse({ id: ID, status: 'confirmed' }).success,
+    ]).toEqual([true, false, false, false, true, false, false]);
   });
 });
