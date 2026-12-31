@@ -1,7 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { INCIDENT_STATUSES } from '@1minitman/contracts';
 import { OPEN_INCIDENT_STATUSES as MOD01_OPEN } from '../admin-access/infrastructure/admin-management-executors';
-import { breachClock, isOpenIncident, OPEN_INCIDENT_STATUSES, statusMayMove } from './index';
+import {
+  breachClock,
+  incidentLinkView,
+  isOpenIncident,
+  OPEN_INCIDENT_STATUSES,
+  statusMayMove,
+} from './index';
 
 // MOD-17-API-05 (P-0656): the register's rules without a database.
 
@@ -39,5 +45,36 @@ describe('incident rules', () => {
     expect(breachClock(atDeadline, new Date('2026-12-20T00:00:00.000Z'))?.overdue).toBe(false);
     const late = { ...base, regulator_notified_at: '2026-12-04T00:00:01.000Z' };
     expect(breachClock(late, new Date('2026-12-20T00:00:00.000Z'))?.overdue).toBe(true);
+  });
+});
+
+describe('incidentLinkView: stored kinds renamed by own key only (P-1357, TRX-1132)', () => {
+  const id = '01a2c9cf-d3b5-7ec6-bf69-9b1e57e2175e';
+
+  test('a link stored as `admin_security_alert` is answered as `security_alert`', () => {
+    expect(incidentLinkView({ type: 'admin_security_alert', id })).toEqual({
+      kind: 'security_alert',
+      id,
+    });
+    expect(incidentLinkView({ kind: 'admin_security_alert', id })).toEqual({
+      kind: 'security_alert',
+      id,
+    });
+  });
+
+  test('an inherited property name is kept as written, never resolved to a function', () => {
+    for (const name of ['constructor', 'toString', 'hasOwnProperty', '__proto__']) {
+      const answered = incidentLinkView({ kind: name, id }) as { kind: unknown };
+      expect(answered.kind).toBe(name);
+      expect(typeof answered.kind).toBe('string');
+    }
+  });
+
+  test('other kinds pass through unchanged', () => {
+    expect(incidentLinkView({ kind: 'detection', id })).toEqual({ kind: 'detection', id });
+    expect(incidentLinkView({ type: 'admin_user_role', id })).toEqual({
+      kind: 'admin_user_role',
+      id,
+    });
   });
 });
