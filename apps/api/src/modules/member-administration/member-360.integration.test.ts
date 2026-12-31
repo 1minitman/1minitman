@@ -393,8 +393,8 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
         SELECT ${id}, n.id, 'carrier_vendor', 'manual', 'clear', now() + interval '90 days'
           FROM phone_numbers n WHERE n.user_id = ${id}`);
       await tx.execute(sql`
-        INSERT INTO safety_briefing_acks (user_id, briefing_version, cards_viewed)
-        VALUES (${id}, 'v1', '{1,2,3,4}')`);
+        INSERT INTO safety_briefing_acks (user_id, briefing_version, cards_viewed, expires_at)
+        VALUES (${id}, 'v1', '{1,2,3,4}', now() + interval '6 months')`);
       await tx.execute(sql`
         INSERT INTO upgrade_progress (user_id, flow, step) VALUES (${id}, 'premium', 'lifestyle')`);
       await tx.execute(sql`
