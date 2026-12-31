@@ -11,7 +11,7 @@ import {
 import { databaseReady } from './test-env';
 
 // P-0990 (TRX-765; MOD-19-QA-01 part c, GAP-MOD19-08): the suites run on the server the schema
-// needs: PostgreSQL 16, PostGIS ≥ 3.4, citext, pgcrypto and pg_trgm ≥ 1.6 (0361, P-1350), and roles.sql's group roles, none able
+// needs: PostgreSQL 16, PostGIS ≥ 3.4, citext, pgcrypto and pg_trgm ≥ 1.6 (0360, P-1350), and roles.sql's group roles, none able
 // to log in or a superuser, row security bypassed exactly where roles.sql says.
 
 const good: ServerFacts = {

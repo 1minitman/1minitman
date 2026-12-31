@@ -1,4 +1,4 @@
--- 0361 · P-1350 (TRX-1125; GAP-MOD13-15), as assigned by api-coordinator on 31 Dec 2026.
+-- 0360 · P-1350 (TRX-1125; GAP-MOD13-15), as assigned by api-coordinator on 31 Dec 2026.
 -- Phase: expand; one extension and one partial index. No data change, no grant change.
 --
 -- `GET /v1/venues?q` (MOD-13-API-02, P-0549; TRX-334) lists the active venues whose name contains

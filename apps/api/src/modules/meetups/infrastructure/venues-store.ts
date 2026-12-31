@@ -16,7 +16,7 @@ import { containsPattern, distanceKey } from '../domain/venues';
 //   near    idx_venues_loc  GiST (location) WHERE is_active: KNN order, then id within a distance
 //   browse  idx_venues_city (city_id, category) WHERE is_active
 //   search  idx_venues_name_trgm  GIN (name gin_trgm_ops) WHERE is_active: `name ILIKE '%q%'`
-//           (0361, P-1350; GAP-MOD13-15)
+//           (0360, P-1350; GAP-MOD13-15)
 // Each runs in the member's transaction; the caller's own profile (row security applies) gives
 // the city and the location, which stays in the database.
 

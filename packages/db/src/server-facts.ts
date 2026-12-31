@@ -9,7 +9,7 @@ import type postgres from 'postgres';
 /** The PostgreSQL major the schema is built and tested on (Neon, local and CI: 16). */
 export const POSTGRES_MAJOR = 16;
 /**
- * The extensions the migrations create (0001: PostGIS, citext, pgcrypto; 0361: pg_trgm, P-1350,
+ * The extensions the migrations create (0001: PostGIS, citext, pgcrypto; 0360: pg_trgm, P-1350,
  * TRX-1125), with the lowest version each must be.
  */
 export const REQUIRED_EXTENSIONS: Readonly<Record<string, string>> = {

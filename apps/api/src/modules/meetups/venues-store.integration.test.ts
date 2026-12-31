@@ -12,7 +12,7 @@ import { venuesAtDistanceSql, venuesByNameSql, venuesNearSql } from './infrastru
 // literally, nearest first from the caller's stored location (nothing without one), keyset pages
 // that neither skip nor repeat (equal names and equal distances included), and each mode's plan
 // on 4,000 analyzed venues with the default planner: `venues` has no row security, so app_api's
-// KNN order reaches idx_venues_loc (the #535 heads-up), and `q` reaches 0361's trigram index
+// KNN order reaches idx_venues_loc (the #535 heads-up), and `q` reaches 0360's trigram index
 // (P-1350; GAP-MOD13-15), with a control that drops it in a rolled-back transaction. Fixtures go in through the owner in this
 // run's own cities, at a random spot far from other suites' data, and are deleted in afterAll.
 
@@ -261,7 +261,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('the venue search on PostgreSQL', () =>
     }).toMatchObject({ near: true, browse: true });
   });
 
-  test('search reads idx_venues_name_trgm as app_api (0361, GAP-MOD13-15); with the index dropped it cannot', async () => {
+  test('search reads idx_venues_name_trgm as app_api (0360, GAP-MOD13-15); with the index dropped it cannot', async () => {
     const town = await city();
     const me = await member(town, 0);
     // 6,000 venues: past about 3,000 the default planner prices the trigram bitmap below a
@@ -289,7 +289,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('the venue search on PostgreSQL', () =>
     }));
 
     // Control: the same statement as app_api with the index dropped, in a rolled-back owner
-    // transaction, so this test fails without 0361's index.
+    // transaction, so this test fails without 0360's index.
     const { sql: text, params } = new PgDialect().sqlToQuery(sql`EXPLAIN ${query}`);
     let dropped = '';
     await owner

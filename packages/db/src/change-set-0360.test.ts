@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import postgres from 'postgres';
 import { databaseReady } from './test-env';
 
-// Proves migration 0361_venue_name_trgm.sql (P-1350, TRX-1125; GAP-MOD13-15): pg_trgm in the
+// Proves migration 0360_venue_name_trgm.sql (P-1350, TRX-1125; GAP-MOD13-15): pg_trgm in the
 // default schema and idx_venues_name_trgm, a GIN `gin_trgm_ops` index on venues (name) for active
 // venues only, without a pending list (fastupdate off). The file then runs twice more in an owner
 // transaction that is rolled back, and changes nothing. The venue search's plan through the
@@ -15,7 +15,7 @@ const owner = postgres(url ?? '', { max: 1, onnotice: () => {} });
 afterAll(() => owner.end({ timeout: 5 }));
 
 const migration = readFileSync(
-  new URL('../migrations/0361_venue_name_trgm.sql', import.meta.url),
+  new URL('../migrations/0360_venue_name_trgm.sql', import.meta.url),
   'utf8',
 );
 
@@ -35,7 +35,7 @@ const rolledBack = async <T>(body: (tx: Tx) => Promise<T>): Promise<T> => {
   return result;
 };
 
-/** What 0361 leaves: the extension, the index and its comment, and the extension's functions. */
+/** What 0360 leaves: the extension, the index and its comment, and the extension's functions. */
 const snapshot = async (sql: postgres.Sql | Tx) => {
   const [extension] = await sql<{ schema: string; version: string }[]>`
     SELECT n.nspname AS schema, e.extversion AS version
@@ -55,7 +55,7 @@ const snapshot = async (sql: postgres.Sql | Tx) => {
   };
 };
 
-describe.skipIf(!ready)('0361 · a trigram index for the venue search (P-1350)', () => {
+describe.skipIf(!ready)('0360 · a trigram index for the venue search (P-1350)', () => {
   test('pg_trgm is in the default schema; idx_venues_name_trgm is GIN gin_trgm_ops on active venues', async () => {
     const state = await snapshot(owner);
     expect(state.extension?.schema).toBe('public');
