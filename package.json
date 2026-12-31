@@ -11,6 +11,7 @@
     "dev": "node scripts/dev.mjs",
     "dev:core": "node scripts/dev.mjs --core",
     "dev:api": "node scripts/dev.mjs --only api,worker",
+    "dev:media": "node scripts/dev.mjs --media --only api,worker",
     "services:up": "docker compose up -d --wait",
     "services:down": "docker compose down",
     "services:reset": "docker compose down -v && docker compose up -d --wait",

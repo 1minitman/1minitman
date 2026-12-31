@@ -9,6 +9,7 @@ import { ProblemError } from '../errors';
 import type { AppEnv } from '../http/context';
 import { problemResponse } from '../http/problem';
 import type { MemberPrincipal } from './principals';
+import { errorLabel } from '../logger';
 
 /*
  * Member auth skeleton (MOD-00 plan section 4.1, behaviour 3; [TR §8.1], [TR §8.2],
@@ -161,7 +162,7 @@ export const createMemberGuards = (ports: MemberAuthPorts): MemberGuards => ({
         denied = await ports.denyList.isDenied(principal.sessionId);
       } catch (error) {
         c.get('logger').error('session denylist unavailable, refusing request', {
-          error: error instanceof Error ? error.message : String(error),
+          error: errorLabel(error),
         });
         return problemResponse(c, 'dependency_unavailable');
       }
@@ -172,7 +173,7 @@ export const createMemberGuards = (ports: MemberAuthPorts): MemberGuards => ({
         status = await ports.accountStatus.statusOf(principal.memberId);
       } catch (error) {
         c.get('logger').error('account status unavailable, refusing request', {
-          error: error instanceof Error ? error.message : String(error),
+          error: errorLabel(error),
         });
         return problemResponse(c, 'dependency_unavailable');
       }
@@ -185,7 +186,7 @@ export const createMemberGuards = (ports: MemberAuthPorts): MemberGuards => ({
           live = await ports.restrictions.liveRestriction(principal.memberId);
         } catch (error) {
           c.get('logger').error('restriction unavailable, refusing request', {
-            error: error instanceof Error ? error.message : String(error),
+            error: errorLabel(error),
           });
           return problemResponse(c, 'dependency_unavailable');
         }
@@ -211,7 +212,7 @@ export const createMemberGuards = (ports: MemberAuthPorts): MemberGuards => ({
         recent = await ports.recentAuth.isRecent(principal);
       } catch (error) {
         c.get('logger').error('re-auth window unavailable, refusing request', {
-          error: error instanceof Error ? error.message : String(error),
+          error: errorLabel(error),
         });
         return problemResponse(c, 'dependency_unavailable');
       }

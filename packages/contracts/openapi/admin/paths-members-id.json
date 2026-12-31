@@ -10043,6 +10043,12 @@
                             "null"
                           ]
                         },
+                        "charged_display": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
                         "settlement_asset": {
                           "type": "string"
                         },
@@ -10099,6 +10105,7 @@
                         "fee_usd_cents",
                         "charged_amount_minor",
                         "charged_currency",
+                        "charged_display",
                         "settlement_asset",
                         "crypto_network",
                         "payment_method",

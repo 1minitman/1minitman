@@ -20,6 +20,7 @@ import { t, type MessageKey } from '../lib/i18n';
 import { dataTableLabels, dateRangeLabels, errorStateLabels, filterBarLabels } from '../lib/labels';
 import { SAMPLE_MEMBERS, SAMPLE_REQUEST_ID, type SampleMember } from './fixtures';
 import { GallerySection, Specimen } from './section';
+import { useDisplayZone } from '../lib/display-zone';
 
 const PLAN: Record<SampleMember['tier'], MessageKey> = {
   basic: 'admin.design.plan_free',
@@ -44,6 +45,7 @@ const INITIAL_CHIPS = ['admin.design.chip_country', 'admin.design.chip_plan'] as
 const rowLabel = (member: SampleMember) => `${member.name} (…${member.id})`;
 
 export const TableSection = () => {
+  const zone = useDisplayZone();
   const [view, setView] = useState<View>('table');
   const [search, setSearch] = useState('');
   const [chips, setChips] = useState<readonly MessageKey[]>(INITIAL_CHIPS);
@@ -136,9 +138,9 @@ export const TableSection = () => {
                 label={t('admin.design.joined')}
                 value={range}
                 onChange={setRange}
-                // The console zone has no config key yet (GAP-MOD00-05); the gallery shows WAT.
-                timeZone="Africa/Lagos"
-                timeZoneLabel="WAT"
+                // P-1348 (GAP-MOD00-05): the console's display zone, as the pages use it.
+                timeZone={zone.zone}
+                timeZoneLabel={zone.label}
                 labels={dateRangeLabels()}
               />
             ),

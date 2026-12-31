@@ -27,7 +27,8 @@
     "dev": {
       "dependsOn": ["^build"],
       "cache": false,
-      "persistent": true
+      "persistent": true,
+      "passThroughEnv": ["R2_*"]
     },
     "generate": {
       "dependsOn": ["@1minitman/api#openapi:emit"],

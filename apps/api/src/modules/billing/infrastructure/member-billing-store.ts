@@ -1,3 +1,4 @@
+import { formatCharged } from '@1minitman/i18n';
 import type {
   BillingHistoryItem,
   BillingHistoryPage,
@@ -230,6 +231,10 @@ export const createMemberBillingStore = (
           tax_usd_cents: Number(row.tax),
           charged_amount_minor: row.chargedMinor === null ? null : Number(row.chargedMinor),
           charged_currency: row.chargedCurrency,
+          charged_display: formatCharged(
+            row.chargedMinor === null ? null : Number(row.chargedMinor),
+            row.chargedCurrency,
+          ),
           card_brand: row.cardBrand,
           card_last4: row.cardLast4,
           invoice_id: row.invoiceId,

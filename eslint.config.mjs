@@ -52,8 +52,8 @@ const arbitraryTypeMessage =
 
 /**
  * Design tokens only (1MM-STD-04 section 17, GAP-STD04-01): no raw hex, rgb() or hsl() colour
- * and no arbitrary font size, line height, letter spacing or radius in web UI code. To bring
- * another web workspace under the rule, add its glob to `files`.
+ * and no arbitrary font size, line height, letter spacing or radius in web or native UI code
+ * (native since P-1327). To bring another workspace under the rule, add its glob to `files`.
  */
 const designTokensOnly = {
   name: '1minitman/design-tokens-only',
@@ -62,6 +62,8 @@ const designTokensOnly = {
     'apps/web/**/*.{ts,tsx}',
     'packages/ui-web/**/*.{ts,tsx}',
     'apps/site/**/*.ts',
+    'apps/mobile/**/*.{ts,tsx}',
+    'packages/ui-native/**/*.{ts,tsx}',
   ],
   rules: {
     'no-restricted-syntax': [
@@ -227,5 +229,13 @@ export default tseslint.config(
     },
   },
   designTokensOnly,
+  {
+    // The one exception (LOG-04 REP-020 (a)): Expo reads the app's splash and icon background
+    // colours as plain hex from app.config.ts at build time, before any token or theme exists.
+    // That file is build configuration, not a component.
+    name: '1minitman/design-tokens-only/app-config',
+    files: ['apps/mobile/app.config.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...noStringBuiltSql] },
+  },
   prettier,
 );

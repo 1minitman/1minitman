@@ -62,7 +62,7 @@ export const IntroSample = () => {
 
   return (
     <View className="flex-1 items-center justify-center gap-7">
-      <Text variant="caption" className="font-display tracking-[1.44px] text-fg-2">
+      <Text variant="label" muted>
         {t('welcome.3.overline')}
       </Text>
       <Pressable

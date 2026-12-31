@@ -7,7 +7,10 @@ name: Infra
 # Pull requests are not run here either: plan needs the full provider credentials, so it never
 # runs branch code. ci.yml's terraform job checks every pull request without credentials.
 #
-# The called jobs read their GitHub environment's secrets; no repository secret is passed on.
+# The called jobs read their GitHub environment's secrets. A called workflow sees no secret, not
+# even those of the environment its job enters, unless the caller passes them, so each call says
+# `secrets: inherit`, as deploy.yml does since the first staging run (4 Dec 2026). inherit adds
+# only repository secrets, and this repository has none (P-1256).
 #
 # Off until the owner sets the repository variable INFRA_ACTIONS to `on` (infra/README.md,
 # "Terraform in Actions"), so nothing runs before the environments and secrets exist. Unset
@@ -40,6 +43,7 @@ jobs:
     uses: ./.github/workflows/infra-environment.yml
     with:
       root: staging
+    secrets: inherit
 
   edge:
     if: >-
@@ -48,3 +52,4 @@ jobs:
     uses: ./.github/workflows/infra-environment.yml
     with:
       root: edge
+    secrets: inherit

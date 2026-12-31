@@ -4985,7 +4985,8 @@
           "report",
           "conversation",
           "contact_submission",
-          "job_application"
+          "job_application",
+          "security_incident"
         ]
       },
       "LegalHoldStatus": {
@@ -5748,8 +5749,12 @@
             "minimum": 0
           },
           "rows_affected": {
-            "type": "null",
-            "description": "Not recorded by any job yet (GAP-MOD16-56): always null."
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The rows the last run affected for this rule, from the count the job stores with its completed run (P-1333, GAP-MOD16-56). Null when the last run did not complete or did not count this rule: so far only `retention.purge` counts (P-1336 adds the others)."
           }
         },
         "required": [

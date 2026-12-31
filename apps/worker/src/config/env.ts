@@ -1,4 +1,5 @@
 import { EnvironmentSchema } from '@1minitman/contracts';
+import { isLoopbackEndpoint } from '@1minitman/storage';
 import { z } from 'zod';
 import { KEY_MODES } from '../backups/data-keys';
 
@@ -240,6 +241,19 @@ const EnvSchema = z
         code: 'custom',
         path: ['ALERTS_CHAT_WEBHOOK_URL'],
         message: 'must use https outside local',
+      });
+    }
+    // P-1294 (TRX-1068): `pnpm dev:media` points R2_ENDPOINT at a store on this machine over
+    // http. A hosted worker refuses both, so a copied local setting never sends media off R2.
+    if (
+      env.APP_ENV !== 'local' &&
+      env.R2_ENDPOINT &&
+      (env.R2_ENDPOINT.startsWith('http:') || isLoopbackEndpoint(env.R2_ENDPOINT))
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['R2_ENDPOINT'],
+        message: 'must be an https endpoint off this machine outside local',
       });
     }
     if (env.APP_ENV !== 'local' && env.BACKUP_PRIVATE_KEY) {
