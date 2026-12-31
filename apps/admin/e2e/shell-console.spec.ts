@@ -86,6 +86,22 @@ test.describe('notifications', () => {
     expect(fake.keys('POST /admin/v1/notifications/read-all')).toEqual([expect.any(String)]);
   });
 
+  test('GAP-MOD00-31 (P-1316): a job.failed notice is worded from its type and opens Jobs, even without a link', async ({
+    page,
+  }) => {
+    await fakeConsoleApi(page, {
+      permissions: ALL_VIEW_PERMISSIONS,
+      notices: [notice(4, { type: 'job.failed', title: 'retention.purge', link: null })],
+    });
+    await openShell(page, '/overview', { session: false });
+    await bell(page).click();
+    const row = panel(page).getByTestId('notice').first();
+    await expect(row).toContainText('Background job retention.purge failed');
+    await expect(row).toContainText('Open Jobs to see its last error.');
+    await row.click();
+    await expect(page).toHaveURL(/\/platform\/jobs$/);
+  });
+
   test('a priority 1 notice is a banner: Dismiss hides it, Open follows it', async ({ page }) => {
     await openShell(page, '/overview', {
       console: {

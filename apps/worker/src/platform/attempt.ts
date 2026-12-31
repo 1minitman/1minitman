@@ -1,6 +1,11 @@
 import type { Catalogue } from './catalogue';
+import {
+  ExclusiveBusyError,
+  ExclusiveLockUnavailableError,
+  type ExclusiveLock,
+} from './exclusive-lock';
 import type { FailureNotifier, JobFailureReason } from './failure-notifier';
-import type { JobContext, JobDefinition } from './job';
+import { storableOutput, type JobContext, type JobDefinition, type JobOutput } from './job';
 import { errorLabel } from './logger';
 import type { ErrorReporter, FailureTags } from './reporter';
 
@@ -16,9 +21,9 @@ export interface Attempt {
 
 /** What the attempt became. `status` is what pg-boss is told. */
 export type AttemptOutcome =
-  | { status: 'completed'; outcome: 'done' | 'skipped_inactive' }
+  | { status: 'completed'; outcome: 'done' | 'skipped_inactive'; output?: JobOutput }
   | { status: 'failed'; outcome: 'retry' | 'exhausted' }
-  | { status: 'deadletter'; outcome: 'invalid_payload' };
+  | { status: 'deadletter'; outcome: 'invalid_payload' | 'exclusive_lock_unavailable' };
 
 export interface AttemptDeps {
   catalogue: Pick<Catalogue, 'get'>;
@@ -30,6 +35,8 @@ export interface AttemptDeps {
    * It must never throw.
    */
   beforeRun?: (context: Omit<JobContext, 'signal'>) => Promise<void>;
+  /** P-1286: the lock of the jobs that set `exclusive`; the runner refuses to start them without it. */
+  exclusiveLock?: ExclusiveLock;
 }
 
 /** A payload that does not match the job's schema. Never retried. */
@@ -113,12 +120,45 @@ export const runAttempt = async (
   }
 
   const started = performance.now();
-  try {
+  const handle = async (lockAlive?: () => Promise<void>) => {
     await deps.beforeRun?.(deps.context);
-    await job.handle(payload, { ...deps.context, signal: attempt.signal });
+    return job.handle(payload, {
+      ...deps.context,
+      signal: attempt.signal,
+      ...(lockAlive ? { lockAlive } : {}),
+    });
+  };
+  // P-1333: the handler's output; only a retention output's counts are stored on the job.
+  let output: JobOutput | void;
+  try {
+    if (!job.exclusive) output = await handle();
+    else if (!deps.exclusiveLock) throw new Error(`${job.name} is exclusive and no lock is wired`);
+    else output = await deps.exclusiveLock.run(job.exclusive, (lockAlive) => handle(lockAlive));
   } catch (error) {
+    // P-1286: another attempt of the group is running. The queue retries this one; it is no
+    // failure to report until the retries run out.
+    if (error instanceof ExclusiveBusyError && attempt.retryCount < attempt.retryLimit) {
+      logger.info('job deferred: another attempt of its group is running', {
+        ...fields,
+        group: error.group,
+      });
+      return { status: 'failed', outcome: 'retry' };
+    }
+    // P-1286: the lock cannot be taken on this worker's URL (a pooler). The job did not run; a
+    // retry would meet the same setting, so it fails now and raises `job.failed`.
+    if (error instanceof ExclusiveLockUnavailableError) {
+      logger.error('job refused: its exclusive lock is unavailable', {
+        ...fields,
+        group: error.group,
+        reason: error.reason,
+      });
+      deps.reporter.capture(error, tags);
+      await raiseFailure(deps, tags, 'exclusive_lock_unavailable');
+      return { status: 'deadletter', outcome: 'exclusive_lock_unavailable' };
+    }
     return fail(error, 'handler');
   }
   logger.info('job done', { ...fields, duration_ms: Math.round(performance.now() - started) });
-  return { status: 'completed', outcome: 'done' };
+  const stored = storableOutput(output);
+  return { status: 'completed', outcome: 'done', ...(stored ? { output: stored } : {}) };
 };

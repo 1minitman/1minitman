@@ -1655,6 +1655,8 @@ export interface components {
             paused_reason: "suspension" | "store_pause" | "admin" | null;
             /** @enum {string|null} */
             trial_flag: "trial_already_used" | "identity_unavailable" | null;
+            /** @enum {string|null} */
+            review_flag: "verification_required" | null;
             /** Format: date-time */
             created_at: string;
         };
@@ -1668,6 +1670,8 @@ export interface components {
                 to_plan: "free" | "premium" | "gold" | null;
                 /** @enum {string|null} */
                 trial_flag: "trial_already_used" | "identity_unavailable" | null;
+                /** @enum {string|null} */
+                review_flag: "verification_required" | null;
                 /** Format: date-time */
                 occurred_at: string;
             }[];
@@ -1724,6 +1728,7 @@ export interface components {
             proration_credit_usd_cents: number;
             charged_amount_minor: number | null;
             charged_currency: string | null;
+            charged_display: string | null;
             payment_method: string;
             three_ds_required: boolean | null;
             failure_code: string | null;
@@ -1768,9 +1773,12 @@ export interface components {
         AdminPendingFulfilment: {
             transaction: components["schemas"]["AdminTransaction"];
             /** @enum {string} */
-            cause: "subscription_exists" | "subscription_changed" | "badge_unfulfilled" | "other";
+            cause: "subscription_exists" | "subscription_changed" | "badge_unfulfilled" | "renewal_unmatched" | "other";
+            /** @enum {string} */
+            next_step: "investigate" | "refund";
             /** @enum {string} */
             refund_path: "/admin/v1/billing/refunds";
+            investigate_path: string;
         };
         AdminInvoicePage: {
             items: components["schemas"]["AdminInvoice"][];
@@ -1996,6 +2004,7 @@ export interface components {
             reason: string;
             /** Format: uuid */
             approver_id?: string;
+            confirm_unmatched_renewal?: boolean;
         };
         AdminRefundRetry: {
             reason: string;
@@ -5020,6 +5029,8 @@ export interface components {
             app_version: string | null;
             /** Format: date-time */
             created_at: string;
+            /** Format: uuid */
+            ticket_id: string | null;
         };
         AdminFeedbackWeek: {
             week: string;
@@ -5027,6 +5038,10 @@ export interface components {
             week_start: string;
             count: number;
             average_rating: number;
+        };
+        AdminFeedbackTicket: {
+            /** Format: uuid */
+            ticket_id: string;
         };
         AdminGrantPage: {
             items: components["schemas"]["AdminGrant"][];
@@ -5757,6 +5772,7 @@ export interface components {
                 session_idle_warning_minutes: number | null;
                 reauth_window_minutes: number | null;
                 recovery_codes_low_water: number | null;
+                display_timezone: string | null;
                 password_max_length: number;
                 password_banned_word: string;
                 password_email_name_match_min_length: number;
@@ -7240,6 +7256,7 @@ export interface components {
                         fee_usd_cents: number | null;
                         charged_amount_minor: number | null;
                         charged_currency: string | null;
+                        charged_display: string | null;
                         settlement_asset: string;
                         crypto_network: string | null;
                         payment_method: string;
@@ -8762,6 +8779,7 @@ export interface components {
             country: string | null;
             tiles: components["schemas"]["AdminOverviewTile"][];
             charts: components["schemas"]["AdminOverviewChart"][];
+            range_options_days: number[];
         };
         AdminOverviewTile: {
             /** @enum {string} */
@@ -8999,7 +9017,7 @@ export interface components {
             release_note: string | null;
         };
         /** @enum {string} */
-        LegalHoldScope: "user" | "report" | "conversation" | "contact_submission" | "job_application";
+        LegalHoldScope: "user" | "report" | "conversation" | "contact_submission" | "job_application" | "security_incident";
         /** @enum {string} */
         LegalHoldStatus: "pending_approval" | "live" | "rejected" | "released";
         AdminLegalHoldPlace: {
@@ -9023,6 +9041,17 @@ export interface components {
                 /** @description Why the hold ends (5–2000 characters): the release note and the request’s reason. */
                 note: string;
             };
+            /** Format: uuid */
+            approver_id?: string;
+        };
+        AdminLegalHoldReviewDate: {
+            /**
+             * Format: date-time
+             * @description The new review date, in the future (rule 27).
+             */
+            review_at: string;
+            /** @description Why the date changes (5–2000 characters): the request’s reason. */
+            reason: string;
             /** Format: uuid */
             approver_id?: string;
         };
@@ -9202,8 +9231,8 @@ export interface components {
             next_run: string | null;
             last_run: components["schemas"]["RetentionRun"];
             failures_7d: number | null;
-            /** @description Not recorded by any job yet (GAP-MOD16-56): always null. */
-            rows_affected: null;
+            /** @description The rows the last run affected for this rule, from the count the job stores with its completed run (P-1333, GAP-MOD16-56). Null when the last run did not complete or did not count this rule: so far only `retention.purge` counts (P-1336 adds the others). */
+            rows_affected: number | null;
         };
         RetentionRun: {
             state: string;

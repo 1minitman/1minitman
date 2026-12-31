@@ -39,6 +39,7 @@ import {
   type TextFilter,
 } from '../lib/audit';
 import { actionLabel, reasonPreview, targetLabel } from '../lib/approvals';
+import { useDisplayZone } from '../lib/display-zone';
 import { t, type MessageKey } from '../lib/i18n';
 import { dataTableLabels, dateRangeLabels, filterBarLabels } from '../lib/labels';
 import { ApiError } from '../lib/problem';
@@ -56,16 +57,6 @@ export const Route = createFileRoute('/access/audit/')({
   validateSearch: auditSearch,
   component: AuditLog,
 });
-
-/** The admin's own zone and its short name ("WAT"). */
-const ownZone = () => {
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const label =
-    new Intl.DateTimeFormat('en-GB', { timeZone: zone, timeZoneName: 'short' })
-      .formatToParts(new Date())
-      .find((part) => part.type === 'timeZoneName')?.value ?? zone;
-  return { zone, label };
-};
 
 const FILTER_LABEL: Record<TextFilter | 'admin_id' | 'actor_kind' | 'has_reason', MessageKey> = {
   admin_id: 'admin.audit.filter_admin',
@@ -106,7 +97,8 @@ function AuditLog() {
   const canExport = holds('audit.export');
   // "Follow live" is for super admins only (GAP-MOD01-50); the event itself needs audit.read.
   const canFollow = isSuperAdmin(me);
-  const [{ zone, label: zoneLabel }] = useState(ownZone);
+  // P-1348: the console's display zone (admin.display_timezone), else the browser's.
+  const { zone, label: zoneLabel } = useDisplayZone();
   // "Last 24 hours" is counted from when the page (or the range) was chosen, so the query and
   // its pages stay one search; Refresh moves it on.
   const [at, setAt] = useState(() => new Date());

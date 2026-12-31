@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { PgBoss } from 'pg-boss';
 import { reportFailedQueueJobs } from './failed-jobs';
-import { postgresFailureNotifier } from './failure-notifier';
+import { JOB_FAILED_LINK, jobFailedKey, postgresFailureNotifier } from './failure-notifier';
 import { testAdminHolding, type TestAdmin } from './test-admins';
 import { databaseTestsReady, queueUrl, testJobName, workerUrl } from './test-database';
 import { recordingLogger } from './test-support';
@@ -66,6 +66,12 @@ describe.skipIf(!databaseTestsReady)('the failed-jobs poll on PostgreSQL and pg-
     const first = await pass();
     expect(first.reported).toBeGreaterThanOrEqual(1);
     expect(await watcher.jobFailed(name, id)).toBe(1);
+    // GAP-MOD00-31 (P-1316): the job's name as the title, worded by the console from the type,
+    // and a link to A31's Jobs page.
+    expect(await watcher.notices(jobFailedKey(name, id))).toEqual([
+      expect.objectContaining({ type: 'job.failed', title: name, link: JOB_FAILED_LINK }),
+    ]);
+    expect(JOB_FAILED_LINK).toBe('/platform/jobs');
     expect(await watcher.jobFailed(healthy, done)).toBe(0);
     const second = await pass();
     expect(second.reported).toBe(0);

@@ -9,6 +9,7 @@ import {
   isFiltered,
   SUBSCRIPTION_STATUSES,
   subscriptionSearch,
+  REVIEW_FLAG_FILTERS,
   TRIAL_FLAG_FILTERS,
   type AdminSubscription,
   type SubscriptionSearch,
@@ -23,6 +24,7 @@ import {
   MemberCell,
   providerLabel,
   StatusCell,
+  ReviewFlagBadge,
   TrialFlagBadge,
 } from '../revenue/ledger-cells';
 import { LedgerTabs } from '../revenue/ledger-tabs';
@@ -94,6 +96,11 @@ function Subscriptions() {
       id: 'trial_flag',
       header: t('admin.billing.column_trial_flag'),
       cell: (item) => (item.trial_flag ? <TrialFlagBadge flag={item.trial_flag} /> : '—'),
+    },
+    {
+      id: 'review_flag',
+      header: t('admin.billing.column_review_flag'),
+      cell: (item) => (item.review_flag ? <ReviewFlagBadge flag={item.review_flag} /> : '—'),
     },
     {
       id: 'period_end',
@@ -201,6 +208,22 @@ function Subscriptions() {
             {TRIAL_FLAG_FILTERS.map((value) => (
               <option key={value} value={value}>
                 {t(`admin.billing.trial_flag_${value}` as MessageKey)}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label className="inline-flex items-center gap-2 text-body-sm font-bold">
+          {t('admin.billing.column_review_flag')}
+          <Select
+            value={search.review_flag ?? ''}
+            frameClassName="w-56"
+            data-testid="billing.review_flag_filter"
+            onChange={(event) => setFilter('review_flag', event.target.value)}
+          >
+            <option value="">{t('admin.cases.any')}</option>
+            {REVIEW_FLAG_FILTERS.map((value) => (
+              <option key={value} value={value}>
+                {t(`admin.billing.review_flag_${value}` as MessageKey)}
               </option>
             ))}
           </Select>

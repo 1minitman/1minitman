@@ -42,6 +42,12 @@ export const AdminRefundCreateSchema = z
     access_action: z.enum(REFUND_ACCESS_ACTIONS).optional(),
     reason: AdminReasonSchema,
     approver_id: z.uuid().optional(),
+    /**
+     * P-1301 (TRX-1075): a payment kept as `renewal_unmatched` (a Flutterwave charge on the
+     * member's own live plan, P-1297) may be a real renewal. Its refund is refused with 409
+     * `renewal_unmatched_review` unless this is `true`, after the admin has checked the plan.
+     */
+    confirm_unmatched_renewal: z.boolean().optional(),
   })
   .openapi('AdminRefundCreate');
 
@@ -259,6 +265,15 @@ export const AdminUserIdParamSchema = z.object({ user_id: uuid });
 export const TRIAL_FLAGS = ['trial_already_used', 'identity_unavailable'] as const;
 const TRIAL_FLAG = z.enum(TRIAL_FLAGS);
 
+/**
+ * P-1305 (TRX-1079; GAP-MOD10-101): a store Premium or Gold purchase by a member not verified when
+ * billing.sync records it is honoured (the store cannot refuse it) and its purchase event flagged
+ * (`subscription_events.details.review_flag`) for A19's review; gated features still check
+ * verification. The flag stays if the member verifies later.
+ */
+export const REVIEW_FLAGS = ['verification_required'] as const;
+const REVIEW_FLAG = z.enum(REVIEW_FLAGS);
+
 export const AdminSubscriptionsQuerySchema = z.object({
   ...directedListQuerySchema(['created_at:desc', 'created_at:asc'], 'created_at:desc').shape,
   user_id: uuid.optional(),
@@ -267,6 +282,8 @@ export const AdminSubscriptionsQuerySchema = z.object({
   environment: ENVIRONMENT.optional(),
   /** P-1203: subscriptions with a flagged store trial; `any` for either flag. */
   trial_flag: z.enum(['any', ...TRIAL_FLAGS]).optional(),
+  /** P-1305: subscriptions with a purchase flagged for review; `any` for any review flag. */
+  review_flag: z.enum(['any', ...REVIEW_FLAGS]).optional(),
 });
 
 export const AdminSubscriptionSchema = z
@@ -288,6 +305,8 @@ export const AdminSubscriptionSchema = z
     paused_reason: z.enum(['suspension', 'store_pause', 'admin']).nullable(),
     /** P-1203: the flag on the subscription's latest flagged store-trial event; null when none. */
     trial_flag: TRIAL_FLAG.nullable(),
+    /** P-1305: the review flag on the subscription's latest flagged event; null when none. */
+    review_flag: REVIEW_FLAG.nullable(),
     created_at: at,
   })
   .openapi('AdminSubscription');
@@ -309,6 +328,8 @@ export const AdminTransactionSchema = z
     proration_credit_usd_cents: z.number().int(),
     charged_amount_minor: z.number().int().nullable(),
     charged_currency: z.string().nullable(),
+    /** P-1331 (TRX-030, GAP-STD15-02): the charged amount pre-formatted (`$9.75`, `15000.00 NGN`); null when it cannot be formatted. */
+    charged_display: z.string().nullable(),
     payment_method: z.string(),
     three_ds_required: z.boolean().nullable(),
     failure_code: z.string().nullable(),
@@ -328,6 +349,8 @@ export const AdminSubscriptionDetailSchema = z
         to_plan: PLAN.nullable(),
         /** P-1203: a flagged store trial's flag on its event; null otherwise. */
         trial_flag: TRIAL_FLAG.nullable(),
+        /** P-1305: a purchase flagged for review on its event; null otherwise. */
+        review_flag: REVIEW_FLAG.nullable(),
         occurred_at: at,
       }),
     ),
@@ -396,13 +419,21 @@ export const AdminTransactionDetailSchema = z
   })
   .openapi('AdminTransactionDetail');
 
-/** Why a paid row waits (GAP-MOD10-29, GAP-MOD10-60; `transactions.failure_code`). */
+/**
+ * Why a paid row waits (GAP-MOD10-29, GAP-MOD10-60; `transactions.failure_code`).
+ * `renewal_unmatched` (P-1297, P-1301): a Flutterwave charge on the member's own live plan, which
+ * may be a real renewal; it is looked into before any refund.
+ */
 export const PENDING_CAUSES = [
   'subscription_exists',
   'subscription_changed',
   'badge_unfulfilled',
+  'renewal_unmatched',
   'other',
 ] as const;
+
+/** P-1301: what settles a waiting row: look into it first, or refund it. */
+export const PENDING_NEXT_STEPS = ['investigate', 'refund'] as const;
 
 export const AdminPendingFulfilmentQuerySchema = z.object({
   ...directedListQuerySchema(['fulfilment_pending_at:asc'], 'fulfilment_pending_at:asc').shape,
@@ -411,8 +442,15 @@ export const AdminPendingFulfilmentSchema = z
   .object({
     transaction: AdminTransactionSchema,
     cause: z.enum(PENDING_CAUSES),
+    /**
+     * P-1301 (TRX-1075): `investigate` for a `renewal_unmatched` row (check the member's plan before
+     * any refund; its refund needs `confirm_unmatched_renewal`), `refund` for every other row.
+     */
+    next_step: z.enum(PENDING_NEXT_STEPS),
     /** The refund form that settles it (A20, MOD-10-API-08): `POST` there with this transaction. */
     refund_path: z.literal('/admin/v1/billing/refunds'),
+    /** P-1301: the transaction's own A19 detail route (`GET /admin/v1/billing/transactions/{id}`). */
+    investigate_path: z.string(),
   })
   .openapi('AdminPendingFulfilment');
 export const AdminPendingFulfilmentPageSchema = cursorPage(AdminPendingFulfilmentSchema).openapi(

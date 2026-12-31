@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { AdminPrincipal } from '../auth/principals';
 import type { AppEnv } from '../http/context';
 import { problemResponse } from '../http/problem';
-import type { Logger } from '../logger';
+import { errorLabel, type Logger } from '../logger';
 import { ADMIN_ALL_CHANNEL, adminChannel } from './channels';
 import type { Relay, RelayListener } from './relay';
 import { liveValue, type LiveNumber } from '../settings/live-settings';
@@ -110,8 +110,6 @@ export interface AdminStreamHubDeps {
   now?: () => Date;
 }
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
 export const createAdminStreamHub = ({
   relay,
   filter,
@@ -167,7 +165,7 @@ export const createAdminStreamHub = ({
         try {
           event = schema.parse(JSON.parse(text));
         } catch (error) {
-          logger.error('admin stream message malformed, dropped', { error: message(error) });
+          logger.error('admin stream message malformed, dropped', { error: errorLabel(error) });
           return;
         }
         let allowed = false;
@@ -177,7 +175,7 @@ export const createAdminStreamHub = ({
           // Fail closed: an event the filter cannot decide on is not sent.
           logger.error('admin stream filter failed, event dropped', {
             event: event.type,
-            error: message(error),
+            error: errorLabel(error),
           });
         }
         if (allowed && write) {
@@ -213,7 +211,7 @@ export const createAdminStreamHub = ({
         for (const [channel, listener] of subscriptions) await relay.join(channel, listener);
       } catch (error) {
         await leaveAll();
-        logger.error('admin stream could not subscribe', { error: message(error) });
+        logger.error('admin stream could not subscribe', { error: errorLabel(error) });
         return problemResponse(c, 'dependency_unavailable');
       }
 

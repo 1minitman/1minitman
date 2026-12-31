@@ -64,7 +64,7 @@ export const CountdownRing = () => {
         <Text
           accessibilityRole="timer"
           accessibilityLabel={t('welcome.3.timer')}
-          className="font-display text-40 leading-[44px]"
+          variant="display"
           testID="welcome.ring.time"
         >
           {timeLabel(seconds)}

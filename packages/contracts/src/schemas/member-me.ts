@@ -114,6 +114,8 @@ export const MemberSessionListSchema = z
 export const MemberSessionParamSchema = z.object({ id: z.uuid() });
 
 export const THEMES = ['system', 'light', 'dark'] as const;
+/** P-1276 (TRX-1050): the 1-Minute Intro length a member needs (D17 Accessibility). */
+export const INTRO_TIMES = ['standard', 'extended', 'untimed'] as const;
 
 const settingsFields = {
   theme: z.enum(THEMES),
@@ -126,6 +128,15 @@ const settingsFields = {
   discreet_mode: z.boolean(),
   show_plan_ring: z.boolean(),
   send_read_receipts: z.boolean(),
+  /**
+   * P-1276 (TRX-1050): the 1-Minute Intro length this member needs. `extended` gives the intro
+   * `intro.extended_seconds`; `untimed` takes the timer away. Either member's choice applies to
+   * their intros, and nothing tells the other member why.
+   */
+  intro_time: z.enum(INTRO_TIMES).openapi({
+    description:
+      "The 1-Minute Intro length you need: standard, extended (more time) or untimed (no timer). Either member's choice applies to the intro (P-1276).",
+  }),
   locale: AppLocaleSchema,
   /**
    * P-1034 (TRX-810): D17's two profile switches (`profiles`). `show_distance`: others see how

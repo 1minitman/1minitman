@@ -169,8 +169,8 @@ test('the notifications panel: Tab from the bell goes into it, Esc gives focus b
 // their own pages at both widths and in both themes. The pages run in a few groups, one page and
 // one fake console per group, so the sweep costs one browser context per worker, not per page.
 // P-1209: module tabs with input of their own, beside their item's first page (A21's matrix;
-// P-1226, its trials' member filter).
-const TAB_PAGES = ['/revenue/entitlements', '/revenue/trials'];
+// P-1226, its trials' member filter; P-1311, A19's waiting payments).
+const TAB_PAGES = ['/revenue/entitlements', '/revenue/trials', '/revenue/pending'];
 const NAV_PAGES = [
   ...NAVIGATION.flatMap((group) => group.items.map((item) => item.to)),
   ...TAB_PAGES,

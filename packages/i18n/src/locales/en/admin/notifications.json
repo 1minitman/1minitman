@@ -12,5 +12,7 @@
   "admin.notifications.error": "Notifications can’t be loaded right now.",
   "admin.notifications.more": "Show more",
   "admin.notifications.open": "Open",
-  "admin.notifications.page_description": "Everything sent to you in the console, newest first."
+  "admin.notifications.page_description": "Everything sent to you in the console, newest first.",
+  "admin.notifications.job_failed_title": "Background job {job} failed",
+  "admin.notifications.job_failed_body": "Open Jobs to see its last error."
 }

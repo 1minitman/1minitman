@@ -9,7 +9,7 @@ import {
 import type { AdminAuthPorts } from '../auth/admin';
 import type { AdminPrincipal } from '../auth/principals';
 import { ProblemError } from '../errors';
-import type { Logger } from '../logger';
+import { errorLabel, type Logger } from '../logger';
 
 /*
  * Admin global search (MOD-00 plan §4.1, stage B; [ADM A04]; MOD-00-API-followup-search-framework).
@@ -182,7 +182,7 @@ export const createAdminSearch = ({
             // One failing type does not fail the search; the others still answer.
             logger.error('admin search provider failed; its group is left out', {
               type: provider.type,
-              error: error instanceof Error ? error.message : String(error),
+              error: errorLabel(error),
             });
             return null;
           }

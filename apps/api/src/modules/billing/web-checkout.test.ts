@@ -117,6 +117,10 @@ const harness = (
   };
   const client: FlutterwaveClient = {
     environment: 'sandbox',
+    // P-1292: the worker's recurring-charge calls; the API never makes them.
+    verifyById: () => Promise.reject(new Error('not used')),
+    subscriptionIdsOf: () => Promise.reject(new Error('not used')),
+    chargeIdsOf: () => Promise.reject(new Error('not used')),
     createPaymentLink: (input) => {
       links.push(input);
       return Promise.resolve(`https://checkout.example/${input.txRef}`);

@@ -3,7 +3,7 @@ import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
@@ -14,6 +14,7 @@ import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { canAppealNow, STANDING_KEY, standingCalls, type Appeal } from '@/lib/standing';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 
 /**
  * AS1, account under review (MOD-05-MOB-01, P-0715; plan §3.2 and §7). Stages: under review →
@@ -43,7 +44,7 @@ export default function Restricted() {
     <SafeAreaView className="flex-1 bg-bg" testID="screen.AS1">
       <AuthHeader title={t('as1.title')} onBack={() => router.back()} />
       <KeyboardSafe>
-        <ScrollView contentContainerClassName="gap-4 px-4 pb-8">
+        <KeyboardScrollView contentContainerClassName="gap-4 px-4 pb-8">
           {!data ? (
             standing.error ? (
               <View className="mt-4 gap-3">
@@ -119,7 +120,7 @@ export default function Restricted() {
               )}
             </>
           )}
-        </ScrollView>
+        </KeyboardScrollView>
       </KeyboardSafe>
     </SafeAreaView>
   );

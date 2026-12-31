@@ -13,7 +13,7 @@ import { boundedText } from './text';
 
 const At = z.iso.datetime();
 
-/** `legal_holds.scope_kind` CHECK (0001, 0164, 0313), in that order. */
+/** `legal_holds.scope_kind` CHECK (0001, 0164, 0313, 0356), in that order. */
 export const LEGAL_HOLD_SCOPES = [
   'user',
   'report',
@@ -21,6 +21,9 @@ export const LEGAL_HOLD_SCOPES = [
   'contact_submission',
   // P-1058 (TRX-834): an application, so applications.purge can respect a hold (DB-06 row 24).
   'job_application',
+  // P-1325 (TRX-1099; after P-1324's 0356): a security incident, so the 7-year incident purge
+  // (`security.incidents`) skips an incident a hold names.
+  'security_incident',
 ] as const;
 export const LegalHoldScopeSchema = z.enum(LEGAL_HOLD_SCOPES).openapi('LegalHoldScope');
 export type LegalHoldScope = z.infer<typeof LegalHoldScopeSchema>;
@@ -111,3 +114,20 @@ export const AdminLegalHoldPatchSchema = z
   })
   .strict()
   .openapi('AdminLegalHoldPatch');
+
+/**
+ * `POST /privacy/legal-holds/{id}/review-date` (P-1322, GAP-MOD16-52): a new review date for a live
+ * hold, sent for approval.
+ */
+export const AdminLegalHoldReviewDateSchema = z
+  .object({
+    review_at: z.iso.datetime({ offset: true }).openapi({
+      description: 'The new review date, in the future (rule 27).',
+    }),
+    reason: AdminReasonSchema.openapi({
+      description: 'Why the date changes (5–2000 characters): the request’s reason.',
+    }),
+    approver_id: z.uuid().optional(),
+  })
+  .strict()
+  .openapi('AdminLegalHoldReviewDate');

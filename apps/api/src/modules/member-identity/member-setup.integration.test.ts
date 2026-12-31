@@ -9,7 +9,11 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import postgres from 'postgres';
-import { sessionDenyKey } from '../../platform/auth';
+import { createMemberGuards, sessionDenyKey } from '../../platform/auth';
+import { requestContext } from '../../platform/http/middleware';
+import { errorHandler, notFoundHandler } from '../../platform/http/problem';
+import { createRouter, type Router } from '../../platform/http/router';
+import { createMemoryRateLimiter } from '../../platform/rate-limit';
 import { ProblemError } from '../../platform/errors';
 import { createLogger } from '../../platform/logger';
 import { createMemberPlanChoices, postgresMemberPlanChoicesStore } from '../member-plan-choices';
@@ -23,6 +27,7 @@ import {
   createAccessTokens,
 } from './infrastructure/token-access';
 import { createSessionTokens } from './infrastructure/token-sessions';
+import { mountMemberSetupRoutes } from './http/member-setup-routes';
 import { createMemberSetupModule, createOnboardingModule } from './signup-module';
 
 // MOD-03-API-03c on the local PostgreSQL and Redis, migrated through 0026, with the legal drafts
@@ -237,6 +242,75 @@ describe.skipIf(!ready)('member set-up on PostgreSQL (MOD-03-API-03c)', () => {
       { kind: 'privacy', version: '0.9', doc: true, timed: true },
       { kind: 'terms', version: '0.9', doc: true, timed: true },
     ]);
+  });
+
+  // P-1332 (TRX-1106): an address that is not one is stored as null, and the request goes on.
+  test('P-1332: a malformed caller address: sign-up opens and POST /consents answers 201, storing no address', async () => {
+    // Five parts: it passes the old character filter, but it is not an address.
+    const bad = '192.0.2.40.1';
+    n += 1;
+    const email = `setup.${run}.${n}@example.test`;
+    emails.add(email);
+    const sessions = createSessionTokens({ database: database!, redis: redis!, access });
+    await postgresSignupAccounts(database!, sessions).open({
+      clientKind: 'app',
+      email,
+      locale: 'en',
+      deviceHash: sha(`setup-${run}-${n}`),
+      platform: 'android',
+      verdict: 'unavailable',
+      ip: bad,
+    });
+    const [opened] = await admin!.db.execute<{
+      session: string;
+      device_ip: string | null;
+      ip: string | null;
+    }>(sql`
+      SELECT s.id::text AS session, host(d.last_ip) AS device_ip, host(s.ip) AS ip
+        FROM users u JOIN sessions s ON s.user_id = u.id JOIN devices d ON d.user_id = u.id
+       WHERE u.email = ${email}`);
+    redisKeys.add(sessionDenyKey(opened!.session));
+    expect({ device_ip: opened!.device_ip, ip: opened!.ip }).toEqual({ device_ip: null, ip: null });
+
+    // The consent route, with the module on PostgreSQL behind a member guard for this account.
+    const { caller } = await accountAtC5();
+    const app = createRouter();
+    app.use('*', requestContext(logger));
+    app.onError(errorHandler);
+    app.notFound(notFoundHandler);
+    const v1 = createRouter().basePath('/v1') as Router;
+    mountMemberSetupRoutes(v1, {
+      guards: createMemberGuards({
+        tokens: {
+          verify: (token) =>
+            Promise.resolve(token === 'good' ? { ...caller, clientKind: 'app' as const } : null),
+        },
+        denyList: { isDenied: () => Promise.resolve(false) },
+        recentAuth: { isRecent: () => Promise.resolve(false) },
+        accountStatus: { statusOf: () => Promise.resolve('onboarding') },
+      }),
+      rateLimits: {
+        policies: { get: () => undefined, reload: () => Promise.resolve(), loaded: true },
+        limiter: createMemoryRateLimiter(),
+      },
+      setup: setup(),
+    });
+    app.route('/', v1);
+    const res = await app.request('/v1/consents', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer good',
+        'cf-connecting-ip': bad,
+        'user-agent': 'UA/1',
+      },
+      body: JSON.stringify({ kind: 'age_18', action: 'granted', screen_code: 'C5' }),
+    });
+    expect(res.status).toBe(201);
+    const rows = await admin!.db.execute<{ ip: string | null; ua: string | null }>(sql`
+      SELECT host(ip) AS ip, user_agent AS ua FROM consent_records
+       WHERE user_id = ${caller.memberId}::uuid AND kind = 'age_18'`);
+    expect([...rows]).toEqual([{ ip: null, ua: 'UA/1' }]);
   });
 
   test('C6 by GPS: snapped to 0.01°, nearest live city; waitlist and nowhere are refused', async () => {

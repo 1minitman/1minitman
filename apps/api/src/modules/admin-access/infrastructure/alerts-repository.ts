@@ -459,7 +459,9 @@ export const createAlertsRepository = (
                 .values({
                   ...INCIDENT,
                   createdBy: responder.adminId,
-                  links: [{ type: 'admin_security_alert', id: alertId }],
+                  // The register's own link kind for this table (TRX-477; P-1352): the incident
+                  // list answers it as written, and the alert row keeps the incident's id below.
+                  links: [{ kind: 'security_alert', id: alertId }],
                 })
                 .returning({ id: securityIncidents.id, publicRef: securityIncidents.publicRef });
               incidentId = incident!.id;

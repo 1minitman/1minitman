@@ -6,10 +6,11 @@ import {
   Notice,
   Select,
   TextInput,
+  useToast,
   type DataTableColumn,
 } from '@1minitman/ui-web';
-import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query';
-import { Link, createFileRoute } from '@tanstack/react-router';
+import { keepPreviousData, queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useHolds } from '../access/rbac-queries';
 import { LoadFailed, Loading } from '../access/rbac-ui';
@@ -28,8 +29,9 @@ import {
   type FeedbackSearch,
 } from '../lib/feedback';
 import { t, type MessageKey } from '../lib/i18n';
+import { useActionKey } from '../lib/idempotency';
 import { dataTableLabels } from '../lib/labels';
-import { call } from '../lib/problem';
+import { call, problemMessage, problemOf } from '../lib/problem';
 import { PageHeader } from '../shell/page-header';
 import { supportCrumbs } from '../support/support-ui';
 import { useCursorStack } from '../lib/cursor-stack';
@@ -39,8 +41,9 @@ import { useValidSearch } from '../lib/route-search';
 // rated and wrote, newest first, by rating, screen, platform, app version and days (URL
 // parameters), with each week's count and average under the same filters. Read only, under
 // support.tickets; the API applies the admin's scope (a country admin sees their countries' members
-// only) and the page says so. Members are shown by id only. No "create a ticket from feedback"
-// (GAP-MOD14-43, out of scope).
+// only) and the page says so. Members are shown by id only. "Create ticket from feedback"
+// (P-1323, GAP-MOD14-43): a row opens one `feedback` ticket for its member and goes to it in the
+// inbox; a row that has one links to it; a gone member's row opens none.
 
 export const Route = createFileRoute('/support/feedback')({
   validateSearch: feedbackSearch,
@@ -49,6 +52,65 @@ export const Route = createFileRoute('/support/feedback')({
 
 /** 50 a page (the API's page). */
 const PAGE_SIZE = 50;
+
+/** P-1323: the row's ticket, or "Open a ticket", which opens it and goes to it in the inbox. */
+const TicketCell = ({ item }: { item: FeedbackItem }) => {
+  const key = useActionKey();
+  const toast = useToast();
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  if (item.ticket_id) {
+    return (
+      <Link
+        to="/support/inbox/$ticketId"
+        params={{ ticketId: item.ticket_id }}
+        className="underline"
+        data-testid="feedback.ticket"
+      >
+        {t('admin.feedback.view_ticket')}
+      </Link>
+    );
+  }
+  // A ticket names its member; feedback from a gone member opens none (the API answers 409).
+  if (item.member_id === null) return <span className="text-fg-2">—</span>;
+  const open = async () => {
+    setBusy(true);
+    try {
+      const made = (await key.run(null, (header) =>
+        call(
+          api.POST('/admin/v1/feedback/{id}/ticket', {
+            params: { path: { id: item.id }, header },
+          } as never),
+        ),
+      )) as { ticket_id: string };
+      await client.invalidateQueries({ queryKey: ['support', 'feedback'] });
+      void navigate({ to: '/support/inbox/$ticketId', params: { ticketId: made.ticket_id } });
+    } catch (error) {
+      const problem = problemOf(error);
+      const exists = problem.reason === 'already_requested';
+      toast.show({
+        tone: 'error',
+        message: exists ? t('admin.feedback.ticket_exists') : problemMessage(problem),
+      });
+      // Opened from another tab or by another admin: the row then shows its ticket.
+      if (exists) await client.invalidateQueries({ queryKey: ['support', 'feedback'] });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button
+      variant="secondary"
+      size="compact"
+      disabled={busy}
+      onClick={() => void open()}
+      data-testid="feedback.open_ticket"
+    >
+      {t('admin.feedback.open_ticket')}
+    </Button>
+  );
+};
 
 const pageQuery = (search: FeedbackSearch, cursor?: string) =>
   queryOptions({
@@ -163,6 +225,11 @@ function Feedback() {
       id: 'created',
       header: t('admin.feedback.column_created'),
       cell: (item) => formatDayTime(item.created_at),
+    },
+    {
+      id: 'ticket',
+      header: t('admin.feedback.column_ticket'),
+      cell: (item) => <TicketCell item={item} />,
     },
   ];
 
@@ -386,7 +453,6 @@ function Feedback() {
                 : {})}
             />
           )}
-          <p className="mt-3 text-caption text-fg-2">{t('admin.feedback.no_ticket_note')}</p>
         </>
       )}
     </>

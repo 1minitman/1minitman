@@ -1,15 +1,33 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { PROBLEM_TYPE_PREFIX } from '@1minitman/contracts';
+import { meetupCreateRoute } from '@1minitman/contracts/routes';
 import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
+import { setMemberRoleForTest } from '@1minitman/db/test-support';
+import { createEntitlementResolver } from '@1minitman/entitlements';
+import { createMiddleware } from 'hono/factory';
 import postgres from 'postgres';
+import type { MemberGuards } from '../../platform/auth/member';
+import { ProblemError } from '../../platform/errors';
+import type { AppEnv } from '../../platform/http/context';
+import { requestContext } from '../../platform/http/middleware';
+import { errorHandler } from '../../platform/http/problem';
+import { createRouter } from '../../platform/http/router';
+import { createMemoryIdempotencyStore } from '../../platform/idempotency';
+import type { Logger } from '../../platform/logger';
+import { surfaceContext } from '../../surfaces';
+import { violationsOf } from '../../surfaces/response-check.test-support';
 import { postgresGroupCardWrites, type GroupCardWrites } from '../groups';
-import { createMeetups, postgresMeetupsStore } from './index';
+import { postgresEntitlementSource } from '../member-identity/infrastructure/account-repository';
+import { createMeetups, mountMeetupsRoutes, postgresMeetupsStore } from './index';
 
 // MOD-13-API-03 (P-0555; TRX-340) on PostgreSQL through the member login: the service and store
 // over migration 0154's definers and 0142's row security (0150's group rule). A date from create
 // to accept by a new time to cancel, read by each person; a group event whose detail never names
 // who else is going, and hides a member blocked with the caller (rule 19); rule 29's pair cancel;
 // a stranger's 404. A group event's pinned card is posted with it and unpinned by its cancel, in
-// the same transaction (P-1288). Fixtures go in through the owner and are deleted in afterAll.
+// the same transaction (P-1288); a lapsed owner or admin writes neither, in any group (DEC-031,
+// P-1306). Each refusal of the card reaches `POST /v1/meetups` as a declared problem (P-1310).
+// Fixtures go in through the owner and are deleted in afterAll.
 
 const memberUrl = process.env.DATABASE_URL;
 const ownerUrl = process.env.DATABASE_MIGRATION_URL;
@@ -24,11 +42,13 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
   const users: string[] = [];
   let venue = '';
   let n = 0;
+  // A group event's creator posts its card, so they hold groups.post (MOD-12 rule 10, P-1306); the
+  // DEC-031 test below reads the real plans instead.
+  const posting = {
+    resolve: () => Promise.resolve({ entitlements: { 'groups.post': true } }),
+  } as never;
   const meetups = () =>
-    createMeetups({
-      store: postgresMeetupsStore(database),
-      entitlements: { resolve: () => Promise.resolve({ entitlements: {} }) } as never,
-    });
+    createMeetups({ store: postgresMeetupsStore(database), entitlements: posting });
 
   const person = async (verified = true) => {
     n += 1;
@@ -69,6 +89,11 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
       await owner`DELETE FROM group_members WHERE group_id IN (SELECT id FROM groups WHERE owner_id = ANY(${users}::uuid[]))`;
       await owner`DELETE FROM groups WHERE owner_id = ANY(${users}::uuid[])`;
       await owner`DELETE FROM blocks WHERE blocker_id = ANY(${users}::uuid[])`;
+      // P-1305's store plan, its event and grant.
+      await owner`DELETE FROM subscription_events WHERE subscription_id IN
+                    (SELECT id FROM subscriptions WHERE user_id = ANY(${users}::uuid[]))`;
+      await owner`DELETE FROM entitlement_grants WHERE user_id = ANY(${users}::uuid[])`;
+      await owner`DELETE FROM subscriptions WHERE user_id = ANY(${users}::uuid[])`;
       await owner`DELETE FROM role_history WHERE user_id = ANY(${users}::uuid[])`;
       await owner`DELETE FROM users WHERE id = ANY(${users}::uuid[])`;
     }
@@ -143,6 +168,54 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
         share_with_trusted: true,
       }),
     ).rejects.toMatchObject({ code: 'illegal_state' });
+  });
+
+  test('P-1305 (GAP-MOD10-101): an unverified member whose store Premium purchase was honoured and flagged is still refused a verification-gated action', async () => {
+    const [host, buyer] = [await person(), await person(false)];
+    const [group] = await owner<{ id: string }[]>`
+      INSERT INTO groups (owner_id, name, status, guidelines_accepted_at)
+      VALUES (${host}, ${`Flagged ${word}`}, 'active', now()) RETURNING id::text AS id`;
+    for (const [member, role] of [
+      [host, 'owner'],
+      [buyer, 'member'],
+    ] as const) {
+      await owner`
+        INSERT INTO group_members (group_id, user_id, role, status, joined_at)
+        VALUES (${group!.id}, ${member}, ${role}::group_role_t, 'active', now())`;
+    }
+    // As billing.sync leaves an unverified member's store purchase: granted, its event flagged.
+    const [price] = await owner<{ id: string }[]>`
+      SELECT pr.id::text AS id FROM prices pr JOIN products p ON p.id = pr.product_id
+       WHERE p.code = 'premium_monthly' AND pr.provider = 'app_store'
+       ORDER BY pr.version DESC LIMIT 1`;
+    const [sub] = await owner<{ id: string }[]>`
+      INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                 status, current_period_start, current_period_end)
+      VALUES (${buyer}, 'premium', ${price!.id}, 'app_store', ${`p1305.${run}`}, 'active',
+              now() - interval '1 day', now() + interval '29 days')
+      RETURNING id::text AS id`;
+    await owner`
+      INSERT INTO subscription_events (subscription_id, event, to_plan, details, occurred_at)
+      VALUES (${sub!.id}, 'created', 'premium',
+              ${JSON.stringify({ store: 'app_store', type: 'INITIAL_PURCHASE', review_flag: 'verification_required' })}::jsonb,
+              now())`;
+    await owner`
+      SELECT grant_entitlement(${buyer}::uuid, 'subscription'::grant_source_t, ${sub!.id}::uuid,
+                               'premium'::plan_t, now() - interval '1 day',
+                               now() + interval '29 days', 'test'::text)`;
+    const m = meetups();
+    const ev = await m.create(host, {
+      kind: 'group',
+      title: 'Flagged buyer',
+      venue_id: venue,
+      starts_at: inHours(72),
+      group_id: group!.id,
+      capacity: 10,
+      share_with_trusted: true,
+    });
+    await expect(
+      m.respond(buyer, ev.id, { status: 'going', added_to_calendar: false }),
+    ).rejects.toMatchObject({ code: 'verification_required' });
   });
 
   test('a group event: counts and the caller’s own RSVP only, a member blocked with the caller not counted (blocked pairs, MOD-12 rule 19); join rules through the service', async () => {
@@ -336,10 +409,16 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
   });
 
   // P-1288 (TRX-1062; GAP-MOD13-16, GAP-MOD12-42): the group event card.
-  const groupWith = async (host: string, members: [string, 'admin' | 'member'][] = []) => {
+  const groupWith = async (
+    host: string,
+    members: [string, 'admin' | 'member'][] = [],
+    postRule: 'premium_plus' | 'admins' = 'premium_plus',
+  ) => {
+    n += 1;
     const [group] = await owner<{ id: string }[]>`
-      INSERT INTO groups (owner_id, name, status, guidelines_accepted_at)
-      VALUES (${host}, ${`Cards ${word} ${n}`}, 'active', now()) RETURNING id::text AS id`;
+      INSERT INTO groups (owner_id, name, status, guidelines_accepted_at, post_rule)
+      VALUES (${host}, ${`Cards ${word} ${n}`}, 'active', now(), ${postRule}::group_post_rule_t)
+      RETURNING id::text AS id`;
     for (const [member, role] of [[host, 'owner'] as const, ...members]) {
       await owner`
         INSERT INTO group_members (group_id, user_id, role, status, joined_at)
@@ -388,7 +467,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
   const withCards = (frames: ReturnType<typeof spy>, cards?: GroupCardWrites) =>
     createMeetups({
       store: postgresMeetupsStore(database, cards),
-      entitlements: { resolve: () => Promise.resolve({ entitlements: {} }) } as never,
+      entitlements: posting,
       groupCards: frames.groupCards,
     });
 
@@ -418,6 +497,120 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
     expect(dateCards!.n).toBe(0);
     expect(frames.calls).toHaveLength(1);
     expect(await cardsOf(groupId)).toHaveLength(1);
+  });
+
+  // DEC-031 (P-1306, TRX-1080): the card is a post into the room, so its owner or admin creator
+  // passes the send's own check (assertMayPost, P-1304) in every group.
+  test('DEC-031 (P-1306): with the real entitlement read and plan roles, a lapsed owner or admin gets 403 entitlement (D15) in an admins-only and an everyone-posts group, and no meet-up or card is written; entitled, both create the meet-up and its card in both; a date is unchanged', async () => {
+    const [host, admin, a, b] = [await person(), await person(), await person(), await person()];
+    const adminsOnly = await groupWith(host, [[admin, 'admin']], 'admins');
+    const everyone = await groupWith(host, [[admin, 'admin']]);
+    const premium = (id: string) =>
+      setMemberRoleForTest(id, { role: 'CLASSIC', plan: 'premium' }, ownerUrl);
+    const lapse = (id: string) =>
+      setMemberRoleForTest(id, { role: 'ACTIVE', plan: 'free' }, ownerUrl);
+    const frames = spy();
+    // A fresh resolver per round: each round reads the plan as it stands.
+    const service = () =>
+      createMeetups({
+        store: postgresMeetupsStore(database),
+        entitlements: createEntitlementResolver({ source: postgresEntitlementSource(database) }),
+        groupCards: frames.groupCards,
+      });
+    const attempt = (actor: string, groupId: string, title: string) =>
+      service()
+        .create(actor, groupBody(groupId, title))
+        .then(
+          () => 'ok',
+          (error: unknown) =>
+            error instanceof ProblemError
+              ? [
+                  error.status,
+                  error.code,
+                  (error.details as { entitlement?: string }).entitlement ?? '',
+                  (error.details as { upsell?: string }).upsell ?? '',
+                ].join(' ')
+              : String(error),
+        );
+    const written = async (groupId: string) =>
+      (
+        await owner<{ meetups: number; cards: number }[]>`
+          SELECT (SELECT count(*)::int FROM meetups WHERE group_id = ${groupId}::uuid) AS meetups,
+                 (SELECT count(*)::int FROM group_messages
+                   WHERE group_id = ${groupId}::uuid AND kind = 'system') AS cards`
+      )[0];
+
+    for (const id of [host, admin, a]) await lapse(id);
+    const lapsed = {
+      owner: await attempt(host, adminsOnly, 'Lapsed owner'),
+      admin: await attempt(admin, adminsOnly, 'Lapsed admin'),
+    };
+    const afterRefusals = await written(adminsOnly);
+    const postedAfterRefusals = frames.calls.length;
+    // The send's own rule (P-1304): in an everyone-posts group groups.post decides too.
+    const lapsedEveryone = {
+      owner: await attempt(host, everyone, 'Lapsed owner'),
+      admin: await attempt(admin, everyone, 'Lapsed admin'),
+    };
+    const everyoneAfterRefusals = await written(everyone);
+    // Unchanged: a date.
+    const date = await service().create(a, {
+      kind: 'date',
+      title: 'Coffee',
+      venue_id: venue,
+      starts_at: inHours(24),
+      conversation_id: await chat(a, b),
+      share_with_trusted: true,
+    });
+
+    for (const id of [host, admin]) await premium(id);
+    const entitled = {
+      owner: await attempt(host, adminsOnly, 'Premium owner'),
+      admin: await attempt(admin, adminsOnly, 'Premium admin'),
+    };
+    const entitledEveryone = {
+      owner: await attempt(host, everyone, 'Premium owner'),
+      admin: await attempt(admin, everyone, 'Premium admin'),
+    };
+    const cards = await cardsOf(adminsOnly);
+    expect({
+      lapsed,
+      afterRefusals,
+      postedAfterRefusals,
+      lapsedEveryone,
+      everyoneAfterRefusals,
+      date: [date.kind, date.status],
+      entitled,
+      afterEntitled: await written(adminsOnly),
+      entitledEveryone,
+      afterEntitledEveryone: await written(everyone),
+      cards: cards.map((c) => [c.kind, c.sender_id, c.is_pinned]),
+    }).toEqual({
+      lapsed: {
+        owner: '403 entitlement groups.post D15',
+        admin: '403 entitlement groups.post D15',
+      },
+      afterRefusals: { meetups: 0, cards: 0 },
+      postedAfterRefusals: 0,
+      lapsedEveryone: {
+        owner: '403 entitlement groups.post D15',
+        admin: '403 entitlement groups.post D15',
+      },
+      everyoneAfterRefusals: { meetups: 0, cards: 0 },
+      date: ['date', 'proposed'],
+      entitled: { owner: 'ok', admin: 'ok' },
+      afterEntitled: { meetups: 2, cards: 2 },
+      entitledEveryone: { owner: 'ok', admin: 'ok' },
+      afterEntitledEveryone: { meetups: 2, cards: 2 },
+      cards: [
+        ['system', null, true],
+        ['system', null, true],
+      ],
+    });
+    const [creators] = await owner<{ by: string[] }[]>`
+      SELECT array_agg(created_by::text ORDER BY created_at) AS by FROM meetups
+       WHERE group_id = ${adminsOnly}::uuid`;
+    expect(creators!.by).toEqual([host, admin]);
   });
 
   test('cancelling a group event unpins its card in the cancel: by its creator, and by the owner for an admin’s event; a repeat changes nothing (P-1288, GAP-MOD12-42)', async () => {
@@ -491,6 +684,113 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
     expect(left).toEqual({ meetups: 0, rsvps: 0 });
     expect([...(await cardsOf(groupId))]).toEqual([]);
     expect(frames.calls).toEqual([]);
+  });
+
+  // P-1310 (TRX-1084): the card's refusals (0171, TRX-1062) are the route's, so `POST /v1/meetups`
+  // declares each. `create_meetup()` checks the group and the membership first, so the card's
+  // 403 and 409 come from a change that commits between those checks and the card: made here on
+  // the owner connection, just before the real card post. Every answer goes through the route, so
+  // the test preload's response check judges it too (P-0616).
+  test('POST /v1/meetups answers each card refusal as a declared problem, with neither written: 404 (a block with the owner), 403 group_role_required (the membership ended), 409 group_paused (the group was paused) (P-1310)', async () => {
+    const [host, blocked, leaver, pauser] = [
+      await person(),
+      await person(),
+      await person(),
+      await person(),
+    ];
+    const blockedIn = await groupWith(host, [[blocked, 'admin']]);
+    const leftIn = await groupWith(host, [[leaver, 'admin']]);
+    const pausedIn = await groupWith(host, [[pauser, 'admin']]);
+    await owner`INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${host}, ${blocked}, 'group')`;
+    // What commits between create_meetup()'s checks and the card, by group.
+    const between: Record<string, () => Promise<unknown>> = {
+      [leftIn]: () =>
+        owner`UPDATE group_members SET status = 'left', left_at = now()
+               WHERE group_id = ${leftIn}::uuid AND user_id = ${leaver}::uuid`,
+      [pausedIn]: () => owner`UPDATE groups SET status = 'paused' WHERE id = ${pausedIn}::uuid`,
+    };
+    const racing: GroupCardWrites = {
+      ...postgresGroupCardWrites,
+      post: async (tx, actorId, groupId, meetupId) => {
+        await between[groupId]?.();
+        return postgresGroupCardWrites.post(tx, actorId, groupId, meetupId);
+      },
+    };
+    const guards: MemberGuards = {
+      requireMember: () =>
+        createMiddleware<AppEnv>(async (c, next) => {
+          c.set('member', {
+            memberId: c.req.header('x-test-member')!,
+            sessionId: 's',
+            clientKind: 'app',
+          });
+          await next();
+        }),
+      requireRecentAuth: () => createMiddleware<AppEnv>(async (_c, next) => next()),
+    };
+    const quiet = {
+      debug: () => {},
+      info: () => {},
+      warn: () => {},
+      error: () => {},
+      child: () => quiet,
+    } as unknown as Logger;
+    const frames = spy();
+    const app = createRouter(surfaceContext('member')).basePath('/v1');
+    app.use('*', requestContext(quiet));
+    app.onError(errorHandler);
+    mountMeetupsRoutes(app, {
+      guards,
+      idempotency: createMemoryIdempotencyStore(),
+      meetups: createMeetups({
+        store: postgresMeetupsStore(database, racing),
+        entitlements: posting,
+        groupCards: frames.groupCards,
+      }),
+    });
+    const create = async (actor: string, groupId: string) => {
+      const res = await app.request('/v1/meetups', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'idempotency-key': crypto.randomUUID(),
+          'x-test-member': actor,
+        },
+        body: JSON.stringify(groupBody(groupId, 'Refused')),
+      });
+      const problem = (await res.clone().json()) as { type?: string };
+      return {
+        status: res.status,
+        code: problem.type?.slice(PROBLEM_TYPE_PREFIX.length),
+        // Against the authored contract: the status is declared, the body is a problem, and its
+        // code is one the route declares for the status.
+        violations: await violationsOf(meetupCreateRoute, res),
+      };
+    };
+    const written = async (groupId: string) =>
+      (
+        await owner<{ meetups: number; cards: number }[]>`
+          SELECT (SELECT count(*)::int FROM meetups WHERE group_id = ${groupId}::uuid) AS meetups,
+                 (SELECT count(*)::int FROM group_messages WHERE group_id = ${groupId}::uuid) AS cards`
+      )[0];
+
+    expect({
+      blocked: await create(blocked, blockedIn),
+      left: await create(leaver, leftIn),
+      paused: await create(pauser, pausedIn),
+      written: [await written(blockedIn), await written(leftIn), await written(pausedIn)],
+      frames: frames.calls,
+    }).toEqual({
+      blocked: { status: 404, code: 'not_found', violations: [] },
+      left: { status: 403, code: 'group_role_required', violations: [] },
+      paused: { status: 409, code: 'group_paused', violations: [] },
+      written: [
+        { meetups: 0, cards: 0 },
+        { meetups: 0, cards: 0 },
+        { meetups: 0, cards: 0 },
+      ],
+      frames: [],
+    });
   });
 
   test('a card the cancelling member cannot unpin leaves the cancel standing: a plain member is refused, a member who left finds none (P-1288)', async () => {

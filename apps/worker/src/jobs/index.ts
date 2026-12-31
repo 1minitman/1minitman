@@ -8,6 +8,7 @@ import {
   billingGrace,
   billingPeriodEnd,
   billingReconcile,
+  billingRenewalWatch,
   billingTrialReminder,
   briefingRefresh,
   entitlementsReconcile,
@@ -78,6 +79,7 @@ import {
   meetupSharesRetentionPart,
   notificationHistoryRetentionPart,
   supportRetentionPart,
+  securityIncidentsRetentionPart,
   vendorHealthChecksRetentionPart,
 } from '../retention/time-purges';
 import type { RetentionPart } from '../retention/parts';
@@ -164,6 +166,8 @@ export const retentionParts: RetentionPart[] = [
   meetupSharesRetentionPart(),
   // P-1289 (TRX-1063; GAP-MOD02-38): vendor probe results after 30 days.
   vendorHealthChecksRetentionPart(),
+  // P-1324 (TRX-1098; GAP-MOD17-14): security incidents 7 years after resolution, held ones kept.
+  securityIncidentsRetentionPart(),
   // P-0759 (TRX-536): privacy request evidence, closed or unattached.
   privacyEvidenceRetentionPart({
     storage: mediaStorageFromProcess,
@@ -267,6 +271,8 @@ export const jobs: JobDefinition[] = [
   webhooksRetry,
   // P-1285 (TRX-1059, GAP-MOD10-52): web cancels and downgrades end at the period end (0350).
   billingPeriodEnd,
+  // P-1292 (TRX-1066, GAP-MOD10-124): the backstop for web renewals whose webhook never came (0351).
+  billingRenewalWatch,
   // P-1037 (TRX-813): old and unverified webhook bodies emptied, daily (0305).
   webhooksScrub,
   // MOD-10-API-08b (P-0520): Flutterwave chargebacks, hourly, with the due alerts.

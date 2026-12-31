@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fg3Problems, scanFg3 } from '../packages/tokens/fg3-text.mjs';
 import { checkRecords, renderBoard } from './records.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -116,6 +117,12 @@ if (branch.startsWith('records-sweep-')) {
       'docs/1MM-LOG-01-PROGRESS.md: a records sweep leaves the board current (pnpm records:board).',
     );
 }
+
+// ---- 4. Light fg-3 text (P-1199, TRX-973; here by P-1213, TRX-987): every workspace's text use of
+// fg-3 is on packages/tokens/fg3-text.mjs's ALLOWED list, which records the background each sits on.
+// The tokens package's own test runs the same scan, but turbo may reuse that cached result when
+// only another workspace changed; this check is uncached, so a new use in any workspace fails here.
+problems.push(...fg3Problems(scanFg3(root)));
 
 if (problems.length > 0) {
   console.error(`Repository rules broken:\n${problems.map((p) => `  - ${p}`).join('\n')}`);

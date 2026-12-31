@@ -49,6 +49,17 @@ describe('the searches and their API queries', () => {
       sort: 'created_at:desc',
       limit: 50,
     });
+    // P-1305: the review-flag filter, any flag or one; nothing else.
+    expect(subscriptionSearch({ review_flag: 'any' })).toEqual({ review_flag: 'any' });
+    expect(subscriptionSearch({ review_flag: 'verification_required' })).toEqual({
+      review_flag: 'verification_required',
+    });
+    expect(subscriptionSearch({ review_flag: 'trial_already_used' })).toEqual({});
+    expect(subscriptionQuery({ review_flag: 'verification_required' })).toEqual({
+      review_flag: 'verification_required',
+      sort: 'created_at:desc',
+      limit: 50,
+    });
     expect(subscriptionQuery({})).toEqual({ sort: 'created_at:desc', limit: 50 });
     expect(subscriptionQuery({ status: 'active', oldest: true }, 'c1')).toEqual({
       status: 'active',

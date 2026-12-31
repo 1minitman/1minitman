@@ -3,7 +3,7 @@ import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { AppealForm, APPEAL_END_KEY, type AppealEnd } from '@/components/standing/appeal-form';
@@ -25,6 +25,7 @@ import {
 } from '@/lib/standing';
 import { usePreferencesStore } from '@/stores/preferences';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 
 type Translate = ReturnType<typeof useTranslate>;
 
@@ -115,7 +116,7 @@ export default function Suspended() {
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.H6">
       <KeyboardSafe>
-        <ScrollView contentContainerClassName="gap-4 px-4 pb-8">
+        <KeyboardScrollView contentContainerClassName="gap-4 px-4 pb-8">
           <Text variant="h2" accessibilityRole="header" className="mt-6" testID="h6.title">
             {t(banned ? 'h6.title.banned' : 'h6.title.suspended')}
           </Text>
@@ -197,7 +198,7 @@ export default function Suspended() {
             onPress={() => void signOut()}
             testID="h6.signOut"
           />
-        </ScrollView>
+        </KeyboardScrollView>
       </KeyboardSafe>
     </SafeAreaView>
   );

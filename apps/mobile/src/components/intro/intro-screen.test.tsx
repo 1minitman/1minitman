@@ -1,6 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo } from 'react-native';
+import {
+  AccessibilityInfo,
+  Keyboard,
+  ScrollView,
+  TextInput,
+  type ScrollViewInstance,
+} from 'react-native';
 import IntroScreen, { shownLeft } from '@/app/intro/[matchId]/index';
 import { armIntro, clearArmedIntros } from '@/lib/use-intro-session';
 import { discoveryCalls, type MatchSummary } from '@/lib/discovery';
@@ -149,6 +155,56 @@ test('waiting: opening the screen opens the intro; it says who it is waiting for
   expect(screen.getByTestId('screen.D6')).toBeOnTheScreen();
   expect(screen.getByTestId('intro.waiting')).toHaveTextContent(/Waiting for Amaka to join/);
   expect(screen.queryByTestId('d6-msg')).toBeNull();
+});
+
+test('P-1312: with the keyboard up, the message field and Send are scrolled into view', async () => {
+  const on: Record<string, (() => void)[]> = { keyboardDidShow: [], keyboardDidHide: [] };
+  jest.spyOn(Keyboard, 'addListener').mockImplementation((event, handler) => {
+    on[event]?.push(handler as () => void);
+    return { remove: jest.fn() } as unknown as ReturnType<typeof Keyboard.addListener>;
+  });
+  // P-1326 (TRX-1100): the shared KeyboardScrollView asks React Native which field is focused.
+  let focused: object | null = null;
+  jest
+    .spyOn(TextInput.State, 'currentlyFocusedInput')
+    .mockImplementation(() => focused as ReturnType<typeof TextInput.State.currentlyFocusedInput>);
+  jest
+    .spyOn(ScrollView.prototype, 'getInnerViewRef')
+    .mockImplementation(() => ({}) as ReturnType<ScrollViewInstance['getInnerViewRef']>);
+  const field = {
+    measureLayout: (_to: unknown, ok: (...n: number[]) => void) => ok(0, 300, 340, 96),
+  };
+  const toEnd = jest.spyOn(ScrollView.prototype, 'scrollToEnd').mockImplementation(() => {});
+  const emit = (event: string) => act(() => on[event]?.forEach((h) => h()));
+  const frame = () =>
+    act(() =>
+      fireEvent(screen.getByTestId('intro.scroll'), 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 400 } },
+      }),
+    );
+  await open();
+  // The keyboard without the message field focused: not scrolled.
+  await emit('keyboardDidShow');
+  await frame();
+  expect(toEnd).not.toHaveBeenCalled();
+  await emit('keyboardDidHide');
+  // iOS: the keyboard comes up for the field and the frame is already its new size.
+  focused = field;
+  await emit('keyboardDidShow');
+  expect(toEnd).toHaveBeenCalledWith({ animated: true });
+  // Android: the frame shrinks after the keyboard's event; the scroll follows it.
+  toEnd.mockClear();
+  await frame();
+  expect(toEnd).toHaveBeenCalledWith({ animated: true });
+  // Keyboard down, or the field left: the frame changing does not scroll.
+  toEnd.mockClear();
+  await emit('keyboardDidHide');
+  await frame();
+  await emit('keyboardDidShow');
+  focused = null;
+  await frame();
+  expect(toEnd).toHaveBeenCalledTimes(1);
+  jest.restoreAllMocks();
 });
 
 test('live: the ring and the time left as text; one message, then it shows as sent', async () => {

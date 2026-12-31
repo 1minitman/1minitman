@@ -20,9 +20,9 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
     );
 
   // 0164 (TRX-352) seeds `web_uploads.scan` ON CONFLICT DO NOTHING: 0138 (TRX-322) already has it.
-  test('registry and manifest equal the catalogue (94 rows: 66 baseline + 4 TRX-049 + 1 TRX-127 + 1 TRX-123 + 2 TRX-131 + 1 TRX-198 + 1 TRX-225 + 1 TRX-226 + 1 TRX-286 + 1 TRX-293 + 1 TRX-294 + 1 TRX-308 + 1 TRX-322 + 2 TRX-058 + 1 TRX-424 + 1 TRX-432 + 1 TRX-460 + 1 TRX-536 + 1 TRX-813 + 1 TRX-839 + 1 TRX-862 + 2 TRX-865 + 1 TRX-1059)', async () => {
+  test('registry and manifest equal the catalogue (95 rows: 66 baseline + 4 TRX-049 + 1 TRX-127 + 1 TRX-123 + 2 TRX-131 + 1 TRX-198 + 1 TRX-225 + 1 TRX-226 + 1 TRX-286 + 1 TRX-293 + 1 TRX-294 + 1 TRX-308 + 1 TRX-322 + 2 TRX-058 + 1 TRX-424 + 1 TRX-432 + 1 TRX-460 + 1 TRX-536 + 1 TRX-813 + 1 TRX-839 + 1 TRX-862 + 2 TRX-865 + 1 TRX-1059 + 1 TRX-1066)', async () => {
     const rows = await catalogued();
-    expect(rows).toHaveLength(94);
+    expect(rows).toHaveLength(95);
     const report = compareCatalogue(
       jobs.map((job) => job.name),
       pendingJobs,
@@ -44,6 +44,16 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
     }
   });
 
+  test('P-1334 (GAP-MOD00-32): every job keeps the retries it had, 2 after a 1 s first delay, until its row is edited', async () => {
+    for (const row of await catalogued()) {
+      expect({ name: row.name, limit: row.retryLimit, delay: row.retryDelaySeconds }).toEqual({
+        name: row.name,
+        limit: 2,
+        delay: 1,
+      });
+    }
+  });
+
   test('a registered job reads its own row', async () => {
     const catalogue = postgresCatalogue(database);
     expect(await catalogue.get('partitions.ensure')).toEqual({
@@ -52,6 +62,8 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
       isActive: true,
       runNowAllowed: true,
       isDestructive: false,
+      retryLimit: 2,
+      retryDelaySeconds: 1,
     });
     expect(await catalogue.get('no_such.job')).toBeUndefined();
   });
@@ -63,6 +75,20 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
       isActive: true,
       runNowAllowed: true,
       isDestructive: false,
+      retryLimit: 2,
+      retryDelaySeconds: 1,
+    });
+  });
+
+  test('billing.renewal_watch runs hourly at :40 and may be run on demand (migration 0351, TRX-1066)', async () => {
+    expect(await postgresCatalogue(database).get('billing.renewal_watch')).toEqual({
+      name: 'billing.renewal_watch',
+      cron: '40 * * * *',
+      isActive: true,
+      runNowAllowed: true,
+      isDestructive: false,
+      retryLimit: 2,
+      retryDelaySeconds: 1,
     });
   });
 
@@ -73,6 +99,8 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
       isActive: true,
       runNowAllowed: false,
       isDestructive: true,
+      retryLimit: 2,
+      retryDelaySeconds: 1,
     });
   });
 
@@ -84,6 +112,8 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
       isActive: true,
       runNowAllowed: true,
       isDestructive: false,
+      retryLimit: 2,
+      retryDelaySeconds: 1,
     });
     expect(await catalogue.get('partitions.retain')).toEqual({
       name: 'partitions.retain',
@@ -92,6 +122,8 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
       isActive: true,
       runNowAllowed: false,
       isDestructive: true,
+      retryLimit: 2,
+      retryDelaySeconds: 1,
     });
   });
 
@@ -102,6 +134,8 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
       isActive: true,
       runNowAllowed: true,
       isDestructive: false,
+      retryLimit: 2,
+      retryDelaySeconds: 1,
     });
   });
 });

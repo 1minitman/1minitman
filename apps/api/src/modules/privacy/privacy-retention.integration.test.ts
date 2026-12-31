@@ -263,9 +263,11 @@ describe.skipIf(!ready)('A36 Retention and Biometrics on PostgreSQL (MOD-16-API-
     // DB-06 §5's 30 rows, privacy request evidence (P-0759), MOD-12's deleted groups and old
     // invites (P-0765), and group post idempotency keys (P-0835), which DB-06 does not list.
     // P-1053 added the age-check ID rule (DB-06 §4); P-1070 the CMS media rule (DB-06 silent);
-    // P-1289 the vendor probe results rule ([DD §13], 30 days; DB-06 silent).
-    expect(RETENTION_REGISTRY).toHaveLength(37);
-    expect(new Set(RETENTION_REGISTRY.map((r) => r.id)).size).toBe(37);
+    // P-1289 the vendor probe results rule ([DD §13], 30 days; DB-06 silent); P-1324 the security
+    // incidents rule (MOD-17 plan §3.1, 7 years; DB-06 silent); P-1321
+    // the help votes rule ([TR §16.1], 24 months; DB-06 silent).
+    expect(RETENTION_REGISTRY).toHaveLength(39);
+    expect(new Set(RETENTION_REGISTRY.map((r) => r.id)).size).toBe(39);
     const names = [...new Set(RETENTION_REGISTRY.flatMap((r) => r.jobs))];
     const found = await owner<{ name: string }[]>`
       SELECT name FROM worker_jobs WHERE name = ANY (${`{${names.join(',')}}`}::text[])`;
@@ -274,8 +276,49 @@ describe.skipIf(!ready)('A36 Retention and Biometrics on PostgreSQL (MOD-16-API-
     const read = await createAdminRetentionReads(database).retention();
     expect(read.rules.map((r) => r.id)).toEqual(RETENTION_REGISTRY.map((r) => r.id));
     for (const job of read.rules.flatMap((r) => r.jobs)) {
-      expect(job.rows_affected).toBeNull();
       if (!read.runs_available) expect(job.failures_7d).toBeNull();
+    }
+  });
+
+  test("P-1333 (GAP-MOD16-56): rows affected come from retention.purge's last completed run, per rule", async () => {
+    // The queue schema is pg-boss's own, made by the worker; a database without it (CI's
+    // verify-db) answers no runs, and so no rows, for every job.
+    const [schema] = await owner<{ queue: string | null }[]>`
+      SELECT to_regclass('pgboss.queue')::text AS queue`;
+    if (!schema!.queue) {
+      const read = await createAdminRetentionReads(database).retention();
+      expect(read.runs_available).toBe(false);
+      expect(read.rules.flatMap((r) => r.jobs).every((j) => j.rows_affected === null)).toBe(true);
+      return;
+    }
+    // As the worker stores it: the job's output, counts per registry rule (`storableOutput`).
+    const queued = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM pgboss.queue WHERE name = 'retention.purge'`;
+    if (queued[0]!.n === 0)
+      await owner`SELECT pgboss.create_queue('retention.purge', '{"policy":"standard"}')`;
+    const id = crypto.randomUUID();
+    await owner`
+      INSERT INTO pgboss.job (id, name, data, state, created_on, started_on, completed_on, output)
+      VALUES (${id}::uuid, 'retention.purge', '{}', 'completed', now() + interval '1 day',
+              now() + interval '1 day', now() + interval '1 day',
+              '{"rows_affected":{"support":12,"auth_records":0}}')`;
+    try {
+      const read = await createAdminRetentionReads(database).retention();
+      const purge = (ruleId: string) =>
+        read.rules.find((r) => r.id === ruleId)!.jobs.find((j) => j.name === 'retention.purge');
+      expect(purge('support')?.rows_affected).toBe(12);
+      expect(purge('auth_records')?.rows_affected).toBe(0);
+      // A rule retention.purge serves that the run did not count, and a job that counts nothing yet.
+      const uncounted = read.rules.find(
+        (r) =>
+          r.jobs.some((j) => j.name === 'retention.purge') &&
+          !['support', 'auth_records'].includes(r.id),
+      )!;
+      expect(uncounted.jobs.find((j) => j.name === 'retention.purge')?.rows_affected).toBeNull();
+      const other = read.rules.flatMap((r) => r.jobs).find((j) => j.name !== 'retention.purge')!;
+      expect(other.rows_affected).toBeNull();
+    } finally {
+      await owner`DELETE FROM pgboss.job WHERE id = ${id}::uuid`;
     }
   });
 
@@ -416,7 +459,7 @@ describe.skipIf(!ready)('A36 Retention and Biometrics through the app (MOD-16-AP
     const retention = await get(officer, '/privacy/retention');
     expect(retention.status).toBe(200);
     const body = (await retention.json()) as { rules: unknown[]; checks: { id: string }[] };
-    expect(body.rules).toHaveLength(37);
+    expect(body.rules).toHaveLength(39);
     expect(body.checks.map((c) => c.id)).toEqual(RETENTION_CHECKS.map((c) => c.id));
     const biometrics = await get(officer, '/privacy/biometrics');
     expect(biometrics.status).toBe(200);

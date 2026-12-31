@@ -112,6 +112,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 50,
     group: 'admin',
   },
+  'admin.display_timezone': {
+    valueType: 'string',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'admin',
+  },
   'admin.export_link_ttl_minutes': {
     valueType: 'int',
     isPublic: false,
@@ -544,6 +553,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 100,
     group: 'analytics',
   },
+  'analytics.overview_ranges_days': {
+    valueType: 'json',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'analytics',
+  },
   'app.recommended_update_snooze_days': {
     valueType: 'int',
     isPublic: true,
@@ -785,6 +803,15 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
+    group: 'billing',
+  },
+  'billing.web_renewal_buffer_hours': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'hours',
+    min: 0,
+    max: 72,
     group: 'billing',
   },
   'block.rematch_hours': {
@@ -1491,6 +1518,15 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
+    group: 'intro',
+  },
+  'intro.extended_seconds': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'seconds',
+    min: 30,
+    max: 300,
     group: 'intro',
   },
   'intro.seconds': {

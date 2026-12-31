@@ -1008,7 +1008,7 @@
         "x-rate-limit-policy": null,
         "x-admin-permission": "privacy.legal_holds",
         "summary": "Release a legal hold",
-        "description": "Rule 27. An approval request (202) under `privacy.legal_holds` to release a `live` hold, or a `pending_approval` hold whose placement request expired undecided (an abandoned request must not keep a member’s data forever; coordinator, 20 Dec 2026). The hold protects until a second admin approves; then it is `released`, with the requester as `released_by` and the note as `release_note`. 404 when there is no such hold; 409 `illegal_state` when it cannot be released (already released or rejected, or its placement still waits for a decision). Changing `review_at` is not offered (GAP-MOD16-52). Audited as `privacy.legal_hold.release.request`, then `privacy.legal_hold.release`.",
+        "description": "Rule 27. An approval request (202) under `privacy.legal_holds` to release a `live` hold, or a `pending_approval` hold whose placement request expired undecided (an abandoned request must not keep a member’s data forever; coordinator, 20 Dec 2026). The hold protects until a second admin approves; then it is `released`, with the requester as `released_by` and the note as `release_note`. 404 when there is no such hold; 409 `illegal_state` when it cannot be released (already released or rejected, or its placement still waits for a decision). A new review date is `POST /privacy/legal-holds/{id}/review-date`. Audited as `privacy.legal_hold.release.request`, then `privacy.legal_hold.release`.",
         "parameters": [
           {
             "schema": {
@@ -1042,6 +1042,190 @@
         "responses": {
           "202": {
             "description": "Sent for approval; the hold still protects.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminApprovalAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
+            "x-problem-codes": [
+              "idempotency_key_required",
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "device_required",
+              "permission"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/privacy/legal-holds/{id}/review-date": {
+      "post": {
+        "tags": [
+          "Admin privacy"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "x-admin-permission": "privacy.legal_holds",
+        "summary": "Change a legal hold’s review date",
+        "description": "Rule 27 (P-1322, GAP-MOD16-52). An approval request (202) under `privacy.legal_holds`, the same path as placing, for a new `review_at` on a `live` hold; it must be in the future when asked (422) and again when the approved change runs. The hold keeps its placing approval. 404 when there is no such hold; 409 `illegal_state` when it is not live (released, rejected, or its placement still waits for a decision). Audited as `privacy.legal_hold.review_update.request`, then `privacy.legal_hold.review_update` with the old and new date.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminLegalHoldReviewDate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Sent for approval; the hold keeps its review date until then.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4801,7 +4985,8 @@
           "report",
           "conversation",
           "contact_submission",
-          "job_application"
+          "job_application",
+          "security_incident"
         ]
       },
       "LegalHoldStatus": {
@@ -4878,6 +5063,31 @@
         },
         "required": [
           "release"
+        ],
+        "additionalProperties": false
+      },
+      "AdminLegalHoldReviewDate": {
+        "type": "object",
+        "properties": {
+          "review_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The new review date, in the future (rule 27)."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 2000,
+            "description": "Why the date changes (5–2000 characters): the request’s reason."
+          },
+          "approver_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "review_at",
+          "reason"
         ],
         "additionalProperties": false
       },
@@ -5539,8 +5749,12 @@
             "minimum": 0
           },
           "rows_affected": {
-            "type": "null",
-            "description": "Not recorded by any job yet (GAP-MOD16-56): always null."
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The rows the last run affected for this rule, from the count the job stores with its completed run (P-1333, GAP-MOD16-56). Null when the last run did not complete or did not count this rule: so far only `retention.purge` counts (P-1336 adds the others)."
           }
         },
         "required": [

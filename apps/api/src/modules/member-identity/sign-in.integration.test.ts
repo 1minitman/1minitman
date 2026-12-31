@@ -1268,6 +1268,47 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     expect(own.status).toBe(204);
   });
 
+  // P-1332 (TRX-1106): an address that is not one is stored as null, and the request goes on.
+  test('P-1332: a malformed caller address signs in; the device, attempts, session, code and not_me reset keep no address', async () => {
+    // Five parts: it passes the old character filter, but it is not an address.
+    const bad = `198.18.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}.7`;
+    const key = sha(bad);
+    redisKeys.add(`rl:login.ip:${key}`).add(`lock:login.ip:${key}`);
+    const from = { 'cf-connecting-ip': bad };
+    const { id, email } = await newMember();
+    const first = await signInNewDevice(email, `device-${run}-p1332a`, from);
+    await signInNewDevice(email, `device-${run}-p1332b`, from);
+    const [challenge] = await admin.db.execute<{ id: string }>(sql`
+      SELECT c.id::text AS id FROM new_device_challenges c JOIN devices d ON d.id = c.device_id
+       WHERE c.user_id = ${id}::uuid
+         AND d.fingerprint_hash = ${Buffer.from(sha(`device-${run}-p1332b`), 'hex')}`);
+    const answered = await post(
+      `/me/security/sign-ins/${challenge!.id}/answer`,
+      { answer: 'not_me' },
+      { ...from, authorization: `Bearer ${first.access_token}` },
+    );
+    expect(answered.status).toBe(204);
+    const [rows] = await admin.db.execute<Record<string, number>>(sql`
+      SELECT (SELECT count(*)::int FROM devices WHERE user_id = ${id}::uuid) AS devices,
+             (SELECT count(last_ip)::int FROM devices WHERE user_id = ${id}::uuid) AS device_ips,
+             (SELECT count(*)::int FROM login_attempts WHERE user_id = ${id}::uuid) AS attempts,
+             (SELECT count(ip)::int FROM login_attempts WHERE user_id = ${id}::uuid) AS attempt_ips,
+             (SELECT count(*)::int FROM sessions WHERE user_id = ${id}::uuid) AS sessions,
+             (SELECT count(ip)::int FROM sessions WHERE user_id = ${id}::uuid) AS session_ips,
+             (SELECT count(*)::int FROM otp_challenges WHERE user_id = ${id}::uuid) AS codes,
+             (SELECT count(ip)::int FROM otp_challenges WHERE user_id = ${id}::uuid) AS code_ips,
+             (SELECT count(*)::int FROM password_resets
+               WHERE user_id = ${id}::uuid AND source = 'not_me') AS resets,
+             (SELECT count(requested_ip)::int FROM password_resets
+               WHERE user_id = ${id}::uuid) AS reset_ips`);
+    // Every row was written, and none of them holds an address.
+    expect(rows).toMatchObject({ device_ips: 0, attempt_ips: 0, session_ips: 0, code_ips: 0 });
+    expect(rows!.reset_ips).toBe(0);
+    for (const written of ['devices', 'attempts', 'sessions', 'codes', 'resets'] as const) {
+      expect(rows![written]).toBeGreaterThan(0);
+    }
+  });
+
   test('PM6 not_me ends every session, retires the password and is answered once', async () => {
     const { id, email } = await newMember();
     const first = await signInNewDevice(email, `device-${run}-h`);

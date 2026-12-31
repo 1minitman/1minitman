@@ -3,7 +3,6 @@ import { useEffect } from 'react';
 import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { type AppError } from '@/lib/errors';
-import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { reportError } from '@/lib/sentry';
@@ -35,9 +34,8 @@ export const StartFailed = ({ error, onRetry }: StartFailedProps) => {
         </View>
         <View className="max-w-[320px] gap-2">
           <Text accessibilityRole="alert" className="text-center" testID="splash.failed.message">
-            {fillMessage(errorText(t, error), {
-              request_id: error.requestId ?? '–',
-            })}
+            {/* P-1335 (TRX-1109): with no reference, the words that name none. */}
+            {errorText(t, error)}
           </Text>
           {error.requestId === null ? null : (
             <Text

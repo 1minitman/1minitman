@@ -1,4 +1,8 @@
-import { ADMIN_SEARCH_QUERY_MAX, ADMIN_SEARCH_QUERY_MIN } from '@1minitman/contracts';
+import {
+  ADMIN_NOTICE_LINKS,
+  ADMIN_SEARCH_QUERY_MAX,
+  ADMIN_SEARCH_QUERY_MIN,
+} from '@1minitman/contracts';
 import { DEFAULT_LOCALE, translate } from '@1minitman/i18n';
 import { t, type MessageKey } from './i18n';
 import { problemOf } from './problem';
@@ -104,3 +108,31 @@ export const moveActive = (active: number, count: number, step: 1 | -1): number 
  */
 export const internalLink = (link: string | null | undefined): string | undefined =>
   typeof link === 'string' && /^\/(?![/\\])/.test(link) ? link : undefined;
+
+/**
+ * GAP-MOD00-31 (P-1316, TRX-1090): notice types the console words from the catalogue rather than
+ * showing the row's title, which for them is data (for `job.failed`, the job's name). A notice
+ * of such a type with no link (one raised before its writer set it) opens the same page.
+ */
+const WORDED_NOTICES: Record<string, { title: MessageKey; body: MessageKey; link: string }> = {
+  'job.failed': {
+    title: 'admin.notifications.job_failed_title',
+    body: 'admin.notifications.job_failed_body',
+    link: ADMIN_NOTICE_LINKS.jobs(),
+  },
+};
+
+const wordedNotice = (type: string) =>
+  Object.hasOwn(WORDED_NOTICES, type) ? WORDED_NOTICES[type] : undefined;
+
+/** A notice's title and body as the console shows them. */
+export const noticeText = (notice: { type: string; title: string; body: string | null }) => {
+  const worded = wordedNotice(notice.type);
+  return worded
+    ? { title: t(worded.title, { job: notice.title }), body: t(worded.body) }
+    : { title: notice.title, body: notice.body };
+};
+
+/** Where opening a notice goes: its own internal link, else its type's page, else nowhere. */
+export const noticeLink = (notice: { type: string; link: string | null }): string | undefined =>
+  internalLink(notice.link) ?? wordedNotice(notice.type)?.link;

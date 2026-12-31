@@ -12,12 +12,14 @@ import { createLogger } from '../../platform/logger';
 import {
   createPolicyStore,
   createRedisRateLimiter,
+  ipCounterKey,
   postgresPolicySource,
+  rateLimitKeys,
   type RateLimits,
 } from '../../platform/rate-limit';
 import type { CodePhoneSender } from './application/member-sign-in';
 import type { SimSwapSignal } from './application/sim-swap';
-import { destinationHash } from './domain/otp';
+import { destinationHash, OTP_VERIFY_IP_POLICY } from './domain/otp';
 import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
@@ -52,6 +54,26 @@ const run = crypto.randomUUID().replaceAll('-', '').slice(0, 12);
 /** A test address per run (RFC 2544 benchmark range), so the per-IP policy counts this run alone. */
 const IP = `198.18.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
+// P-1317 (TRX-1091; merge-group run 52760557807): a case's own address and every number come from
+// a counter over a per-run base, never a fresh random draw. Random draws could hand a later case
+// the address the 20-starts case had used up, and its start answered 429 from
+// `otp.phone_start.ip`. The base only keeps runs apart; inside a run no two draws repeat.
+const IP_BASE = randomInt(0, 65_536 - 1_024);
+let ipCount = 0;
+/** The next address in 198.19.0.0/16 (RFC 2544) that no other case in this run uses. */
+const nextIp = () => {
+  ipCount += 1;
+  const k = IP_BASE + ipCount;
+  return `198.19.${k >> 8}.${k & 255}`;
+};
+const NUMBER_BASE = randomInt(1_000_000, 9_999_999 - 100_000);
+let numberCount = 0;
+/** Every Redis key the per-address policies of these routes keep for `ip`, hashed as they are. */
+const ipLimitKeys = (ip: string) =>
+  ['otp.phone_start.ip', OTP_VERIFY_IP_POLICY].flatMap((policy) => {
+    const { counter, lock } = rateLimitKeys(policy, sha(ipCounterKey(ip)));
+    return [counter, lock];
+  });
 
 /** The codes the fake sender was asked to send, newest last. */
 const banDevice = async (db: Database, hash: string) => {
@@ -82,10 +104,7 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
   let rateLimits: RateLimits;
   const members: string[] = [];
   const numbers: string[] = [];
-  const redisKeys = new Set<string>([
-    `rl:otp.phone_start.ip:${IP}`,
-    `lock:otp.phone_start.ip:${IP}`,
-  ]);
+  const redisKeys = new Set<string>(ipLimitKeys(IP));
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
   const access = createAccessTokens(
     accessTokenKeysFromEnv({
@@ -169,9 +188,23 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
     return `${what}-${run}-${n}`;
   };
 
+  /**
+   * An address of the case's own (`nextIp`), so the per-IP policies never add up across cases.
+   * Its counters are cleared first, so a key left by an earlier run cannot count here either.
+   */
+  const freshIp = async () => {
+    const ip = nextIp();
+    for (const key of ipLimitKeys(ip)) {
+      redisKeys.add(key);
+      await redis.del(key);
+    }
+    return ip;
+  };
+
   /** A synthetic number, with every Redis key its codes may leave. */
   const number = () => {
-    const e164 = `+2340000${randomInt(1_000_000, 9_999_999)}`;
+    numberCount += 1;
+    const e164 = `+2340000${NUMBER_BASE + numberCount}`;
     numbers.push(e164);
     const hash = destinationHash('sms', e164);
     redisKeys.add(otpCooldownKey(hash));
@@ -216,6 +249,7 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
     const policies = createPolicyStore(postgresPolicySource(database));
     await policies.reload();
     rateLimits = { policies, limiter: createRedisRateLimiter(redis) };
+    for (const key of ipLimitKeys(IP)) await redis.del(key);
     current = appWith(true);
   });
 
@@ -266,8 +300,7 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
     const member = await phoneMember();
     const deviceId = fresh('device');
     // Its own address: one more start from the run's address would pass its per-IP budget.
-    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-    redisKeys.add(`rl:otp.phone_start.ip:${ip}`).add(`lock:otp.phone_start.ip:${ip}`);
+    const ip = await freshIp();
     current = appWith(true, ip);
     let unban: () => Promise<unknown> = () => Promise.resolve();
     try {
@@ -383,8 +416,7 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
   // not carry phone sign-in over. SIM swap is GAP-MOD03-77.
   /** Runs `body` on an app with an address of its own, outside the file's 20-an-hour budget. */
   const ownAddress = async (body: () => Promise<void>) => {
-    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-    redisKeys.add(`rl:otp.phone_start.ip:${ip}`).add(`lock:otp.phone_start.ip:${ip}`);
+    const ip = await freshIp();
     current = appWith(true, ip);
     try {
       await body();
@@ -530,8 +562,7 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
   test(
     '20 starts an hour from one address; the 21st is 429 (GAP-MOD03-37)',
     async () => {
-      const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-      redisKeys.add(`rl:otp.phone_start.ip:${ip}`).add(`lock:otp.phone_start.ip:${ip}`);
+      const ip = await freshIp();
       const here = appWith(true, ip);
       for (let i = 0; i < 20; i += 1) {
         expect((await start(number(), {}, here)).status).toBe(202);
@@ -545,8 +576,7 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
   // MOD-03-API-followup-web-cookie-mode-remaining (P-0211; rule 28, TRX-145, closes GAP-MOD03-80):
   // phone verify answers the web app in cookie mode, as L1 and L3 do.
   test('web mode: verify sets the refresh cookie, answers no refresh token, and it refreshes', async () => {
-    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-    redisKeys.add(`rl:otp.phone_start.ip:${ip}`).add(`lock:otp.phone_start.ip:${ip}`);
+    const ip = await freshIp();
     current = appWith(true, ip, {
       web: { appEnv: 'staging', allowedOrigins: ['https://pay.example.test'] },
     });
@@ -676,12 +706,6 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
   describe('the SIM-swap signal and the production block (rule 15; GAP-MOD03-77)', () => {
     /** Numbers the stub vendor reports as swapped; `down` makes every check throw. */
     const swappedNumbers = new Set<string>();
-    /** Each test starts from its own address, so the per-IP policy never adds up across them. */
-    const freshIp = () => {
-      const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-      redisKeys.add(`rl:otp.phone_start.ip:${ip}`).add(`lock:otp.phone_start.ip:${ip}`);
-      return ip;
-    };
     let down = false;
     const asked: string[] = [];
     const vendor: SimSwapSignal = {
@@ -719,7 +743,7 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
     test('a recent swap at start: the same 202, no SMS, and the number stops signing in', async () => {
       const member = await phoneMember();
       swappedNumbers.add(member.e164);
-      current = appWith(true, freshIp(), { simSwap: vendor });
+      current = appWith(true, await freshIp(), { simSwap: vendor });
       try {
         const before = sent.length;
         const started = await start(member.e164);
@@ -740,7 +764,7 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
 
     test('a swap found at verify: 410, no session, and the number stops signing in', async () => {
       const member = await phoneMember();
-      current = appWith(true, freshIp(), { simSwap: vendor });
+      current = appWith(true, await freshIp(), { simSwap: vendor });
       try {
         const started = await start(member.e164);
         // No swap yet: the code is sent once the check has answered.
@@ -757,7 +781,7 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
     });
 
     test('a signal that cannot answer fails closed: no SMS at start, 503 at verify', async () => {
-      current = appWith(true, freshIp(), { simSwap: vendor });
+      current = appWith(true, await freshIp(), { simSwap: vendor });
       try {
         const blind = await phoneMember();
         down = true;
@@ -787,7 +811,7 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
     test('production without a vendor: both routes 404 feature_disabled, nothing written', async () => {
       const member = await phoneMember();
       for (const simSwap of [undefined, { vendor: null, recentSwap: vendor.recentSwap }]) {
-        current = appWith(true, freshIp(), {
+        current = appWith(true, await freshIp(), {
           appEnv: 'production',
           ...(simSwap ? { simSwap } : {}),
         });
@@ -819,7 +843,7 @@ describe.skipIf(!ready)('phone sign-in through the routes (MOD-03-API-07)', () =
       ];
       for (const { appEnv, simSwap } of cases) {
         const member = await phoneMember();
-        current = appWith(true, freshIp(), { appEnv, ...(simSwap ? { simSwap } : {}) });
+        current = appWith(true, await freshIp(), { appEnv, ...(simSwap ? { simSwap } : {}) });
         try {
           const started = await start(member.e164);
           expect(started.status).toBe(202);

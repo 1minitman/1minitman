@@ -49,7 +49,8 @@ export const ADMIN_NOTICE_LINKS = {
   admin: (id: string) => `/access/admins/${id}`,
   /**
    * `db.default_partition`, `safety.checkin_escalate_stale` (P-1089): the Jobs page (A31), where
-   * `partitions.ensure` and `checkin.escalate` are run and switched.
+   * `partitions.ensure` and `checkin.escalate` are run and switched. `job.failed` (P-1316): the
+   * same page, with the job's last error.
    */
   jobs: () => '/platform/jobs',
   /** `webhooks.signature_spike` (P-1099): the webhook health page (A31i). */

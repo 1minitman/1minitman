@@ -5,7 +5,7 @@ import postgres from 'postgres';
 import { createBillingPeriodEnd } from '../jobs/billing-jobs';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
-import { runBillingPeriodEnd, setPeriodEndBatchForTest } from './period-end';
+import { runBillingPeriodEnd } from './period-end';
 import { BillingSyncRefusal } from './sync-common';
 import { applyUncancel } from './web-billing-handoffs';
 
@@ -104,7 +104,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.period_end (P-128
     return row!.id;
   };
 
-  const run = (users: string[], at: Date = new Date(), notified: string[] = []) =>
+  const run = (users: string[], at: Date = new Date(), notified: string[] = [], batch?: number) =>
     runBillingPeriodEnd(
       {
         database: worker,
@@ -112,7 +112,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.period_end (P-128
         now: () => at,
         notify: (m) => (notified.push(m), Promise.resolve()),
       },
-      { onlyUsers: users },
+      { onlyUsers: users, ...(batch ? { batch } : {}) },
     );
 
   const state = async (id: string) => {
@@ -318,14 +318,9 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.period_end (P-128
   });
 
   test('a page smaller than the due rows still ends every one', async () => {
-    setPeriodEndBatchForTest(2);
-    try {
-      const users = [await member(), await member(), await member()];
-      for (const u of users) await plan(u, { ends: new Date(Date.now() - HOUR) });
-      expect(await run(users)).toEqual({ cancels: 3, downgrades: 0, busy: 0 });
-    } finally {
-      setPeriodEndBatchForTest(200);
-    }
+    const users = [await member(), await member(), await member()];
+    for (const u of users) await plan(u, { ends: new Date(Date.now() - HOUR) });
+    expect(await run(users, new Date(), [], 2)).toEqual({ cancels: 3, downgrades: 0, busy: 0 });
   });
 
   test('race: two runs at once end each row once and send N17 once', async () => {

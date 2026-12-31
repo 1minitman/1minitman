@@ -1,8 +1,10 @@
 import { enqueueNotification, withWorkerTx, type Database, type Tx } from '@1minitman/db';
 import { formatMediumDate } from '@1minitman/i18n';
 import { sql } from 'drizzle-orm';
+import type { FailureNotifier } from '../platform/failure-notifier';
 import type { Logger } from '../platform/logger';
 import { planName } from './member-copy';
+import { unconfirmedGrace } from './renewal-unconfirmed';
 
 // `billing.grace` (MOD-10-WRK-01, P-0521; plan §4.2, §4.3 rule 9; TRX-309). A renewal that failed
 // leaves the subscription in `grace` until `grace_ends_at` (`billing.grace_days` of full access,
@@ -18,6 +20,10 @@ import { planName } from './member-copy';
 // The grace grant already ends at `grace_ends_at` (P-0508's `endOfAccess`), so access has ended in
 // the resolver whatever this job does: it makes the stored state and the role match, and needs no
 // provider re-query (rule 3). An erased member's access is ended, but nothing is sent to them.
+// P-1313 (TRX-1087): a web plan that went into grace as `renewal_unconfirmed` (Flutterwave could not
+// be asked) is held at the end of grace until `billing.renewal_watch` has had Flutterwave's answer:
+// no lapse, no stop at Flutterwave, no N17, and one alert (`renewal_unconfirmed:<row>`). Its grace
+// grant has ended all the same, so the member is on Free meanwhile; a late charge recovers it.
 
 /** Subscriptions considered per pass and run. */
 export let GRACE_BATCH = 200;
@@ -33,6 +39,12 @@ const DAY_MS = 86_400_000;
 const STORES = new Set(['app_store', 'google_play']);
 
 export interface GraceDeps {
+  /**
+   * P-1292 (ruling 9): told once when a web plan whose renewal never came (Flutterwave still showed
+   * it active) ends its grace; P-1313: and once when one Flutterwave could not be asked about is
+   * held at the end of grace. Absent, nothing is raised.
+   */
+  notifier?: FailureNotifier;
   database: Database;
   logger: Logger;
   /** After the lapse's commit: clears `ent:{member}` and publishes `entitlements.changed`. */
@@ -49,6 +61,8 @@ export interface GraceOutcome {
   reminded: number;
   lapsed: number;
   onHold: number;
+  /** P-1313: `renewal_unconfirmed` rows past the end of grace, held until Flutterwave answers. */
+  held: number;
 }
 
 /** `billing.grace_days`: a whole number from 1 to 30, or the job fails (never a guess). */
@@ -112,7 +126,7 @@ const lapseOne = async (
   database: Database,
   id: string,
   now: Date,
-): Promise<{ memberId: string; state: 'lapsed' | 'on_hold' } | null> =>
+): Promise<{ memberId: string; state: 'lapsed' | 'on_hold'; silent: boolean } | null> =>
   withWorkerTx(database, async (tx) => {
     const [row] = await tx.execute<GraceRow>(sql`
       SELECT s.id::text AS id, s.user_id::text AS user_id, s.plan_code::text AS plan,
@@ -141,6 +155,31 @@ const lapseOne = async (
     for (const grant of live) {
       await tx.execute(sql`SELECT revoke_entitlement(${grant.id}::uuid, 'grace_ended'::text)`);
     }
+    // P-1292 (TRX-1066; ruling 9): a web plan we end is stopped at Flutterwave too, through
+    // billing.sync's stop hand-off (`stop:<id>`, once per id), so Flutterwave cannot charge later for
+    // a plan we ended. One it already cancelled (three failed charges) counts as stopped.
+    let silent = false;
+    if (row.provider === 'flutterwave') {
+      const [web] = await tx.execute<{
+        provider_subscription_id: string | null;
+        silent: boolean;
+      }>(sql`
+        SELECT s.provider_subscription_id,
+               coalesce((SELECT e.details ->> 'reason' IN ('renewal_silent', 'renewal_unconfirmed')
+                           FROM subscription_events e
+                          WHERE e.subscription_id = s.id AND e.event = 'grace_started'
+                          ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1), false) AS silent
+          FROM subscriptions s WHERE s.id = ${id}::uuid`);
+      silent = web?.silent ?? false;
+      const providerId = web?.provider_subscription_id ?? null;
+      if (providerId && /^[0-9]+$/.test(providerId)) {
+        await tx.execute(sql`
+          INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
+          VALUES ('flutterwave', ${`stop:${providerId}`}, 'subscription.stop', true,
+                  ${JSON.stringify({ source: 'stop', data: { provider_subscription_id: providerId, member_id: row.user_id, customer_email: null } })}::jsonb)
+          ON CONFLICT (provider, event_id) DO NOTHING`);
+      }
+    }
     if (row.alive) {
       await enqueueNotification(tx, {
         templateCode: 'N17',
@@ -149,7 +188,7 @@ const lapseOne = async (
         dedupeKey: `n17:${id}:${new Date(row.grace_ends_at).toISOString()}`,
       });
     }
-    return { memberId: row.user_id, state };
+    return { memberId: row.user_id, state, silent };
   });
 
 /** One run: reminders first, then the ends of grace. */
@@ -169,7 +208,19 @@ export const runBillingGrace = async (
   const scoped = onlyUsers
     ? database.sql`AND s.user_id = ANY(${[...onlyUsers]}::uuid[])`
     : database.sql``;
-  const outcome: GraceOutcome = { reminded: 0, lapsed: 0, onHold: 0 };
+  const outcome: GraceOutcome = { reminded: 0, lapsed: 0, onHold: 0, held: 0 };
+  /** One `billing.renewal_watch` alert, keyed on the row (ruling 9; P-1313). */
+  const alert = async (jobId: string) => {
+    if (!deps.notifier) return;
+    await deps.notifier
+      .jobFailed({ job: 'billing.renewal_watch', jobId, reason: 'item_stuck' })
+      .catch((error: unknown) =>
+        deps.logger.warn('billing.grace could not raise a renewal alert', {
+          alert: jobId.slice(0, jobId.indexOf(':')),
+          error: error instanceof Error ? error.name : 'error',
+        }),
+      );
+  };
   const days = await graceDays(database);
 
   // Every subscription in grace is considered, page by page on (grace_ends_at, id), so the batch
@@ -201,11 +252,13 @@ export const runBillingGrace = async (
   }
 
   // Each lapse moves its row out of grace, so the same query is read until a page makes no
-  // progress (rows another run holds are skipped and stay for it).
+  // progress (rows another run holds are skipped and stay for it). Unconfirmed rows are held
+  // (P-1313), so they are left out here and never fill a page.
   for (;;) {
     const ended = await database.sql<{ id: string }[]>`
       SELECT s.id::text AS id FROM subscriptions s
-       WHERE s.status = 'grace' AND s.grace_ends_at <= ${now.toISOString()}::timestamptz ${scoped}
+       WHERE s.status = 'grace' AND s.grace_ends_at <= ${now.toISOString()}::timestamptz
+         AND NOT ${unconfirmedGrace(database.sql)} ${scoped}
        ORDER BY s.grace_ends_at, s.id LIMIT ${GRACE_BATCH}`;
     let progressed = 0;
     for (const { id } of ended) {
@@ -215,6 +268,8 @@ export const runBillingGrace = async (
       progressed += 1;
       if (done.state === 'lapsed') outcome.lapsed += 1;
       else outcome.onHold += 1;
+      // Ruling 9: Flutterwave said the plan was active, and we ended it: one alert, keyed on the row.
+      if (done.silent) await alert(`renewal_silent:${id}`);
       await deps.notify(done.memberId).catch(() => undefined);
       await deps.afterLapse(done.memberId, now).catch((error: unknown) =>
         deps.logger.warn('billing.grace lapse port failed', {
@@ -223,6 +278,29 @@ export const runBillingGrace = async (
       );
     }
     if (ended.length < GRACE_BATCH || progressed === 0) break;
+  }
+
+  // P-1313: the held rows, one alert each (the alert's key makes a later hour's call a no-op).
+  afterAt = null;
+  afterId = null;
+  for (;;) {
+    const held: { id: string; grace_ends_at: string }[] = await database.sql<
+      { id: string; grace_ends_at: string }[]
+    >`
+      SELECT s.id::text AS id, s.grace_ends_at::text AS grace_ends_at FROM subscriptions s
+       WHERE s.status = 'grace' AND s.grace_ends_at <= ${now.toISOString()}::timestamptz
+         AND ${unconfirmedGrace(database.sql)} ${scoped}
+         AND (${afterAt}::timestamptz IS NULL
+              OR (s.grace_ends_at, s.id) > (${afterAt}::timestamptz, ${afterId}::uuid))
+       ORDER BY s.grace_ends_at, s.id LIMIT ${GRACE_BATCH}`;
+    for (const { id } of held) {
+      if (signal?.aborted) return outcome;
+      outcome.held += 1;
+      await alert(`renewal_unconfirmed:${id}`);
+    }
+    if (held.length < GRACE_BATCH) break;
+    afterAt = held.at(-1)!.grace_ends_at;
+    afterId = held.at(-1)!.id;
   }
   return outcome;
 };

@@ -315,6 +315,64 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
     expect(s).toMatchObject({ status: 'live', untimed: true, ends_at: null });
   });
 
+  // P-1276 (TRX-1050; 0352): the members' own intro length (D17 Accessibility), decided when the
+  // minute starts. Either member's choice applies; untimed wins over extended.
+  const chooseTime = (userId: string, time: 'standard' | 'extended' | 'untimed') =>
+    admin.db.execute(sql`
+      INSERT INTO user_settings (user_id, intro_time) VALUES (${userId}::uuid, ${time}::intro_time_t)
+      ON CONFLICT (user_id) DO UPDATE SET intro_time = EXCLUDED.intro_time`);
+  const started = async (prefs: { a?: 'extended' | 'untimed'; b?: 'extended' | 'untimed' }) => {
+    const i = await intro();
+    if (prefs.a) await chooseTime(i.a, prefs.a);
+    if (prefs.b) await chooseTime(i.b, prefs.b);
+    await service().open(i.a, i.id);
+    return service().open(i.b, i.id);
+  };
+
+  test('P-1276: either member choosing more time gives the intro intro.extended_seconds; neither, intro.seconds', async () => {
+    double = presenceDouble();
+    await withSharedTablesLock(async () => {
+      await setConfig('intro.seconds', 45);
+      await setConfig('intro.extended_seconds', 150);
+      try {
+        for (const prefs of [{ a: 'extended' as const }, { b: 'extended' as const }]) {
+          const s = await started(prefs);
+          expect(s).toMatchObject({ status: 'live', untimed: false, duration_s: 150 });
+          expect(Date.parse(s.ends_at!) - Date.parse(s.started_at!)).toBe(150_000);
+        }
+        // Neither chose: as before.
+        const plain = await started({});
+        expect(plain).toMatchObject({ untimed: false, duration_s: 45 });
+      } finally {
+        await setConfig('intro.seconds', 60);
+        await setConfig('intro.extended_seconds', 120);
+      }
+    }, adminUrl);
+  });
+
+  test('P-1276: either member choosing no timer makes the intro untimed, even if the other chose more time', async () => {
+    double = presenceDouble();
+    for (const prefs of [
+      { a: 'untimed' as const },
+      { b: 'untimed' as const },
+      { a: 'extended' as const, b: 'untimed' as const },
+    ]) {
+      const s = await started(prefs);
+      expect(s).toMatchObject({ status: 'live', untimed: true, ends_at: null });
+    }
+  });
+
+  test('P-1276: the length is fixed when the minute starts; a later change does not move it', async () => {
+    double = presenceDouble();
+    const i = await intro();
+    await service().open(i.a, i.id);
+    const s = await service().open(i.b, i.id);
+    expect(s.untimed).toBe(false);
+    await chooseTime(i.a, 'untimed');
+    const again = await service().open(i.a, i.id);
+    expect(again).toMatchObject({ untimed: false, ends_at: s.ends_at, duration_s: s.duration_s });
+  });
+
   test('one text message each, only while live; the second is refused; both see it on open', async () => {
     double = presenceDouble();
     const waiting = await intro();

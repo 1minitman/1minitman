@@ -1,5 +1,6 @@
 import type { Database } from '@1minitman/db';
 import type { z } from 'zod';
+import type { ExclusiveGroup } from './exclusive-lock';
 import type { Logger } from './logger';
 
 /** What every job handler receives. Jobs depend on this, never on concrete clients. */
@@ -8,6 +9,11 @@ export interface JobContext {
   logger: Logger;
   /** Aborted when the worker stops (SIGTERM) or the attempt expires: stop at the next safe point. */
   signal?: AbortSignal;
+  /**
+   * P-1286: an exclusive job's check that it still holds its group's lock, called between batches;
+   * throws once the lock is lost, so the attempt fails and is retried. Absent on other jobs.
+   */
+  lockAlive?: () => Promise<void>;
 }
 
 /**
@@ -31,7 +37,48 @@ export interface JobDefinition<Payload extends object = object> {
    * below the lease (TRX-118), so an attempt is stopped before another can take its work over.
    */
   expireInSeconds?: number;
-  handle(payload: Payload, context: JobContext): Promise<void>;
+  /**
+   * P-1286 (TRX-1060): never run at the same time as another attempt of the group, this job's
+   * own included: the attempt runs under the group's lock (`platform/exclusive-lock.ts`) and is
+   * retried by the queue while another holds it.
+   */
+  exclusive?: ExclusiveGroup;
+  /**
+   * P-1333 (TRX-1107; GAP-MOD16-56): what the handler resolves with is stored as the completed
+   * job's pg-boss `output` (`pgboss.job.output`), so a read can show what the last run did. Counts
+   * and ids only, never row data: the output is kept with the job.
+   */
+  handle(payload: Payload, context: JobContext): Promise<JobOutput | void>;
 }
+
+/** A completed job's output: plain JSON (P-1333). */
+export type JobOutput = Record<string, unknown>;
+
+/**
+ * P-1333 (GAP-MOD16-56): the output a retention job completes with, the rows it affected per
+ * retention registry rule (`RETENTION_REGISTRY` ids). The Retention read shows each rule's count
+ * for the job's last completed run.
+ */
+export interface RetentionOutput extends JobOutput {
+  rows_affected: Record<string, number>;
+}
+
+/**
+ * The output to store for a handler's result, or undefined. Only a retention output is stored,
+ * rebuilt from its whole non-negative counts: a handler that happens to resolve with anything
+ * else (a row, a message) never has it written to the queue.
+ */
+export const storableOutput = (result: unknown): RetentionOutput | undefined => {
+  if (!result || typeof result !== 'object') return undefined;
+  const rows = (result as { rows_affected?: unknown }).rows_affected;
+  if (!rows || typeof rows !== 'object' || Array.isArray(rows)) return undefined;
+  const counts: Record<string, number> = {};
+  for (const [rule, value] of Object.entries(rows)) {
+    if (/^[a-z0-9_]{1,60}$/.test(rule) && Number.isSafeInteger(value) && (value as number) >= 0) {
+      counts[rule] = value as number;
+    }
+  }
+  return { rows_affected: counts };
+};
 
 export const defineJob = <Payload extends object = object>(job: JobDefinition<Payload>) => job;

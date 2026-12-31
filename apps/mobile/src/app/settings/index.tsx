@@ -38,6 +38,8 @@ import { useLoadState } from '@/lib/load-state';
 import { useIsOnline } from '@/lib/network';
 
 const THEMES = ['system', 'light', 'dark'] as const;
+// P-1308 (TRX-1082): the 1-Minute Intro length (P-1276's `intro_time`), standard first.
+const INTRO_TIMES = ['standard', 'extended', 'untimed'] as const;
 
 /**
  * D17 Settings (MOD-03-MOB-08b; board M-D17), the rows the API backs today. ACCOUNT shows the plan,
@@ -47,6 +49,7 @@ const THEMES = ['system', 'light', 'dark'] as const;
  * A row whose screen is not built opens nothing (`SETTINGS_LINKS`); a row with neither a screen nor
  * a value is not shown. Hidden until their APIs land (GAP-MOD03-104): DISCOVERY, NOTIFICATIONS,
  * read receipts, incognito, trusted contacts, privacy and data, language and delete account.
+ * ACCESSIBILITY (P-1308): the 1-Minute Intro length the member needs (STD-03 §7.4 rule 7).
  */
 export default function Settings() {
   const t = useTranslate();
@@ -328,6 +331,46 @@ export default function Settings() {
                     );
                   })}
                 </View>
+              </View>
+            </Section>
+            {/* P-1308 (TRX-1082; P-1276, GAP-MOD08-04): more time or no timer for the 1-Minute
+                Intro. Either member's choice applies to their intros; the other member is not
+                told why. One choice per row, so the labels wrap at large text. */}
+            <Section label={t('settings.accessibility')}>
+              <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel={t('settings.introTime')}
+                testID="settings.introTime"
+              >
+                <View className="px-3.5 pb-1 pt-2.5">
+                  <Text className="font-title">{t('settings.introTime')}</Text>
+                  <Text variant="body-sm" muted>
+                    {t('settings.introTimeHint')}
+                  </Text>
+                </View>
+                {INTRO_TIMES.map((time) => {
+                  const on = settings.data.intro_time === time;
+                  return (
+                    <Pressable
+                      key={time}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: on, disabled: offline }}
+                      disabled={offline}
+                      testID={`settings.introTime.${time}`}
+                      onPress={() => (on ? undefined : void save({ intro_time: time }))}
+                      className={`min-h-touch flex-row items-center gap-3 px-3.5 py-1.5 ${offline ? 'opacity-40' : ''}`}
+                    >
+                      <View
+                        className={`h-5 w-5 items-center justify-center rounded-full border-2 ${on ? 'border-fg' : 'border-border-strong'}`}
+                      >
+                        {on ? <View className="h-2.5 w-2.5 rounded-full bg-fg" /> : null}
+                      </View>
+                      <Text className={`flex-1 ${on ? 'font-title text-fg' : 'text-fg-2'}`}>
+                        {t(`settings.introTime.${time}`)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </View>
             </Section>
           </>

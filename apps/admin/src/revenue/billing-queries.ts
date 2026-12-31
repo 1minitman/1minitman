@@ -70,3 +70,16 @@ export const invoiceListQuery = (search: InvoiceSearch, cursor?: string) =>
 /** A signed, short-lived link to an invoice's PDF; asked for on the click, never cached. */
 export const invoicePdfLink = (id: string) =>
   call(api.GET('/admin/v1/billing/invoices/{id}/pdf', { params: { path: { id } } }));
+
+/** P-1311: A19's waiting payments, oldest first (`fulfilment_pending_at`). */
+export const pendingFulfilmentQuery = (cursor?: string) =>
+  queryOptions({
+    queryKey: ['revenue', 'pending-fulfilment', cursor ?? null],
+    queryFn: () =>
+      call(
+        api.GET('/admin/v1/billing/pending-fulfilment', {
+          params: { query: (cursor ? { cursor } : {}) as never },
+        }),
+      ),
+    retry: false,
+  });

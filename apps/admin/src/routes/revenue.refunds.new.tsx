@@ -1,5 +1,6 @@
 import {
   Button,
+  Checkbox,
   Field,
   Notice,
   Select,
@@ -17,6 +18,7 @@ import { isStepUpCancelled } from '../auth/step-up';
 import { usd, type AdminTransactionDetail } from '../lib/billing';
 import { t, type MessageKey } from '../lib/i18n';
 import { problemMessage, problemOf } from '../lib/problem';
+import { needsRenewalCheck } from '../lib/pending';
 import { LIMITS } from '../lib/rbac';
 import {
   amountError,
@@ -41,7 +43,11 @@ import { breadcrumbsFor } from '../shell/page-title';
 // ("End the plan now" or "Keep until period end"; a Black Badge has none), and the admin's note.
 // Every admin refund waits for a second admin's approval (rule 14; OD-05), so the page says it is
 // sent for approval, not refunded. Apple refunds App Store purchases (rule 13; OD-04): the form is
-// not offered, and the page says the member asks Apple.
+// not offered, and the page says the member asks Apple. P-1311 (TRX-1085; P-1301): a payment kept
+// as `renewal_unmatched` may be the member's real renewal, so its refund also needs the admin's
+// tick that the plan was checked (`confirm_unmatched_renewal`), never in place of the refund
+// reason; a 409 `renewal_unmatched_review` on a payment that became one after the page loaded
+// shows the same tick.
 
 export const Route = createFileRoute('/revenue/refunds/new')({
   validateSearch: newRefundSearch,
@@ -136,6 +142,8 @@ function RefundForm({
   const [note, setNote] = useState('');
   const [shown, setShown] = useState(false);
   const [failure, setFailure] = useState<string>();
+  const [renewalCheck, setRenewalCheck] = useState(needsRenewalCheck(tx.failure_code));
+  const [checked, setChecked] = useState(false);
   const { sent, add } = useSent();
   const request = useRequestRefund();
 
@@ -144,12 +152,16 @@ function RefundForm({
     reason: refundReason === '' ? ('admin.billing.refund_reason_required' as const) : undefined,
     access:
       subscription && access === '' ? ('admin.billing.refund_access_required' as const) : undefined,
+    checked:
+      renewalCheck && !checked
+        ? ('admin.billing.refund_renewal_check_required' as const)
+        : undefined,
     note:
       note.trim().length < LIMITS.reason.min || note.trim().length > LIMITS.reason.max
         ? ('admin.billing.reason_error' as const)
         : undefined,
   };
-  const ok = !errors.amount && !errors.reason && !errors.access && !errors.note;
+  const ok = !errors.amount && !errors.reason && !errors.access && !errors.checked && !errors.note;
   const shownError = (key: keyof typeof errors) =>
     shown && errors[key] ? { error: t(errors[key]) } : {};
   // P-1079 (TRX-855): a refused send lists what to fix and moves focus to that list, and the
@@ -163,6 +175,7 @@ function RefundForm({
           ['amount', 'refund-amount'],
           ['reason', 'refund-reason'],
           ['access', 'refund-access'],
+          ['checked', 'refund-renewal-check'],
           ['note', 'refund-note'],
         ] as const
       ).flatMap(([key, id]) => {
@@ -188,6 +201,7 @@ function RefundForm({
           ? (access as 'keep_until_period_end' | 'revoke_now')
           : 'not_applicable',
         reason: note.trim(),
+        ...(renewalCheck ? { confirm_unmatched_renewal: true } : {}),
       })
       .then((accepted) => {
         add([accepted]);
@@ -197,11 +211,18 @@ function RefundForm({
         setRefundReason('');
         setAccess('');
         setNote('');
+        setChecked(false);
         setShown(false);
       })
       .catch((error: unknown) => {
         if (isStepUpCancelled(error)) return;
-        setFailure(problemMessage(problemOf(error)));
+        const problem = problemOf(error);
+        // The payment became an unmatched renewal after the page loaded: ask for the tick.
+        if (problem.reason === 'renewal_unmatched_review' && !renewalCheck) {
+          setRenewalCheck(true);
+          setChecked(false);
+        }
+        setFailure(problemMessage(problem));
       });
   };
 
@@ -301,6 +322,40 @@ function RefundForm({
               <p id={accessGroup.errorId} className="text-body-sm text-error">
                 {accessError}
               </p>
+            ) : null}
+          </fieldset>
+        ) : null}
+        {renewalCheck ? (
+          <fieldset
+            className="grid gap-2 rounded-md border border-border p-4"
+            data-testid="refund.renewal_check"
+          >
+            <legend className="px-1 text-body-sm font-bold">
+              {t('admin.billing.refund_renewal_check_title')}
+            </legend>
+            <p className="text-body-sm text-fg-2">
+              {t('admin.billing.refund_renewal_check_body')}{' '}
+              <Link
+                to="/revenue/transactions/$transactionId"
+                params={{ transactionId: tx.id }}
+                className="underline"
+                data-testid="refund.renewal_investigate"
+              >
+                {t('admin.billing.pending_investigate')}
+              </Link>
+            </p>
+            <label className="inline-flex min-h-11 items-center gap-2 text-body-sm">
+              <Checkbox
+                id="refund-renewal-check"
+                checked={checked}
+                onChange={(event) => setChecked(event.target.checked)}
+                aria-invalid={shown && errors.checked ? true : undefined}
+                data-testid="refund.renewal_confirm"
+              />
+              {t('admin.billing.refund_renewal_check_label')}
+            </label>
+            {shown && errors.checked ? (
+              <p className="text-body-sm text-error">{t(errors.checked)}</p>
             ) : null}
           </fieldset>
         ) : null}

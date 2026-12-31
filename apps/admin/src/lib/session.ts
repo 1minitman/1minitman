@@ -1,6 +1,7 @@
 import type { AdminMe, AdminSignInChallenge } from '@1minitman/contracts';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { api } from './api';
+import { setConsoleZone } from './console-zone';
 import { call } from './problem';
 import { unlockSession } from './session-lock';
 import { FACTOR_ENROLMENT_PATH, PASSWORD_CHANGE_PATH } from './session-redirect';
@@ -11,7 +12,12 @@ import { FACTOR_ENROLMENT_PATH, PASSWORD_CHANGE_PATH } from './session-redirect'
  */
 export const meQuery = queryOptions({
   queryKey: ['me'],
-  queryFn: () => call<AdminMe>(api.GET('/admin/v1/me')),
+  queryFn: async () => {
+    const me = await call<AdminMe>(api.GET('/admin/v1/me'));
+    // P-1349: every console date follows the admin's display zone from here on.
+    setConsoleZone(me.settings.display_timezone);
+    return me;
+  },
   staleTime: 30_000,
   retry: false,
 });

@@ -11,11 +11,12 @@ import type {
 import { containsPattern, distanceKey } from '../domain/venues';
 
 // The venues search on PostgreSQL (MOD-13-API-02, P-0549; TRX-334). `venues` has no row security
-// (curated public places, no member data), so plain queries reach its 0001 indexes as app_api
+// (curated public places, no member data), so plain queries reach its indexes as app_api
 // (`venues-store.integration.test.ts` proves the plans):
 //   near    idx_venues_loc  GiST (location) WHERE is_active: KNN order, then id within a distance
 //   browse  idx_venues_city (city_id, category) WHERE is_active
-//   search  no index for a substring of the name (GAP-MOD13-15: a pg_trgm index when it is added)
+//   search  idx_venues_name_trgm  GIN (name gin_trgm_ops) WHERE is_active: `name ILIKE '%q%'`
+//           (0360, P-1350; GAP-MOD13-15)
 // Each runs in the member's transaction; the caller's own profile (row security applies) gives
 // the city and the location, which stays in the database.
 

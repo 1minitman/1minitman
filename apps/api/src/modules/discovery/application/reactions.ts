@@ -6,7 +6,7 @@ import {
 } from '@1minitman/contracts';
 import type { ReactionOutcome, ReactionRefusal, RecordReactionInput, Tx } from '@1minitman/db';
 import { ProblemError } from '../../../platform/errors';
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 import type { PendingActionCapture } from './pending-action-capture';
 import type { PublishToUser, ReactionOutbox, ReactionStore } from './ports';
 import { previousDay, type ServedSet } from './served-set';
@@ -284,7 +284,7 @@ export const createReactions = (deps: ReactionsDeps): Reactions => {
       await deps.quotaCache.put(memberId, applied.spent.localDay, applied.spent.snapshot);
     } catch (error) {
       logger.warn('spec quota cache not updated', {
-        error: error instanceof Error ? error.message : 'unknown',
+        error: errorLabel(error),
       });
     }
   };
@@ -331,7 +331,7 @@ export const createReactions = (deps: ReactionsDeps): Reactions => {
         (await deps.servedSet.has(memberId, targetId, previousDay(today)));
     } catch (error) {
       logger.warn('served set unavailable, refusing the reaction', {
-        error: error instanceof Error ? error.message : 'unknown',
+        error: errorLabel(error),
       });
       throw new ProblemError('dependency_unavailable');
     }

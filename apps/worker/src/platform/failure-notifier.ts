@@ -1,3 +1,4 @@
+import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
 import type { Database } from '@1minitman/db';
 
 /**
@@ -15,7 +16,8 @@ export type JobFailureReason =
   | 'run_failed'
   | 'permanent_refusal'
   | 'item_stuck'
-  | 'not_configured';
+  | 'not_configured'
+  | 'exclusive_lock_unavailable';
 
 export interface JobFailure {
   job: string;
@@ -39,6 +41,11 @@ export interface FailureNotifier {
  */
 export const JOB_FAILED_PERMISSION = 'jobs.read';
 export const JOB_FAILED_TYPE = 'job.failed';
+/**
+ * GAP-MOD00-31 (P-1316, TRX-1090): a `job.failed` notice opens the A31 Jobs page, where the job's
+ * last error and its counts are shown.
+ */
+export const JOB_FAILED_LINK = ADMIN_NOTICE_LINKS.jobs();
 
 /** The dedupe key of one `job.failed`: one notification per job and id, however often raised. */
 export const jobFailedKey = (job: string, jobId: string) => `${JOB_FAILED_TYPE}:${job}:${jobId}`;
@@ -46,14 +53,15 @@ export const jobFailedKey = (job: string, jobId: string) => `${JOB_FAILED_TYPE}:
 /**
  * Writes one `admin_notifications` row per active admin who holds `jobs.read` through a role
  * that is not archived, revoked or expired. The title is the job name (an identifier, not copy);
- * the console renders the type. The dedupe key makes a repeated call a no-op.
+ * the console words the notice from its type through the catalogue, and the link opens A31's
+ * Jobs page. The dedupe key makes a repeated call a no-op.
  */
 export const postgresFailureNotifier = (database: Database): FailureNotifier => ({
   async jobFailed({ job, jobId }) {
     const dedupeKey = jobFailedKey(job, jobId);
     const rows = await database.sql<{ admin_id: string }[]>`
-      INSERT INTO admin_notifications (admin_id, type, title, dedupe_key)
-      SELECT DISTINCT u.id, ${JOB_FAILED_TYPE}, ${job}, ${dedupeKey}
+      INSERT INTO admin_notifications (admin_id, type, title, link, dedupe_key)
+      SELECT DISTINCT u.id, ${JOB_FAILED_TYPE}, ${job}, ${JOB_FAILED_LINK}, ${dedupeKey}
         FROM admin_users u
         JOIN admin_user_roles ur ON ur.admin_id = u.id
                                 AND ur.revoked_at IS NULL
