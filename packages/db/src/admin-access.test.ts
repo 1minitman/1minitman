@@ -96,6 +96,8 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
       'admin.search_query_max_chars': 100,
       // P-1043 (TRX-819): a console export link's own life, migration 0346.
       'admin.export_link_ttl_minutes': 60,
+      // P-1348 (TRX-1123, GAP-MOD00-05): the console's display zone, migration 0360.
+      'admin.display_timezone': 'Africa/Lagos',
     };
     expect(Object.keys(byKey).sort()).toEqual(Object.keys(expected).sort());
     for (const [key, value] of Object.entries(expected)) expect(byKey[key]?.value).toEqual(value);

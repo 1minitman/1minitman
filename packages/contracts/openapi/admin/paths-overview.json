@@ -208,6 +208,14 @@
             "items": {
               "$ref": "#/components/schemas/AdminOverviewChart"
             }
+          },
+          "range_options_days": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
+            }
           }
         },
         "required": [
@@ -216,7 +224,8 @@
           "interval",
           "country",
           "tiles",
-          "charts"
+          "charts",
+          "range_options_days"
         ]
       },
       "AdminOverviewTile": {

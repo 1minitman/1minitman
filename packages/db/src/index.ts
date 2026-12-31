@@ -338,6 +338,8 @@ export {
   FUNNEL_WINDOWS_DAYS,
   type FunnelWindow,
   funnelWindowsDays,
+  OVERVIEW_RANGES_DAYS,
+  overviewRangesDays,
   memberCell,
   memberCellAt,
   type MemberCell,

@@ -1826,6 +1826,12 @@
                   "null"
                 ]
               },
+              "display_timezone": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "password_max_length": {
                 "type": "integer",
                 "exclusiveMinimum": 0
@@ -1844,6 +1850,7 @@
               "session_idle_warning_minutes",
               "reauth_window_minutes",
               "recovery_codes_low_water",
+              "display_timezone",
               "password_max_length",
               "password_banned_word",
               "password_email_name_match_min_length"
