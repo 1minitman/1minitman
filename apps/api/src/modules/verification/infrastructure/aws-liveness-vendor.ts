@@ -79,7 +79,7 @@ const asProblem = (error: unknown): never => {
  * making all Liveness data associated with the session (e.g., sessionID, reference image, audit
  * images, etc.) unavailable", API reference, CreateFaceLivenessSession), so the reference image of
  * the result just read is indexed into the face collection now (one face, quality filter AUTO, no
- * `ExternalImageId`: no member id goes to AWS) and only its FaceId is kept. Any failure (no image,
+ * `ExternalImageId` but the index time: no member id goes to AWS) and only its FaceId is kept. Any failure (no image,
  * no face, a refusal, the timeout) answers null: the caller sends the check to manual review.
  */
 const indexFace = async (
@@ -97,6 +97,9 @@ const indexFace = async (
         MaxFaces: 1,
         QualityFilter: 'AUTO',
         DetectionAttributes: [],
+        // P-1368 (TRX-1143): the index time only, never member data, so the daily reconcile can
+        // tell a face just indexed from a stray (ListFaces gives no time).
+        ExternalImageId: `t${Math.floor(Date.now() / 1000)}`,
       },
       { timeoutMs },
     );

@@ -63,8 +63,10 @@ import { mediaStorageFromProcess as introPurgeStorageFromProcess } from '../medi
 import { exportStorageFromProcess } from '../exports/settings';
 import { createFaceTemplateDelete } from './face-template-delete';
 import { fieldCipherFromEnv } from '../verification/aws-face';
+import { createFacesReconcile } from '../verification/face-reconcile';
 import {
   faceMatcherForMediaRun,
+  faceReconcileForRun,
   faceTemplateDeleteForRun,
   livenessTemplateSettingsForRun,
   livenessVendorForRun,
@@ -371,6 +373,8 @@ export const jobs: JobDefinition[] = [
   badgeReminders,
   createBadgeRefund({ refunds: badgeRefundsFromProcess }),
   createLivenessPurge({ vendor: livenessVendorForRun, cipher: fieldCipherFromEnv }),
+  // P-1368 (TRX-1143): daily at 05:10, faces in the AWS collection that no row records.
+  createFacesReconcile({ deps: faceReconcileForRun, notifier: postgresFailureNotifier }),
   // MOD-13-WRK-01 (P-0623, TRX-406): group event reminders (N08), date invite expiry and meet-up
   // completion.
   meetupReminders,

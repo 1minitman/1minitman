@@ -1,9 +1,11 @@
 import type { Database } from '@1minitman/db';
 import { placeholderProvidersFromProcess } from '../media/placeholders';
+import type { FaceReconcileDeps } from '../verification/face-reconcile';
 import type { FaceMatcher, MediaProviders } from '../media/ports';
 import {
   awsLivenessVendor,
   awsTemplateSource,
+  fieldCipherFromEnv,
   faceMatcherForRun,
   rekognitionFromEnv,
 } from '../verification/aws-face';
@@ -77,3 +79,12 @@ export const faceMatcherForMediaRun = (
   database: Database,
   env: Record<string, string | undefined> = process.env,
 ): FaceMatcher => mediaProvidersForRun(database, env).faceMatcher;
+
+/** faces.reconcile (P-1368, TRX-1143): the Rekognition client and field cipher for one run. */
+export const faceReconcileForRun = (
+  database: Database,
+  env: Record<string, string | undefined> = process.env,
+): FaceReconcileDeps => ({
+  client: rekognitionFromEnv(database, env),
+  cipher: fieldCipherFromEnv(env),
+});
