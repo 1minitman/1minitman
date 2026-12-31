@@ -375,27 +375,14 @@ export const PLACEHOLDER_COPY = {
   'likesFilter.applyCount': 'GAP-STD17-05',
   'pm1.upload.refused.too_long_seconds': 'GAP-STD17-05',
   'requests.daysLeftCount': 'GAP-STD17-05',
-  // GAP-MOD10-122: 19 (P-1110, the words when the app offers no web purchase or payment link;
-  // P-1341, BL1's "Restore purchases" and its three outcomes, and P5 and GD5's pay states)
+  // GAP-MOD10-122: 6 (P-1110, the words when the app offers no web purchase or payment link;
+  // P-1341, BL1's "Restore purchases" and its three outcomes)
   'billing.purchase.unavailable': 'GAP-MOD10-122',
   'billing.payment.manageOnWeb': 'GAP-MOD10-122',
   'billing.restore': 'GAP-MOD10-122',
   'billing.restore.requested': 'GAP-MOD10-122',
   'billing.restore.alreadyRequested': 'GAP-MOD10-122',
   'billing.restore.storeFailed': 'GAP-MOD10-122',
-  'billing.pay.price': 'GAP-MOD10-122',
-  'billing.pay.renews': 'GAP-MOD10-122',
-  'billing.pay.buy': 'GAP-MOD10-122',
-  'billing.pay.tryAgain': 'GAP-MOD10-122',
-  'billing.pay.pending': 'GAP-MOD10-122',
-  'billing.pay.declined': 'GAP-MOD10-122',
-  'billing.pay.network': 'GAP-MOD10-122',
-  'billing.pay.otherAccount': 'GAP-MOD10-122',
-  'billing.pay.confirming': 'GAP-MOD10-122',
-  'billing.pay.slow': 'GAP-MOD10-122',
-  'billing.pay.offline': 'GAP-MOD10-122',
-  'billing.pay.done': 'GAP-MOD10-122',
-  'billing.pay.planFallback': 'GAP-MOD10-122',
   // GAP-MOD16-68: 2 (P-1111, the legal viewer's version and effective-date lines)
   'legal.version': 'GAP-MOD16-68',
   'legal.versionEffective': 'GAP-MOD16-68',
@@ -429,6 +416,12 @@ export const PLACEHOLDER_COPY = {
   'settings.introTime.standard': 'GAP-MOD03-121',
   'settings.introTime.extended': 'GAP-MOD03-121',
   'settings.introTime.untimed': 'GAP-MOD03-121',
+  // GAP-MOD00-101: 3 (P-1335, a refusal's words when the answer carries no reference or no wait:
+  // `error.internal`, `error.bad_response` and `error.device_unavailable` name `{request_id}`, and
+  // `error.rate_limited` names `{seconds}`)
+  'common.problemNoRef': 'GAP-MOD00-101',
+  'common.badResponseNoRef': 'GAP-MOD00-101',
+  'common.rateLimitedNoWait': 'GAP-MOD00-101',
 } as const satisfies Record<string, PlaceholderGap>;
 
 /** The copy gaps a placeholder may wait on. */
@@ -471,4 +464,6 @@ export type PlaceholderGap =
   | 'GAP-MOD03-85'
   | 'GAP-MOD03-86'
   // P-1308: D17's ACCESSIBILITY section, raised by api-coordinator on 30 Dec 2026.
-  | 'GAP-MOD03-121';
+  | 'GAP-MOD03-121'
+  // P-1335: a refusal's words with no reference or no wait, ruled by api-coordinator on 30 Dec 2026.
+  | 'GAP-MOD00-101';
