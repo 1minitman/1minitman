@@ -13,7 +13,7 @@ import {
   type MediaStorage,
 } from '../media/settings';
 import type { JobContext } from '../platform/job';
-import type { RetentionCounts, RetentionPart } from './parts';
+import { rowsByRuleOf, type RetentionCounts, type RetentionPart } from './parts';
 
 // The privacy-evidence part of `retention.purge` (P-0759; TRX-536; GAP-MOD16-58, GAP-MOD16-60;
 // migration 0222). A privacy request's evidence files are deleted, file first, and the row kept as
@@ -196,6 +196,8 @@ export const privacyEvidenceRetentionPart = (deps: PrivacyEvidencePartDeps): Ret
   name: 'privacy-evidence',
   // The retention registry rule it enforces (P-0759; not a 1MM-DB-06 §5 row).
   rules: ['privacy_evidence'],
+  // P-1333: files deleted (rows kept as deleted), of closed requests and unattached; not `held`.
+  rowsByRule: rowsByRuleOf({ privacy_evidence: ['closed', 'unattached'] }),
   owner: 'MOD-16',
   async run(context: JobContext): Promise<RetentionCounts> {
     const storage = deps.storage();

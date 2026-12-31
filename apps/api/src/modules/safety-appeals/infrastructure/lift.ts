@@ -8,6 +8,7 @@ import type { ApprovalEngine } from '../../admin-access';
 import { approvalActorOf } from '../../safety-cases/infrastructure/restrictions';
 import type { LiftPort } from '../application/ports';
 import { unavailableLift } from './placeholders';
+import { errorLabel } from '../../../platform/logger';
 
 /** What an overturn's follow-ups need after the appeal commits (as MOD-05's own lift). */
 export interface AppealLiftDeps {
@@ -81,7 +82,7 @@ export const mod05Lift = (deps: AppealLiftDeps): LiftPort => ({
             await step();
           } catch (error) {
             deps.warn('appeal lift follow-up failed after commit', {
-              error: error instanceof Error ? error.message : String(error),
+              error: errorLabel(error),
             });
           }
         }

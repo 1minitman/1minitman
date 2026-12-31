@@ -17,6 +17,7 @@ import {
 } from '@1minitman/billing';
 import { syncRevenueCatEvents } from '../billing/revenuecat-sync';
 import { defineJob } from '../platform/job';
+import { postgresFailureNotifier } from '../platform/failure-notifier';
 
 /** The Redis the signal needs, closed when the run ends. */
 export type SignalRedis = EntitlementSignalRedis & { close(): void };
@@ -93,6 +94,9 @@ export const createBillingSync = (options: {
             ...(options.trialIdentity ? { trialIdentity: options.trialIdentity() } : {}),
             logger,
             notify: (memberId) => entitlements?.changed(memberId) ?? Promise.resolve(),
+            // P-1329: one alert per member whose waiting credits could not be applied; P-1340
+            // (TRX-1115): a failed or held refund's `job.failed`.
+            notifier: postgresFailureNotifier(database),
           },
           signal ? { signal } : {},
         );

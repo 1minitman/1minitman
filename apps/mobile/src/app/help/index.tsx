@@ -4,7 +4,7 @@ import Feather from '@expo/vector-icons/Feather';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter, type Href } from 'expo-router';
 import { useEffect, useState, type ComponentProps } from 'react';
-import { Linking, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Linking, Pressable, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
@@ -24,6 +24,7 @@ import { useIsOnline } from '@/lib/network';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore } from '@/stores/session';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 import { LEGAL_NAME } from '@/components/legal/legal-document-screen';
 import { LEGAL_VIEW_KINDS, legalRoute } from '@/lib/legal';
 
@@ -132,7 +133,7 @@ export default function Help() {
         <AuthHeader title={t('help.title')} onBack={() => router.back()} />
       </View>
       <KeyboardSafe>
-        <ScrollView
+        <KeyboardScrollView
           contentContainerClassName="gap-5 px-4 pb-10"
           keyboardShouldPersistTaps="handled"
         >
@@ -311,7 +312,7 @@ export default function Help() {
               />
             ))}
           </View>
-        </ScrollView>
+        </KeyboardScrollView>
       </KeyboardSafe>
     </SafeAreaView>
   );

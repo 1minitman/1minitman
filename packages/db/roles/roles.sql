@@ -110,6 +110,16 @@ GRANT SELECT, DELETE ON waitlist_unsubscribe_tokens TO app_worker;
 -- worker removes expired ones in `retention.purge`.
 REVOKE ALL ON waitlist_rejoins FROM app_api, app_admin_api, app_worker;
 GRANT SELECT, DELETE ON waitlist_rejoins TO app_worker;
+-- Resend bounce and complaint suppressions (migration 0362, P-1354): the worker writes them only
+-- through record_email_suppression(); it keeps SELECT for the send-time check and the broadcast plan.
+REVOKE INSERT ON email_suppressions FROM app_worker;
+-- P-1359 (migration 0363, TRX-1134): the worker never updates a row, and the admin API adds none
+-- (no manual-add endpoint, GAP-MOD11-24).
+REVOKE UPDATE ON email_suppressions FROM app_worker;
+REVOKE INSERT ON email_suppressions FROM app_admin_api;
+-- Kept from the blanket grant: app_worker's DELETE (coordinator, 31 Dec 2026; only test cleanup
+-- uses it today), and app_admin_api's UPDATE, which the A26 removal's SELECT ... FOR UPDATE row
+-- lock needs (delivery-logs.ts); the admin API reads and deletes rows.
 -- Trust signals are never shown to members (MOD-09 rule 33, migration 0098, TRX-275): the member
 -- API only writes them; the admin API and the worker read them.
 REVOKE SELECT, UPDATE, DELETE ON trust_signals FROM app_api;
@@ -191,6 +201,16 @@ GRANT INSERT (user_id, trigger_surface) ON badge_applications TO app_api;
 -- also takes back the column grants of earlier runs.
 GRANT UPDATE (status, steps_done, current_step, submitted_at, payment_transaction_id, reminder_sent_at,
               updated_at) ON badge_applications TO app_api;
+-- P-1362 (migration 0364, TRX-1137): the sealed FaceId of a passed face check, and a FaceId never
+-- recorded (orphan_face_id), are read by the worker alone, as face_templates' reference (TRX-199).
+-- The two API roles read every other column; the table's SELECT is taken back and the columns
+-- granted by name, as for face_templates above.
+REVOKE SELECT ON liveness_sessions FROM app_api, app_admin_api;
+REVOKE SELECT (vendor_face_ref_enc, orphan_face_id) ON liveness_sessions FROM app_api, app_admin_api;
+GRANT SELECT (id, user_id, vendor, vendor_session_id, attempt_no, status, sent_to_manual_review,
+              video_deleted_at, created_at, completed_at, badge_application_id, face_index_failed_at,
+              face_index_claimed_at)
+  ON liveness_sessions TO app_api, app_admin_api;
 REVOKE INSERT, UPDATE, DELETE ON liveness_sessions FROM app_api;
 GRANT INSERT (user_id, vendor, vendor_session_id, attempt_no, badge_application_id)
   ON liveness_sessions TO app_api;
@@ -476,6 +496,9 @@ GRANT EXECUTE ON FUNCTION mark_likes_seen(uuid[]) TO app_api;
 GRANT EXECUTE ON FUNCTION issue_email_unsubscribe_token(uuid, text, sha256_hash) TO app_worker;
 GRANT EXECUTE ON FUNCTION email_unsubscribe_target(sha256_hash) TO app_api;
 GRANT EXECUTE ON FUNCTION suppress_marketing_email(uuid) TO app_api;
+-- P-1354 (TRX-1129, migration 0362): notifications.deliver puts a Resend hard bounce or complaint on
+-- the suppression list only through this definer.
+GRANT EXECUTE ON FUNCTION record_email_suppression(citext, text) TO app_worker;
 -- P-1159 (TRX-933; migration 0337) · The member's own users.last_active_at, at most once in 15
 -- minutes, from startSession and refresh. Granted here too: a fresh cluster runs the migrations
 -- before this file creates app_api, so the migration's own grant is skipped there.
@@ -578,6 +601,12 @@ GRANT EXECUTE ON FUNCTION remove_profile_media(uuid, uuid) TO app_api;
 -- tables directly (BYPASSRLS, table grants unchanged).
 GRANT EXECUTE ON FUNCTION record_liveness_result(uuid, uuid, verification_result_t) TO app_api;
 GRANT EXECUTE ON FUNCTION request_liveness_manual_review(uuid, uuid) TO app_api;
+-- P-1362 (migration 0364, TRX-1137): the AWS face template's sealed FaceId, or the failure stamp,
+-- written by the member API when it reads a passed face check.
+GRANT EXECUTE ON FUNCTION record_liveness_face(uuid, uuid, bytea) TO app_api;
+GRANT EXECUTE ON FUNCTION record_liveness_face_failed(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION claim_liveness_face(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION record_liveness_face_orphan(uuid, uuid, text) TO app_api;
 GRANT EXECUTE ON FUNCTION record_verification(uuid, verification_kind_t, text, text, integer,
                                               verification_result_t, numeric, uuid) TO app_api;
 -- Direct Specs and their answers (migration 0089, P-0452, TRX-264): the only writers of dm_requests'
@@ -706,6 +735,9 @@ GRANT EXECUTE ON FUNCTION record_store_trial(uuid, payment_provider_t, uuid, tim
 GRANT EXECUTE ON FUNCTION meetup_visible(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION meetup_share_view(sha256_hash) TO app_api;
 GRANT EXECUTE ON FUNCTION meetup_share_viewed(sha256_hash) TO app_api;
+-- 0366 (P-1365): who a meetup.updated frame goes to, and a pair's dates a block just cancelled, for the member API, the console's API and the worker.
+GRANT EXECUTE ON FUNCTION meetup_update_audience(uuid) TO app_api, app_admin_api, app_worker;
+GRANT EXECUTE ON FUNCTION meetup_pair_cancelled_now(uuid, uuid) TO app_api, app_admin_api, app_worker;
 -- Meet-up writes (migration 0154, P-0555, TRX-340): the member's only write paths for meet-ups,
 -- answers, proposals and cancels, and rule 29's cancel for a pair (MOD-09's block, in the blocker's
 -- request). meetup_actor_guard() and meetup_visible_to() have no grant: only these definers call them.

@@ -26,6 +26,8 @@ export const VENDOR_TIMEOUTS = {
   'vendors.twilio.timeout_ms': { fallback: 10000, min: 500, max: 30000 },
   // Seeded by 0281 (P-0993, TRX-768); 0293 moves it to group `vendors`.
   'vendors.r2.timeout_ms': { fallback: 5000, min: 1000, max: 30000 },
+  // Seeded by 0364 (P-1362, TRX-1137): IndexFaces' own timeout, inside AWS's 3-minute window.
+  'vendors.aws.index_faces_timeout_ms': { fallback: 5000, min: 500, max: 30000 },
 } as const satisfies Record<string, VendorTimeoutRule>;
 
 export type VendorTimeoutKey = keyof typeof VENDOR_TIMEOUTS;

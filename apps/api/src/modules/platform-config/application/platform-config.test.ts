@@ -100,8 +100,11 @@ describe('remote config', () => {
 
   test('Redis down: the read uses the database and never fails closed', async () => {
     const { config, calls, warnings } = setup({
-      readRemoteConfig: () => Promise.reject(new Error('connection refused')),
-      writeRemoteConfig: () => Promise.reject(new Error('connection refused')),
+      // P-1328: a canary in the message; the log lines carry the error's name only.
+      readRemoteConfig: () =>
+        Promise.reject(new Error('connection refused canary.member@example.com +447700900123')),
+      writeRemoteConfig: () =>
+        Promise.reject(new Error('connection refused canary.member@example.com +447700900123')),
     });
     expect(await config.remoteConfig.get('intro.window_hours')).toBe(24);
     await Bun.sleep(0);
@@ -112,8 +115,10 @@ describe('remote config', () => {
     ]);
     expect(warnings[0]?.fields).toEqual({
       what: 'remote_config',
-      error: 'Error: connection refused',
+      error: 'Error',
     });
+    expect(JSON.stringify(warnings)).not.toContain('canary.member@example.com');
+    expect(JSON.stringify(warnings)).not.toContain('447700900123');
   });
 
   test('a database failure is not hidden', async () => {

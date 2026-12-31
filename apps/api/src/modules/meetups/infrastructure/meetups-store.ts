@@ -259,7 +259,20 @@ export const postgresMeetupsStore = (
         return { ok: true as const, value };
       }),
     cancelForPair: (memberId, otherId) =>
-      as(memberId, (tx) => cancelMeetupsForPair(tx, { actorId: memberId, otherId })),
+      as(memberId, async (tx) => {
+        const written = await cancelMeetupsForPair(tx, { actorId: memberId, otherId });
+        if (!written.ok) return written;
+        // P-1365: the dates this transaction cancelled, which the actor may no longer read.
+        const cancelled = await rows<{ meetup_id: string }>(
+          tx,
+          sql`SELECT meetup_id::text AS meetup_id
+                FROM meetup_pair_cancelled_now(${memberId}::uuid, ${otherId}::uuid)`,
+        );
+        return {
+          ok: true as const,
+          value: { count: written.value, cancelled: cancelled.map((r) => r.meetup_id) },
+        };
+      }),
     rsvp: (memberId, meetupId) =>
       as(memberId, async (tx) => {
         const [raw] = await rows<RawRsvp>(

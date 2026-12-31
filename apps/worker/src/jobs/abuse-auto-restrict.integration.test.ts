@@ -154,6 +154,38 @@ describe.skipIf(!databaseTestsReady)('abuse.auto_restrict on PostgreSQL', () => 
         SELECT DISTINCT template_code FROM notifications WHERE user_id = ${userId} ORDER BY template_code`
     ).map((row) => row.template_code);
 
+  // P-1328 (TRX-1102): a failed follow-up is logged with the error's label, never its message.
+  test('a failed follow-up after commit is logged by its label; the restriction stands', async () => {
+    const who = await member();
+    const hits = [await hit(who, velocityRule)];
+    const logger = recordingLogger();
+    const outcome = await autoRestrictFromHits(worker, {
+      onlyHits: hits,
+      logger,
+      accountSignal: {
+        changed: () =>
+          Promise.reject(
+            Object.assign(new Error('redis down canary.member@example.com +447700900123'), {
+              code: 'ECONNRESET',
+            }),
+          ),
+        close: () => {},
+      },
+    });
+    const done = outcome.members[0]!;
+    expect(done.outcome).toBe('restricted');
+    expect(await statusOf(who)).toBe('restricted');
+    expect(
+      logger.lines.find((line) => line.message === 'automatic restriction follow-up failed'),
+    ).toEqual({
+      level: 'warn',
+      message: 'automatic restriction follow-up failed',
+      fields: { restriction_id: done.restrictionId, error: 'ECONNRESET' },
+    });
+    expect(JSON.stringify(logger.lines)).not.toContain('canary.member@example.com');
+    expect(JSON.stringify(logger.lines)).not.toContain('447700900123');
+  });
+
   test('a hit restricts with no end, opens the review case, sends N21, audits, and is stamped', async () => {
     const who = await member();
     const hits = [await hit(who, velocityRule), await hit(who, velocityRule)];

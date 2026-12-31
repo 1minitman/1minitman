@@ -417,7 +417,8 @@ export const processEvidence = async (
 
 export interface MediaProcessDeps {
   storage: () => MediaStorage;
-  providers: () => MediaProviders;
+  /** P-1360: given the run's database (the AWS face matcher reads the member's FaceId). */
+  providers: (database: Database) => MediaProviders;
   /**
    * The process's `APP_ENV` (P-1054, M5): only production requires a measured length. Default: the
    * process environment's, `local` when unset (as the placeholder providers read it).
@@ -470,7 +471,7 @@ const processClaimed = async (
   asset: AssetRow,
   signal?: AbortSignal,
 ) => {
-  const providers = deps.providers();
+  const providers = deps.providers(database);
   if (asset.kind === 'evidence') {
     // P-1055: with the evidence token when one is set.
     const done = await processEvidence(

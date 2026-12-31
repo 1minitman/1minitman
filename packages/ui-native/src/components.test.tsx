@@ -29,7 +29,8 @@ describe('Text', () => {
     expect(screen.getByText('Body').props.className).toContain('font-body');
     expect(screen.getByText('Body').props.className).toContain('text-fg ');
     const heading = screen.getByText('Heading').props.className as string;
-    expect(heading).toContain('text-32');
+    // P-1327: the h1 style as one token class (size, line height and letter spacing).
+    expect(heading).toContain('text-h1');
     expect(heading).toContain('text-fg-2');
     expect(heading).toContain('text-center');
   });

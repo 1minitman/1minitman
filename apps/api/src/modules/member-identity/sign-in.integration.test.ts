@@ -3,7 +3,7 @@ import { withRemoteConfigForTest, withSharedTablesLock } from '@1minitman/db/tes
 import { RedisClient } from 'bun';
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
-import { createHash, generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomInt } from 'node:crypto';
 import {
   createMemberGuards,
   createRedisSessionDenyList,
@@ -27,7 +27,9 @@ import {
 import {
   createPolicyStore,
   createRedisRateLimiter,
+  ipCounterKey,
   postgresPolicySource,
+  rateLimitKeys,
   type RateLimits,
 } from '../../platform/rate-limit';
 import type { CodeEmailSender } from './application/credential-ports';
@@ -36,7 +38,7 @@ import { runStuffing } from '../../cli/stuffing-run/run';
 import { readDetectionsSince, readRunSettings } from '../../cli/stuffing-run/settings';
 import type { CodePhoneSender, MemberSignInDeps } from './application/member-sign-in';
 import type { SimSwapSignal } from './application/sim-swap';
-import { destinationHash } from './domain/otp';
+import { destinationHash, OTP_VERIFY_IP_POLICY } from './domain/otp';
 import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
@@ -83,6 +85,24 @@ const PHONE = `+447700900${String(Math.floor(Math.random() * 1000)).padStart(3, 
 const IP = `198.18.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
 
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
+// P-1361 (TRX-1136): a case's own address comes from a counter over one random base per run,
+// never a fresh random draw, and its per-address counters are cleared before the case uses it. A
+// random draw could hand a case an address an earlier run had used within the limit's window.
+// The base only keeps runs apart; inside a run no two addresses repeat.
+const IP_BASE = randomInt(0, 65_536 - 1_024);
+let ipCount = 0;
+/** The next address in 198.19.0.0/16 (RFC 2544) that no other case in this run uses. */
+const nextIp = () => {
+  ipCount += 1;
+  const k = IP_BASE + ipCount;
+  return `198.19.${k >> 8}.${k & 255}`;
+};
+/** Every Redis key the per-address policies of these routes keep for `ip`, hashed as they are. */
+const ipLimitKeys = (ip: string) =>
+  ['login.ip', OTP_VERIFY_IP_POLICY].flatMap((policy) => {
+    const { counter, lock } = rateLimitKeys(policy, sha(ipCounterKey(ip)));
+    return [counter, lock];
+  });
 
 /** The codes the fake senders were asked to send, newest last. */
 const sent: { to: string; code: string; purpose: string; channel: string }[] = [];
@@ -112,7 +132,17 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
   let redis: RedisClient;
   let rateLimits: RateLimits;
   const members: string[] = [];
-  const redisKeys = new Set<string>([`rl:login.ip:${IP}`, `lock:login.ip:${IP}`]);
+  const redisKeys = new Set<string>(ipLimitKeys(IP));
+  /** `ip`, its per-address counters cleared, so a key left by an earlier run cannot count here. */
+  const cleared = async (ip: string) => {
+    for (const key of ipLimitKeys(ip)) {
+      redisKeys.add(key);
+      await redis.del(key);
+    }
+    return ip;
+  };
+  /** An address of the case's own (`nextIp`), so a per-address limit never adds up across cases. */
+  const freshIp = () => cleared(nextIp());
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
   const access = createAccessTokens(
     accessTokenKeysFromEnv({
@@ -287,6 +317,18 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     const policies = createPolicyStore(postgresPolicySource(database));
     await policies.reload();
     rateLimits = { policies, limiter: createRedisRateLimiter(redis) };
+    // P-1361: the run's default address starts with empty counters.
+    for (const key of ipLimitKeys(IP)) await redis.del(key);
+    // The run's number is one of 1,000, so an earlier run may have used it within the hour: its
+    // code counters and cool-down start empty as well.
+    for (const key of [
+      otpCooldownKey(destinationHash('sms', PHONE)),
+      `rl:otp.send:${sha(PHONE)}`,
+      `lock:otp.verify.sms:${sha(PHONE)}`,
+      `rl:otp.verify.sms:${sha(PHONE)}`,
+    ]) {
+      await redis.del(key);
+    }
     app = appWith({ email: emailSender, phone: phoneSender });
   });
 
@@ -575,8 +617,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     const device = `device-${run}-n18`;
     // Its own test address: one more sign-in from the run's address would pass `login.ip`'s
     // budget for the tests after it.
-    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const ip = await freshIp();
     const from = { 'cf-connecting-ip': ip };
     const first = (await (
       await post('/auth/password/login', { email, password: PASSWORD, device_id: device }, from)
@@ -626,8 +667,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     });
     try {
       const { id, email } = await newMember();
-      const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-      redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+      const ip = await freshIp();
       // Cloudflare's header carries UTF-8 bytes, which reach the runtime one character per byte.
       const from = {
         'cf-connecting-ip': ip,
@@ -684,8 +724,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
   test("TRX-182: while the edge's city is not trusted, a client's own cf-ipcity is ignored", async () => {
     // The default (TRUST_EDGE_CITY_HEADER=false): an intruder must not choose the city N18 names.
     const { id, email } = await newMember();
-    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const ip = await freshIp();
     const from = { 'cf-connecting-ip': ip, 'cf-ipcity': 'Lagos' };
     const deviceId = `device-${run}-spoof`;
     const first = (await (
@@ -713,8 +752,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
 
   test("N18's fallbacks are in the member's locale, else in en", async () => {
     // A test address of its own, for the same reason as the test above.
-    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const ip = await freshIp();
     const from = { 'cf-connecting-ip': ip };
     /** L1 to L3 on a new device for a member in `locale`; the N18 params it queued. */
     const n18For = async (locale: string) => {
@@ -803,8 +841,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       });
     // Its own test address: five more sign-ins from the run's address would pass `login.ip`'s
     // budget for the tests after it.
-    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const ip = await freshIp();
     const from = { 'cf-connecting-ip': ip };
     for (const status of ['suspended', 'banned'] as const) {
       for (const proof of ['password', 'email_code'] as const) {
@@ -889,8 +926,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     };
     expect(await lastActive()).toBeNull();
     // Its own test address, so this sign-in does not spend the run's `login.ip` budget.
-    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const ip = await freshIp();
     const body = (await signInNewDevice(email, `device-${run}-active`, {
       'cf-connecting-ip': ip,
     })) as unknown as {
@@ -1232,8 +1268,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
 
   test("PM6: another member's real challenge answers 404, as an unknown id, and stays pending; its own member answers it (P-1020)", async () => {
     // Its own test address, so these three sign-ins leave `login.ip`'s budget to the tests after it.
-    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const ip = await freshIp();
     const from = { 'cf-connecting-ip': ip };
     const owner = await newMember();
     const ownerFirst = await signInNewDevice(owner.email, `device-${run}-p1020a`, from);
@@ -1266,6 +1301,45 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       { authorization: `Bearer ${ownerFirst.access_token}` },
     );
     expect(own.status).toBe(204);
+  });
+
+  // P-1332 (TRX-1106): an address that is not one is stored as null, and the request goes on.
+  test('P-1332: a malformed caller address signs in; the device, attempts, session, code and not_me reset keep no address', async () => {
+    // Five parts: it passes the old character filter, but it is not an address.
+    const bad = await cleared(`${nextIp()}.7`);
+    const from = { 'cf-connecting-ip': bad };
+    const { id, email } = await newMember();
+    const first = await signInNewDevice(email, `device-${run}-p1332a`, from);
+    await signInNewDevice(email, `device-${run}-p1332b`, from);
+    const [challenge] = await admin.db.execute<{ id: string }>(sql`
+      SELECT c.id::text AS id FROM new_device_challenges c JOIN devices d ON d.id = c.device_id
+       WHERE c.user_id = ${id}::uuid
+         AND d.fingerprint_hash = ${Buffer.from(sha(`device-${run}-p1332b`), 'hex')}`);
+    const answered = await post(
+      `/me/security/sign-ins/${challenge!.id}/answer`,
+      { answer: 'not_me' },
+      { ...from, authorization: `Bearer ${first.access_token}` },
+    );
+    expect(answered.status).toBe(204);
+    const [rows] = await admin.db.execute<Record<string, number>>(sql`
+      SELECT (SELECT count(*)::int FROM devices WHERE user_id = ${id}::uuid) AS devices,
+             (SELECT count(last_ip)::int FROM devices WHERE user_id = ${id}::uuid) AS device_ips,
+             (SELECT count(*)::int FROM login_attempts WHERE user_id = ${id}::uuid) AS attempts,
+             (SELECT count(ip)::int FROM login_attempts WHERE user_id = ${id}::uuid) AS attempt_ips,
+             (SELECT count(*)::int FROM sessions WHERE user_id = ${id}::uuid) AS sessions,
+             (SELECT count(ip)::int FROM sessions WHERE user_id = ${id}::uuid) AS session_ips,
+             (SELECT count(*)::int FROM otp_challenges WHERE user_id = ${id}::uuid) AS codes,
+             (SELECT count(ip)::int FROM otp_challenges WHERE user_id = ${id}::uuid) AS code_ips,
+             (SELECT count(*)::int FROM password_resets
+               WHERE user_id = ${id}::uuid AND source = 'not_me') AS resets,
+             (SELECT count(requested_ip)::int FROM password_resets
+               WHERE user_id = ${id}::uuid) AS reset_ips`);
+    // Every row was written, and none of them holds an address.
+    expect(rows).toMatchObject({ device_ips: 0, attempt_ips: 0, session_ips: 0, code_ips: 0 });
+    expect(rows!.reset_ips).toBe(0);
+    for (const written of ['devices', 'attempts', 'sessions', 'codes', 'resets'] as const) {
+      expect(rows![written]).toBeGreaterThan(0);
+    }
   });
 
   test('PM6 not_me ends every session, retires the password and is answered once', async () => {
@@ -1587,8 +1661,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
   test('P-0517: a pending sign-in stored without a kind completes as an app session', async () => {
     const { email } = await newMember();
     // An address of its own, so this sign-in stays out of the file's `login.ip` budget.
-    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const ip = await freshIp();
     const own = { 'cf-connecting-ip': ip };
     const first = await post(
       '/auth/password/login',
@@ -1634,8 +1707,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     const deviceId = `device-${run}-banned`;
     // Its own test address: one more sign-in from the run's address would pass `login.ip`'s
     // budget for the tests after it.
-    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const ip = await freshIp();
     const from = { 'cf-connecting-ip': ip };
     const body = (await signInNewDevice(email, deviceId, from)) as unknown as {
       refresh_token: string;
@@ -1753,8 +1825,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
   // password sign-ins for a wrong credential, with the address), and the run reads its settings
   // and the detections without naming a network.
   test('P-1268: the stuffing run is recorded as the rule counts it; it reads settings and detections, counts only', async () => {
-    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const ip = await freshIp();
     const runId = `p1268${run}`;
     for (let i = 0; i < 3; i += 1) {
       const email = `stuffing-${runId}-${i}@example.invalid`;

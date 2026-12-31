@@ -155,6 +155,7 @@ import {
   defaultHashPermits,
   dummyPasswordHash,
 } from './platform/passwords';
+import { createRekognitionClient, rekognitionConfigFromEnv } from '@1minitman/storage';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { postgresApplicationsStore, postgresApplyStore } from './modules/careers';
 import { postgresGrantsStore, postgresOpenStore } from './modules/investor-grants';
@@ -359,6 +360,8 @@ import {
   postgresEscalationsStore,
   postgresAdminEventsStore,
   escalationReassigner,
+  createMeetupEvents,
+  postgresMeetupEventsStore,
 } from './modules/meetups';
 import {
   createCheckReadiness,
@@ -380,7 +383,7 @@ import {
 import { createRedisIdempotencyStore, IDEMPOTENCY_SETTINGS } from './platform/idempotency';
 import { REDIS_SETTINGS } from './platform/redis-timeouts';
 import { postgresRedirectCountStore } from './modules/redirect-events';
-import { createLogger } from './platform/logger';
+import { createLogger, errorLabel } from './platform/logger';
 import { createCursorCodec } from './platform/pagination';
 import {
   clampDownloadSeconds,
@@ -440,10 +443,14 @@ import {
 import {
   badgePaymentFor,
   createLivenessStep,
+  LIVENESS_FACE_REF_COLUMN,
   createPhoneStep,
   ensureDraft,
   mainPhotoAccepted,
   markStepDone,
+  awsLivenessVendor,
+  LIVENESS_PASS_CONFIDENCE_KEY,
+  passConfidenceOf,
   placeholderLivenessVendor,
   placeholderNumberLookup,
   postgresBadgeStore,
@@ -513,7 +520,7 @@ const liveSettings = createLiveSettings({
   read: remoteConfigRead(database),
   onError: (error) =>
     logger.warn('live settings refresh failed; keeping the last values', {
-      error: error instanceof Error ? error.message : String(error),
+      error: errorLabel(error),
     }),
 });
 const bodyLimitSetting = liveSettings.register(BODY_LIMIT_SETTINGS);
@@ -573,7 +580,7 @@ const entitlementSignal = createEntitlementSignal({
   timeoutMs: redisCommandTimeout,
   onError: (_memberId, error) =>
     logger.warn('entitlement signal failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: errorLabel(error),
     }),
 });
 
@@ -598,7 +605,7 @@ const memberEntitlements = createEntitlementResolver({
   onCacheError: (operation, error) =>
     logger.warn('entitlement cache unavailable, read from the database', {
       operation,
-      error: error instanceof Error ? error.message : String(error),
+      error: errorLabel(error),
     }),
 });
 const relay = createRedisRelay({
@@ -648,6 +655,11 @@ const credentialCore = createCredentialCore({
 // Field encryption of `_enc` columns (TRX-057, 1MM-ADR-0083): KMS in production, the local
 // master key before it. Without a key every `_enc` read and write refuses (503).
 const fieldKeys = fieldKeySourceFromEnv(env, {
+  timeoutMs: vendorTimeout('vendors.aws.timeout_ms'),
+});
+// P-1345 (TRX-1120; GAP-MOD06-19): Rekognition for the face check, null until the owner creates
+// the face collection (env.ts refuses a collection without a complete key in production).
+const rekognition = rekognitionConfigFromEnv(env, {
   timeoutMs: vendorTimeout('vendors.aws.timeout_ms'),
 });
 if (!fieldKeys) {
@@ -729,6 +741,14 @@ const gateway = createWebSocketGateway({
   maxFrameBytes: wsSetting['realtime.ws_max_frame_bytes'],
   slowConsumerBytes: wsSetting['realtime.ws_slow_consumer_bytes'],
   maxPendingFrames: wsSetting['realtime.ws_max_pending_frames'],
+  logger,
+});
+
+// P-1365 (GAP-MOD13-11): MOD-13's member frames (`meetup.updated`, `trusted_contact.updated`),
+// after the commit, to the audience 0366's definers allow.
+const meetupEvents = createMeetupEvents({
+  store: postgresMeetupEventsStore(database, adminDatabase),
+  publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
   logger,
 });
 
@@ -952,7 +972,9 @@ onAuditCommitted((rows) => {
         data: { id: String(row.id), action: row.action, created_at: row.createdAt.toISOString() },
         permission: AUDIT_APPENDED_PERMISSION,
       })
-      .catch((error: unknown) => logger.warn('audit.appended not published', { error }));
+      .catch((error: unknown) =>
+        logger.warn('audit.appended not published', { error: errorLabel(error) }),
+      );
   }
 });
 // P-1202 (TRX-976): the support inbox's events on the admin stream.
@@ -1118,7 +1140,7 @@ const deckChanged = redisDeckInvalidation(redis, {
   timeoutMs: redisCommandTimeout,
   onError: (error) =>
     logger.warn('deck lists not dropped', {
-      error: error instanceof Error ? error.message : String(error),
+      error: errorLabel(error),
     }),
 });
 // Nickname, location, consents and the legal read (MOD-03-API-03c).
@@ -1348,7 +1370,7 @@ const unreadBadge = redisUnreadBadge(redis, redisCommandTimeout);
 // The badge is a cached count: a failure to update it never fails the read (rule 23: no member data).
 const onBadgeError = (error: unknown) =>
   logger.warn('unread badge update failed', {
-    error: error instanceof Error ? error.message : String(error),
+    error: errorLabel(error),
   });
 // GAP-MOD07-20 (P-0775, TRX-550): what D7 and D4 show joins the served set, so liking back works;
 // the reaction still spends the day's quota (rule 10). A failed add is logged; the read stands.
@@ -1358,7 +1380,7 @@ const discoveryServedRecorder = createServedRecorder({
     withMemberTx(database, memberId, (tx) => memberLocalDay(tx, memberId, new Date())),
   onError: (error) =>
     logger.warn('served set not updated', {
-      error: error instanceof Error ? error.message : String(error),
+      error: errorLabel(error),
     }),
 });
 const discoverySpecProfiles = createSpecProfiles({
@@ -1381,7 +1403,7 @@ const discoveryLikes = createLikes({
 const discoveryPresence = redisPresence(redis, redisCommandTimeout, (command, error) =>
   logger.warn('redis refused a batched command; reading one key at a time', {
     command,
-    error: error instanceof Error ? error.message : String(error),
+    error: errorLabel(error),
   }),
 );
 const discoveryMatchViews = createMatchViews({
@@ -1405,7 +1427,7 @@ const discoveryDeck = createDeck({
   cache: redisDeckCache(redis, redisCommandTimeout, (command, error) =>
     logger.warn('redis refused a scripted command; writing the deck list in two steps', {
       command,
-      error: error instanceof Error ? error.message : String(error),
+      error: errorLabel(error),
     }),
   ),
   served: discovery.servedSet,
@@ -1424,7 +1446,7 @@ const discoveryDeck = createDeck({
   refill: redisRefillQueue({ redis, entitlements: deckEntitlements }),
   onRefillError: (error) =>
     logger.warn('feed refill request failed', {
-      error: error instanceof Error ? error.message : String(error),
+      error: errorLabel(error),
     }),
   // P-1150 (TRX-924): a read serves the page without the day's de-dup; a write answers 503.
   onServedSetError: (error, step) =>
@@ -1432,7 +1454,7 @@ const discoveryDeck = createDeck({
       step === 'read'
         ? 'served set unavailable, deck served without the day de-dup'
         : 'served set unavailable, deck page refused',
-      { error: error instanceof Error ? error.message : String(error) },
+      { error: errorLabel(error) },
     ),
   // P-1293 (TRX-1067): a deck cache read builds the list; a write after the page is recorded only logs.
   onDeckCacheError: (error, step) =>
@@ -1440,7 +1462,7 @@ const discoveryDeck = createDeck({
       step === 'read'
         ? 'deck cache unavailable, list built for this request'
         : 'deck cache not written, page served',
-      { error: error instanceof Error ? error.message : String(error) },
+      { error: errorLabel(error) },
     ),
 });
 
@@ -1837,6 +1859,7 @@ const app = createApp({
     adminEvents: {
       events: postgresAdminEventsStore(adminDatabase, listSetting['meetup.admin_page_size']),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+      cancelled: (meetupId) => meetupEvents.meetupUpdated(null, meetupId, 'cancelled'),
     },
     research,
     // MOD-18-API-05 (P-0955): A34 saved reports and schedules on the admin pool.
@@ -1878,7 +1901,7 @@ const app = createApp({
           await presence.activeStatusSaved(memberId, shown);
         } catch (error) {
           logger.warn('live presence not updated after a settings change', {
-            error: error instanceof Error ? error.message : String(error),
+            error: errorLabel(error),
           });
         }
       },
@@ -2012,6 +2035,9 @@ const app = createApp({
     memberTrustedContacts: createTrustedContacts({
       store: postgresTrustedContactsStore(database),
       smsGate,
+      // P-1283: the consent record carries the Privacy Policy version served (GAP-MOD16-25).
+      privacyVersion: privacyVersionFrom((kind, locale) => memberSetup.readLegal(kind, locale)),
+      updated: meetupEvents.trustedContactUpdated,
     }),
     // MOD-13-API-03 (TRX-340): meet-ups through migration 0154's definers.
     memberMeetups: createMeetups({
@@ -2024,6 +2050,7 @@ const app = createApp({
           groupSystemMessages.announcePosted(actorId, groupId, messageId),
         unpinned: (actorId, groupId) => groupsManage.announceUpdated(actorId, groupId),
       },
+      updated: meetupEvents.meetupUpdated,
       entitlements: createEntitlementResolver({
         source: postgresEntitlementSource(database),
         cache: redisEntitlementCache(redis, redisCommandTimeout),
@@ -2067,6 +2094,8 @@ const app = createApp({
     memberBlocks: createBlockService({
       store: postgresBlockStore(database),
       announce: conversationCloser.announceClosed,
+      meetupCancelled: (actorId, meetupId) =>
+        meetupEvents.meetupUpdated(actorId, meetupId, 'cancelled'),
       config: {
         undoSeconds: () => platformConfig.remoteConfig.getOr('block.undo_seconds', 6),
         rematchHours: () => platformConfig.remoteConfig.getOr('block.rematch_hours', 48),
@@ -2081,7 +2110,7 @@ const app = createApp({
         await presence.saved(memberId, chosen);
       } catch (error) {
         logger.warn('live presence not updated after a status change', {
-          error: error instanceof Error ? error.message : String(error),
+          error: errorLabel(error),
         });
       }
     },
@@ -2101,7 +2130,29 @@ const app = createApp({
     // placeholder vendor refuses in production (GAP-MOD06-19).
     badgeLiveness: createLivenessStep({
       store: postgresLivenessStore(database),
-      vendor: placeholderLivenessVendor(env.APP_ENV),
+      // P-1345 (TRX-1120): AWS once the face collection and the access key are set.
+      vendor: rekognition
+        ? awsLivenessVendor({
+            client: createRekognitionClient(rekognition),
+            passConfidence: async () =>
+              passConfidenceOf(await platformConfig.remoteConfig.get(LIVENESS_PASS_CONFIDENCE_KEY)),
+            // P-1362 (TRX-1137): IndexFaces' own timeout, inside AWS's 3-minute window.
+            indexTimeoutMs: vendorTimeout('vendors.aws.index_faces_timeout_ms'),
+          })
+        : placeholderLivenessVendor(env.APP_ENV),
+      // P-1362: a face neither deleted nor recorded is logged by session id only.
+      logger,
+      // P-1362: the passed session's FaceId, sealed for the worker; no field key, no pass.
+      ...(fieldKeys
+        ? {
+            sealFace: (sessionId: string, faceId: string) =>
+              createFieldCipher(fieldKeys).encrypt(
+                LIVENESS_FACE_REF_COLUMN,
+                sessionId,
+                new TextEncoder().encode(faceId),
+              ),
+          }
+        : {}),
       tracking: { ensureDraft, markStepDone, readApplicationView, mainPhotoAccepted },
     }),
     badgePhone: createPhoneStep({
@@ -2115,7 +2166,7 @@ const app = createApp({
       // P-1298 (TRX-1072): the phone is verified; the pending key lapses with the code.
       onPendingDropError: (error) =>
         logger.warn('pending phone not removed after verification', {
-          error: error instanceof Error ? error.message : String(error),
+          error: errorLabel(error),
         }),
     }),
     ...(memberPhone ? { memberPhone } : {}),

@@ -546,6 +546,8 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /network/detections/{id}/propose': DETECTION_WRITE,
   'POST /network/detections/{id}/dismiss': DETECTION_WRITE,
   'PATCH /privacy/legal-holds/{id}': LEGAL_HOLD_WRITE,
+  // P-1322 (GAP-MOD16-52): a live hold's new review date, sent for approval.
+  'POST /privacy/legal-holds/{id}/review-date': LEGAL_HOLD_WRITE,
   // MOD-16-API-05b (P-0703): the A36 privacy request register.
   'POST /privacy/requests': PRIVACY_REQUEST_WRITE,
   'PATCH /privacy/requests/{id}': PRIVACY_REQUEST_WRITE,
@@ -2094,10 +2096,14 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
 
           // The A26 suppressions (MOD-11-API-06): search and remove take the address in the body, and
           // neither answer carries it, an id or a hash (GAP-MOD11-23, GAP-MOD11-26).
+          // The admin API adds no suppression (its login holds no INSERT since 0363, P-1359): the
+          // row is seeded as the migration role.
           const suppressed = `scan.${run}@example.test`;
-          await database.db.execute(
-            sql`INSERT INTO email_suppressions (email, reason) VALUES (${suppressed}, 'hard_bounce')`,
-          );
+          {
+            const owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+            await owner`INSERT INTO email_suppressions (email, reason) VALUES (${suppressed}, 'hard_bounce')`;
+            await owner.end();
+          }
           const searched = await call(
             'POST /email-suppressions/search',
             'POST',
@@ -2330,10 +2336,6 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             await tx.execute(sql`
               INSERT INTO privacy_requests (user_id, contact_email, kind, due_at, source)
               VALUES (${id}, ${pii.email}, 'access', now() + interval '30 days', 'admin')`);
-            // The member's address on the suppression list: the notifications tab reaches it
-            // through `users` as a join key only; the address is a needle already.
-            await tx.execute(sql`
-              INSERT INTO email_suppressions (email, reason) VALUES (${pii.email}, 'manual')`);
             await tx.execute(sql`
               INSERT INTO billing_customers (user_id, provider, provider_customer_id)
               VALUES (${id}, 'flutterwave', ${tabs.customerId})`);
@@ -2341,6 +2343,14 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
               INSERT INTO trials (user_id, identity_key_hash, plan_code, provider, ends_at)
               VALUES (${id}, ${Buffer.from(tabs.trialHash)}, 'premium', 'flutterwave', now() + interval '7 days')`);
           });
+          // The member's address on the suppression list: the notifications tab reaches it
+          // through `users` as a join key only; the address is a needle already. Seeded as the
+          // migration role: the admin login holds no INSERT on the table since 0363 (P-1359).
+          {
+            const owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+            await owner`INSERT INTO email_suppressions (email, reason) VALUES (${pii.email}, 'manual')`;
+            await owner.end();
+          }
           add('MOD-05 member conversations: chat text, preview, Direct Spec note', [
             tabs.chat,
             tabs.preview,

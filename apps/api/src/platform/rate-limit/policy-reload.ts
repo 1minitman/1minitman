@@ -1,5 +1,5 @@
 import type { RedisClient } from 'bun';
-import type { Logger } from '../logger';
+import { errorLabel, type Logger } from '../logger';
 import type { PolicyStore } from './policies';
 
 /**
@@ -37,7 +37,7 @@ export const subscribeToPolicyChanges = async (
     store.reload().catch((error: unknown) =>
       logger.error('rate-limit policy reload failed, keeping the previous policies', {
         why,
-        error: error instanceof Error ? error.message : String(error),
+        error: errorLabel(error),
       }),
     );
   const listener = (message: string) => {
@@ -54,7 +54,7 @@ export const subscribeToPolicyChanges = async (
       await subscriber.subscribe(CONFIG_CHANGE_CHANNEL, listener);
     } catch (error) {
       logger.error('rate-limit policy listener could not subscribe again', {
-        error: error instanceof Error ? error.message : String(error),
+        error: errorLabel(error),
       });
     }
     if (!stopped) await reload('reconnect');

@@ -1,5 +1,4 @@
 import { REMOTE_CONFIG_KEYS, type Database } from '@1minitman/db';
-import { isIP } from 'node:net';
 import { adminPermissions, adminSessions, adminUsers, remoteConfig } from '@1minitman/db/schema';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import type { AdminAuthPorts, AdminCheck, AdminCheckInput } from '../../../platform/auth/admin';
@@ -10,6 +9,7 @@ import {
 } from '../../../platform/auth/reason-exempt';
 import { SURFACES } from '@1minitman/contracts';
 import { deviceRequiredSql, reachesDeviceSetup } from './device-enforcement';
+import { inetOrNull } from '../../../platform/inet';
 
 // The checks of the admin pipeline after the session (MOD-01 rule 1; MOD-01-API-03). Each reads
 // the database now, so a change (a suspension, a revoked grant, a new allow-list entry) takes
@@ -133,7 +133,8 @@ const ipCheck =
   async ({ request }) => {
     // An address the edge could not supply can be checked against neither list: refused while
     // any rule is live. With no rule at all (a new install, local) it passes.
-    const ip = isIP(request.ip) ? request.ip : null;
+    // P-1355: parsed as `inet` takes it (an IPv6 zone id passes `isIP` but not the cast).
+    const ip = inetOrNull(request.ip);
     const rows = await database.db.execute<{
       denied: boolean;
       has_allow: boolean;

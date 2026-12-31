@@ -12,6 +12,7 @@ import type {
   BanAuthority,
   BanRequester,
 } from './review-ports';
+import { errorLabel } from '../../../platform/logger';
 
 // A12 as a service (MOD-06-API-07): config read per request, the store's transaction, then what
 // must follow a commit and never undo it: the stream events and "Also ban" (rule 16). A failed
@@ -38,8 +39,7 @@ export interface AlsoBanContext {
 export type BadgeReview = ReturnType<typeof createBadgeReview>;
 
 export const createBadgeReview = (deps: BadgeReviewDeps) => {
-  const warn = (what: string, error: unknown) =>
-    deps.warn?.(what, { error: error instanceof Error ? error.message : String(error) });
+  const warn = (what: string, error: unknown) => deps.warn?.(what, { error: errorLabel(error) });
 
   const settle = async (tasks: (Promise<void> | undefined)[], what: string) => {
     for (const result of await Promise.allSettled(tasks.filter(Boolean))) {

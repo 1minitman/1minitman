@@ -141,7 +141,21 @@ Variations:
 pnpm dev --core              # API + admin + website + Metro
 pnpm dev --only api,admin    # choose from: api, worker, admin, web, site, mobile
 pnpm dev --skip-services     # you run PostgreSQL and Redis yourself
+pnpm dev:media               # API + worker with a local S3 store for media (below)
 ```
+
+**Media on this machine (`pnpm dev:media`).** Uploads, photos, voice notes and exports need
+object storage, which is Cloudflare R2 when hosted. `pnpm dev:media` starts a local S3-compatible
+store as well (SeaweedFS, in docker-compose's `media` profile, so plain `pnpm dev` is unchanged),
+creates the buckets (`media-quarantine`, `media-originals`, `media-variants`, `exports`,
+`backups`, `evidence`, `invoice-documents`, `i18n-snapshots`) and runs the API and the worker with
+`R2_*` pointed at it: http://localhost:8333 (`SEAWEEDFS_S3_PORT` changes the port), with a
+throwaway dev key. The worker's placeholder moderation, transcription and upload scan stand in for
+the vendors, as they do everywhere outside production. It refuses to start, naming the variable,
+when `APP_ENV` is not `local`, when `.env.development` sets `R2_ACCOUNT_ID` or an `R2_ENDPOINT`
+off this machine, or when a database or Redis URL is not on this machine. The store answers on
+this machine only, so a phone or an emulator cannot load media from it. Wipe it with
+`docker compose --profile media down -v`. [docs/USAGE.md](docs/USAGE.md) has the details.
 
 [docs/USAGE.md](docs/USAGE.md) has the longer guide: the terminal screen you get, running on a
 real phone, how to add an endpoint, a migration, a job, a page or a screen, and what to do when
@@ -152,6 +166,7 @@ something goes wrong.
 | Command                                               | What it does                                                              |
 | ----------------------------------------------------- | ------------------------------------------------------------------------- |
 | `pnpm dev`, `pnpm dev:core`, `pnpm dev:api`           | Run everything / the core apps / the API and worker only                  |
+| `pnpm dev:media`                                      | The API and worker with a local S3 store for media (this machine only)    |
 | `pnpm preflight`                                      | Check that this machine can run the project                               |
 | `pnpm services:up`, `services:down`, `services:reset` | Start, stop, or wipe and restart the local database and Redis             |
 | `pnpm db:migrate`, `pnpm db:status`                   | Apply pending migrations; list migrations and whether each is applied     |

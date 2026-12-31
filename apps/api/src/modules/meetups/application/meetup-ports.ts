@@ -137,7 +137,14 @@ export interface MeetupsStore {
     note: string | null,
   ): Promise<MeetupWrite<CancelledMeetup>>;
   /** Rule 29: the open dates between the member and `otherId`, in the member's request. */
-  cancelForPair(memberId: string, otherId: string): Promise<MeetupWrite<number>>;
+  /**
+   * Rule 29: the pair's open dates cancelled; how many, and their ids (0366's
+   * `meetup_pair_cancelled_now()`, in the same transaction) for their frames (P-1365).
+   */
+  cancelForPair(
+    memberId: string,
+    otherId: string,
+  ): Promise<MeetupWrite<{ count: number; cancelled: string[] }>>;
   /** The member's own RSVP row and the proposal written, after a write (null when not readable). */
   rsvp(memberId: string, meetupId: string): Promise<RsvpRow | null>;
   proposal(memberId: string, proposalId: string): Promise<ProposalRow | null>;

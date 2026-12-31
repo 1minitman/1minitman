@@ -32,20 +32,43 @@ export const messageOr = (
 ): string => (t(key as MessageKey) as string | undefined) ?? t(fallback);
 
 /**
+ * P-1335 (TRX-1109): the words for a refusal whose message names a value the answer did not carry,
+ * so a member never reads a bare "{request_id}" or "{seconds}": an error made on the device, or a
+ * proxy's own 500 or 429, has neither.
+ */
+const NO_REFERENCE: Partial<Record<string, MessageKey>> = {
+  'error.internal': 'common.problemNoRef',
+  'error.device_unavailable': 'common.problemNoRef',
+  'error.bad_response': 'common.badResponseNoRef',
+};
+const NO_WAIT: Partial<Record<string, MessageKey>> = {
+  'error.rate_limited': 'common.rateLimitedNoWait',
+};
+
+/**
  * The message a person reads for a refusal (1MM-STD-13 section 6.1), with the values its wording
  * names filled in (P-1012, TRX-788): `{seconds}` from a 429's `Retry-After`, `{request_id}`.
- * Every screen shows a refusal through this, never `messageOr(t, messageKeyFor(e))` alone, which
- * leaves "{seconds}" in the text.
+ * Without them the wording that names neither is used instead (P-1335). Every screen shows a
+ * refusal through this, never `messageOr(t, messageKeyFor(e))` alone, which leaves "{seconds}" in
+ * the text.
  */
 export const errorText = (
   t: (key: MessageKey) => string,
   error: AppError,
   fallback: MessageKey = 'error.internal',
-): string =>
-  fillMessage(messageOr(t, messageKeyFor(error), fallback), {
+): string => {
+  const named = messageKeyFor(error);
+  const key: string =
+    (t(named as MessageKey) as string | undefined) === undefined ? fallback : named;
+  const words =
+    (!error.requestId ? NO_REFERENCE[key] : undefined) ??
+    (error.retryAfterSeconds === null ? NO_WAIT[key] : undefined) ??
+    (key as MessageKey);
+  return fillMessage(t(words), {
     ...(error.retryAfterSeconds !== null ? { seconds: error.retryAfterSeconds } : {}),
     ...(error.requestId ? { request_id: error.requestId } : {}),
   });
+};
 
 /**
  * A 422's message for one field (`errors[].path`), worded by its code (`error.field.<code>`)

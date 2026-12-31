@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { palette } from '@1minitman/tokens';
 import { AccessibilityInfo, Platform } from 'react-native';
 import { useState } from 'react';
 import { themes } from '@1minitman/tokens';
@@ -99,7 +100,7 @@ describe('TextField', () => {
     expect(screen.getByLabelText('Confirm').props.secureTextEntry).toBe(false);
   });
 
-  describe('announcing the error (review of #357)', () => {
+  describe('announcing the error (review of pull request 357)', () => {
     const os = Platform.OS;
     afterEach(() => {
       Platform.OS = os;
@@ -160,11 +161,11 @@ describe('TextField', () => {
       <TextField
         label="Code"
         placeholder="000"
-        placeholderTextColor="#123456"
+        placeholderTextColor={palette.n500}
         value=""
         testID="f"
       />,
     );
-    expect(screen.getByLabelText('Code').props.placeholderTextColor).toBe('#123456');
+    expect(screen.getByLabelText('Code').props.placeholderTextColor).toBe(palette.n500);
   });
 });

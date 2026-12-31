@@ -157,22 +157,47 @@ export const invoiceLines = (
 export const renderInvoicePdf = (
   doc: InvoiceDocument,
   t: InvoiceTranslator = invoiceTranslator(doc.locale),
-): Uint8Array => {
-  let y = 790;
-  const text = invoiceLines(doc, t)
-    .map(([size, line]) => {
-      const out = `BT /F1 ${size} Tf 56 ${y} Td ${pdfText(line)} Tj ET`;
-      y -= size + 8;
-      return out;
-    })
-    .join('\n');
-  const content = new TextEncoder().encode(text);
+): Uint8Array => renderTextPdf(invoiceLines(doc, t));
+
+/** The lowest baseline a line is written on before the next page starts (A4, 56 pt margins). */
+const BOTTOM = 56;
+const TOP = 790;
+
+/**
+ * A plain-text PDF of [size, text] lines, top to bottom, in Helvetica (WinAnsi), on as many A4
+ * pages as the lines need. Deterministic. One page gives exactly the bytes the invoice writer
+ * always gave (P-1330: the dispute evidence pack shares it, GAP-MOD10-81).
+ */
+export const renderTextPdf = (lines: readonly [number, string][]): Uint8Array => {
+  const pages: string[] = [];
+  let y = TOP;
+  let page: string[] = [];
+  for (const [size, line] of lines) {
+    if (y < BOTTOM && page.length > 0) {
+      pages.push(page.join('\n'));
+      page = [];
+      y = TOP;
+    }
+    page.push(`BT /F1 ${size} Tf 56 ${y} Td ${pdfText(line)} Tj ET`);
+    y -= size + 8;
+  }
+  pages.push(page.join('\n'));
+  // Objects: 1 catalogue, 2 page tree, 3 first page, 4 font, 5 first content, then a page and
+  // its content for each further page.
+  const pageObject = (n: number) => (n === 0 ? 3 : 4 + 2 * n);
+  const contentObject = (n: number) => (n === 0 ? 5 : 5 + 2 * n);
+  const kids = pages.map((_, n) => `${pageObject(n)} 0 R`).join(' ');
+  const pageOf = (n: number) =>
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents ${contentObject(n)} 0 R >>`;
+  const streamOf = (text: string) =>
+    `<< /Length ${new TextEncoder().encode(text).length} >>\nstream\n${text}\nendstream`;
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`,
+    pageOf(0),
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
-    `<< /Length ${content.length} >>\nstream\n${text}\nendstream`,
+    streamOf(pages[0]!),
+    ...pages.slice(1).flatMap((text, i) => [pageOf(i + 1), streamOf(text)]),
   ];
   // The content is ASCII (every other byte is escaped), so string length is byte length.
   let body = '%PDF-1.4\n';

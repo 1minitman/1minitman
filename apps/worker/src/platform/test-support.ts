@@ -39,6 +39,8 @@ export const catalogueRow = (
   isActive: true,
   runNowAllowed: false,
   isDestructive: false,
+  retryLimit: 2,
+  retryDelaySeconds: 1,
   ...overrides,
 });
 

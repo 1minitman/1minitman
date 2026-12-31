@@ -11,7 +11,7 @@ import type { AdminPrincipal } from '../../../platform/auth/principals';
 import type { AppEnv } from '../../../platform/http/context';
 import { problemResponse } from '../../../platform/http/problem';
 import type { Router } from '../../../platform/http/router';
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 import { adminChannel, NETWORK_SAMPLES_CHANNEL } from '../../../platform/realtime/channels';
 import type { Relay, RelayListener } from '../../../platform/realtime/relay';
 import {
@@ -62,8 +62,6 @@ export interface NetworkStream {
   close(): void;
 }
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
 export const createNetworkStream = ({
   relay,
   access,
@@ -92,7 +90,7 @@ export const createNetworkStream = ({
         try {
           sample = NetworkLiveSampleSchema.parse(JSON.parse(text));
         } catch (error) {
-          logger.error('network stream message malformed, dropped', { error: message(error) });
+          logger.error('network stream message malformed, dropped', { error: errorLabel(error) });
           return;
         }
         if (!matchesLiveFilters(sample, filters) || !write) return;
@@ -136,7 +134,7 @@ export const createNetworkStream = ({
         for (const [channel, fn] of subscriptions) await relay.join(channel, fn);
       } catch (error) {
         await leaveAll();
-        logger.error('network stream could not subscribe', { error: message(error) });
+        logger.error('network stream could not subscribe', { error: errorLabel(error) });
         return problemResponse(c, 'dependency_unavailable');
       }
 

@@ -341,6 +341,11 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
       allow: false,
       code: 'ip_not_allowed',
     });
+    // P-1355: an IPv6 zone id passes isIP but not the inet cast: refused like no address, no error.
+    expect(await ports().ip(input(holder, 'x', { ip: 'fe80::1%eth0' }))).toEqual({
+      allow: false,
+      code: 'ip_not_allowed',
+    });
     expect(await ports().ip(input(holder, 'x', { ip: '198.51.100.9' }))).toEqual({
       allow: false,
       code: 'ip_not_allowed',
@@ -516,6 +521,8 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
       session_idle_warning_minutes: 5,
       reauth_window_minutes: 5,
       recovery_codes_low_water: 2,
+      // P-1348 (0359): the console's display zone, seeded WAT.
+      display_timezone: 'Africa/Lagos',
       password_max_length: ADMIN_PASSWORD_MAX_LENGTH,
       password_banned_word: BRAND_WORD,
       password_email_name_match_min_length: MIN_LOCAL_PART_MATCH,

@@ -287,10 +287,10 @@ describe('BL2 billing history', () => {
     calls.invoicePdf.mockResolvedValueOnce('https://files.example.test/r.pdf');
     await show(<BillingHistory />);
     expect(screen.getByTestId(`bl2.row.${ledger(1).id}`).props.accessibilityLabel).toBe(
-      'Renewal, 22 December 2026, US$12.99, Paid, Visa •••• 4242',
+      'Renewal, 22 December 2026, $12.99, Paid, Visa •••• 4242',
     );
     expect(screen.getByTestId(`bl2.row.${ledger(2).id}`).props.accessibilityLabel).toMatch(
-      /^Refund, .*-US\$12\.99, Refunded$/,
+      /^Refund, .*-\$12\.99, Refunded$/,
     );
     expect(screen.queryByTestId(`bl2.receipt.${ledger(2).id}`)).toBeNull();
     await fireEvent.press(screen.getByTestId(`bl2.receipt.${ledger(1).id}`));

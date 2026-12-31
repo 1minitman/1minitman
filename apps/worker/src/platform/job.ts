@@ -43,7 +43,42 @@ export interface JobDefinition<Payload extends object = object> {
    * retried by the queue while another holds it.
    */
   exclusive?: ExclusiveGroup;
-  handle(payload: Payload, context: JobContext): Promise<void>;
+  /**
+   * P-1333 (TRX-1107; GAP-MOD16-56): what the handler resolves with is stored as the completed
+   * job's pg-boss `output` (`pgboss.job.output`), so a read can show what the last run did. Counts
+   * and ids only, never row data: the output is kept with the job.
+   */
+  handle(payload: Payload, context: JobContext): Promise<JobOutput | void>;
 }
+
+/** A completed job's output: plain JSON (P-1333). */
+export type JobOutput = Record<string, unknown>;
+
+/**
+ * P-1333 (GAP-MOD16-56): the output a retention job completes with, the rows it affected per
+ * retention registry rule (`RETENTION_REGISTRY` ids). The Retention read shows each rule's count
+ * for the job's last completed run.
+ */
+export interface RetentionOutput extends JobOutput {
+  rows_affected: Record<string, number>;
+}
+
+/**
+ * The output to store for a handler's result, or undefined. Only a retention output is stored,
+ * rebuilt from its whole non-negative counts: a handler that happens to resolve with anything
+ * else (a row, a message) never has it written to the queue.
+ */
+export const storableOutput = (result: unknown): RetentionOutput | undefined => {
+  if (!result || typeof result !== 'object') return undefined;
+  const rows = (result as { rows_affected?: unknown }).rows_affected;
+  if (!rows || typeof rows !== 'object' || Array.isArray(rows)) return undefined;
+  const counts: Record<string, number> = {};
+  for (const [rule, value] of Object.entries(rows)) {
+    if (/^[a-z0-9_]{1,60}$/.test(rule) && Number.isSafeInteger(value) && (value as number) >= 0) {
+      counts[rule] = value as number;
+    }
+  }
+  return { rows_affected: counts };
+};
 
 export const defineJob = <Payload extends object = object>(job: JobDefinition<Payload>) => job;

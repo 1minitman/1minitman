@@ -1,6 +1,6 @@
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
-import type { RetentionPart } from './parts';
+import { rowsByRuleOf, type RetentionPart } from './parts';
 
 // The time-based parts of `retention.purge` (MOD-16-WRK-03 part B, P-0736; TRX-514; MOD-16 plan
 // §4.2: "applies [TR §16.1] to logs, impressions, notifications, OTPs, tokens"; coordinator ruling
@@ -79,6 +79,9 @@ export const authRecordsRetentionPart = (): RetentionPart => ({
   name: 'auth.records',
   owner: 'MOD-03',
   rules: ['auth_records'],
+  rowsByRule: rowsByRuleOf({
+    auth_records: ['otp_challenges', 'login_attempts', 'account_lockouts', 'refresh_tokens'],
+  }),
   async run({ database, signal }) {
     const opts = signal ? { signal } : {};
     return {
@@ -117,6 +120,7 @@ export const notificationHistoryRetentionPart = (): RetentionPart => ({
   name: 'notifications.history',
   owner: 'MOD-11',
   rules: ['feed_notifications'],
+  rowsByRule: rowsByRuleOf({ feed_notifications: ['notifications', 'inbox_items'] }),
   async run({ database, signal }) {
     const opts = signal ? { signal } : {};
     return {
@@ -150,6 +154,12 @@ export const supportRetentionPart = (): RetentionPart => ({
   name: 'support.closed',
   owner: 'MOD-14',
   rules: ['support', 'help_article_votes'],
+  // P-1333: tickets (their messages go by cascade, uncounted) and feedback to `support`; votes to
+  // `help_article_votes`.
+  rowsByRule: rowsByRuleOf({
+    support: ['tickets', 'feedback'],
+    help_article_votes: ['help_votes'],
+  }),
   async run({ database, signal }) {
     const opts = signal ? { signal } : {};
     return {
@@ -182,6 +192,7 @@ export const meetupSharesRetentionPart = (): RetentionPart => ({
   name: 'meetups.shares',
   owner: 'MOD-13',
   rules: ['meetup_shares'],
+  rowsByRule: rowsByRuleOf({ meetup_shares: ['share_links'] }),
   async run({ database, signal }) {
     return {
       share_links: await purgeInBatches(database, {
@@ -205,6 +216,7 @@ export const vendorHealthChecksRetentionPart = ({
   name: 'vendor_health.checks',
   owner: 'MOD-02',
   rules: ['vendor_health_checks'],
+  rowsByRule: rowsByRuleOf({ vendor_health_checks: ['checks'] }),
   async run({ database, signal }) {
     return {
       checks: await purgeInBatches(database, {
@@ -232,6 +244,7 @@ export const securityIncidentsRetentionPart = ({
   name: 'security.incidents',
   owner: 'MOD-17',
   rules: ['security_incidents'],
+  rowsByRule: rowsByRuleOf({ security_incidents: ['incidents'] }),
   async run({ database, signal }) {
     return {
       incidents: await purgeInBatches(database, {

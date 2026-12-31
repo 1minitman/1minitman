@@ -1,5 +1,4 @@
 import type { ClientKind } from '../../../platform/auth';
-import { isIP } from 'node:net';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
 import { fingerprintHash, type DeviceDetails, type IntegrityVerdict } from '../domain/device';
@@ -9,6 +8,7 @@ import type { CodeEmailSender, IntegrityVerifier, PolicyCounter } from './creden
 import { checkIntegrity } from './integrity';
 import type { OtpService } from './otp-service';
 import { refuseBannedDevice, type DeviceBans } from './device-bans';
+import { inetOrNull } from '../../../platform/inet';
 
 /**
  * Email sign-up, first part (MOD-03-API-03a: E1 and E2; MOD-03 plan §4.1, rules 2, 3, 6, 9, 10
@@ -127,7 +127,6 @@ const deviceHashOf = (deviceId: string): string => {
 };
 
 /** `inet` columns take only an address; the `unknown` fallback of `clientIp` is not one. */
-const inetOrNull = (ip: string): string | null => (isIP(ip) === 0 ? null : ip);
 
 export const createEmailSignup = (deps: EmailSignupDeps) => {
   const integrityOf = (input: {

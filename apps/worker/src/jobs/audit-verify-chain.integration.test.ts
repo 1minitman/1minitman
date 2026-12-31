@@ -211,7 +211,9 @@ describe.skipIf(!ready)('audit.verify_chain: read-only runs', () => {
 
   test('an attempt may run 3 hours, past the 15-minute default', () => {
     expect(auditVerifyChain.expireInSeconds).toBe(10_800);
-    expect(queuePolicy(auditVerifyChain)).toMatchObject({ expireInSeconds: 10_800 });
+    expect(queuePolicy(auditVerifyChain, { retryLimit: 2, retryDelaySeconds: 1 })).toMatchObject({
+      expireInSeconds: 10_800,
+    });
   });
 
   test(

@@ -80,13 +80,18 @@ describe.skipIf(!ready)('share_links.expire', () => {
     });
     expect(job.name).toBe(SHARE_LINKS_EXPIRE_JOB);
     const logger = recordingLogger();
-    await job.handle({}, { database: worker, logger } as never);
+    // P-1336: the run's output counts the two links it expired under the registry rule.
+    expect(await job.handle({}, { database: worker, logger } as never)).toEqual({
+      rows_affected: { meetup_shares: 2 },
+    });
     expect(await revokedAt(expired)).not.toBeNull();
     expect(await revokedAt(cancelled)).not.toBeNull();
     expect(await revokedAt(live)).toBeNull();
     expect((await revokedAt(already))!.getTime()).toBe(before!.getTime());
     const first = [await revokedAt(expired), await revokedAt(cancelled)];
-    await job.handle({}, { database: worker, logger } as never);
+    expect(await job.handle({}, { database: worker, logger } as never)).toEqual({
+      rows_affected: { meetup_shares: 0 },
+    });
     expect([await revokedAt(expired), await revokedAt(cancelled)]).toEqual(first);
     expect(await revokedAt(live)).toBeNull();
   });

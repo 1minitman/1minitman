@@ -296,6 +296,9 @@ export type {
   ClosedConversation,
   UnhideConversationResult,
 } from './close-conversation';
+// The conversation.closed frame rule, shared by the API and the worker (GAP-MOD09-52, P-1371).
+export { closedFrames } from './closed-frames';
+export type { ClosedFrame } from './closed-frames';
 // MOD-09-API-03 (P-0484, TRX-277): blocks (migration 0099); blockMember runs in the caller's
 // transaction, so "Block and report" (MOD-09-API-04) blocks in the report's transaction.
 export { blockMember, finalizeBlock, listMyBlocks, unblockMember } from './blocks';
@@ -338,6 +341,8 @@ export {
   FUNNEL_WINDOWS_DAYS,
   type FunnelWindow,
   funnelWindowsDays,
+  OVERVIEW_RANGES_DAYS,
+  overviewRangesDays,
   memberCell,
   memberCellAt,
   type MemberCell,

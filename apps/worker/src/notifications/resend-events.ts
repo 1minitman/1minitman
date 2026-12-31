@@ -19,9 +19,11 @@ import { sql } from 'drizzle-orm';
 // The address is stored as the unsubscribe path stores it (migration 0192: `users.email`, which is
 // lower-cased and trimmed by its CHECK; the column is citext), so lookups match. An existing
 // `unsubscribe_marketing` row is raised to the bounce or complaint, because transactional mail must
-// stop too; `hard_bounce`, `complaint` and `manual` rows are kept as they are. Each event is one
-// transaction, idempotent: a processed event is never claimed again, and a replayed one is refused
-// by the intake. Nothing here logs an address: only event ids, outcomes and counts (rule 23).
+// stop too; `hard_bounce`, `complaint` and `manual` rows are kept as they are. The row is written
+// only through the SECURITY DEFINER record_email_suppression() (P-1354, TRX-1129, migration 0362):
+// app_worker holds no INSERT on `email_suppressions`. Each event is one transaction, idempotent: a
+// processed event is never claimed again, and a replayed one is refused by the intake. Nothing here
+// logs an address: only event ids, outcomes and counts (rule 23).
 
 type Run = <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
 
@@ -114,10 +116,7 @@ export const takeResendEvent = (run: Run): Promise<ResendEventOutcome | null> =>
       await tx.transaction(async (inner) => {
         for (const address of decision.addresses) {
           await inner.execute(sql`
-            INSERT INTO email_suppressions (email, reason)
-            VALUES (${address}, ${decision.reason})
-            ON CONFLICT (email) DO UPDATE SET reason = EXCLUDED.reason
-             WHERE email_suppressions.reason = 'unsubscribe_marketing'`);
+            SELECT record_email_suppression(${address}::citext, ${decision.reason}::text)`);
         }
       });
     } catch (error) {

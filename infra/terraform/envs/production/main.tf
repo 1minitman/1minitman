@@ -128,6 +128,7 @@ module "railway" {
   workspace_id           = var.railway_workspace_id
   region                 = var.railway_region
   num_replicas           = var.railway_replicas
+  worker_num_replicas    = var.railway_worker_replicas
   api_hostname           = var.api_hostname
   origin_check_subdomain = var.origin_check_subdomain
 
