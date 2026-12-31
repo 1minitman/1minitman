@@ -209,6 +209,13 @@ export declare const sound: Tokens['sound'];
 export default tokens;
 `;
 
+/** A type style as a Tailwind v3 font size: `[size, { lineHeight, letterSpacing }]`, all in px. */
+const nativeType = (t) => {
+  const em = Number.parseFloat(t.letterSpacing);
+  const spacing = Math.round(em * px(t.fontSize) * 100) / 100;
+  return [t.fontSize, { lineHeight: t.lineHeight, letterSpacing: `${spacing}px` }];
+};
+
 // ---------- Tailwind v3 preset (NativeWind) ----------
 // Semantic colours point at CSS variables; the mobile app sets them per theme with NativeWind vars().
 const preset = {
@@ -220,7 +227,13 @@ const preset = {
     },
     borderRadius: { none: '0px', ...radius, DEFAULT: radius.sm },
     spacing: { ...space, px: '1px', touch: size['touch-min'] },
-    fontSize: Object.fromEntries(tokens.typography.scale.$value.map((n) => [String(n), `${n}px`])),
+    fontSize: {
+      ...Object.fromEntries(tokens.typography.scale.$value.map((n) => [String(n), `${n}px`])),
+      // P-1327 (GAP-STD04-01): each type style as one class (`text-h1`), its line height and
+      // letter spacing with it, as the web's `--text-*` variables carry them. Native has no `em`,
+      // so the letter spacing is worked out in px from the style's own size.
+      ...Object.fromEntries(Object.entries(typography).map(([key, t]) => [key, nativeType(t)])),
+    },
     screens: { sm: breakpoint.tablet, md: breakpoint.desktop },
     extend: {},
   },

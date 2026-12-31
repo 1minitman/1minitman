@@ -544,6 +544,16 @@ describe('email/verify', () => {
     ]);
   });
 
+  test('P-1355: an address inet does not take opens the account with no address', async () => {
+    const { signup, opened } = harness();
+    const result = await signup.verify({
+      ...verifyInput('New.Person@example.test'),
+      ip: 'fe80::1%eth0',
+    });
+    expect(result.outcome).toBe('onboarding');
+    expect(opened[0]?.ip).toBeNull();
+  });
+
   test('answers account_exists for an account past onboarding', async () => {
     const { signup } = harness({
       existing: { [MEMBER_ADDRESS]: { outcome: 'account_exists' } },

@@ -4,7 +4,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import { readWholeSetting } from '../config/settings';
 import { PROCESSED_KIND_LIST, releaseRawUpload } from '../jobs/media-process';
 import type { Logger } from '../platform/logger';
-import type { RetentionCounts, RetentionPart } from '../retention/parts';
+import { rowsByRuleOf, type RetentionCounts, type RetentionPart } from '../retention/parts';
 import {
   deleteEvidenceObject,
   evidenceTargetsOf,
@@ -450,4 +450,8 @@ export const mediaRetentionPart = (deps: MediaPurgeDeps): RetentionPart => ({
     const counts: RetentionCounts = result ? { ...result } : { skipped: 1 };
     return counts;
   },
+  // P-1333: only soft-deleted assets past `purge_after` (`assets`). Not `flagged` (purged under a
+  // `purge_reason`, not a soft delete), `voiceAnswers` / `removedAnswers` (removed prompt answers),
+  // `rawUploads` (objects only), `abandoned` (soft-deleted, not deleted) or `held` (kept).
+  rowsByRule: rowsByRuleOf({ media_soft_deleted: ['assets'] }),
 });

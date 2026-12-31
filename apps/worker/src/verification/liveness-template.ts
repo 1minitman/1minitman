@@ -20,6 +20,17 @@ export interface LivenessTemplateSource {
   }): Promise<{ templateRef: Uint8Array; dedupeFingerprint: Uint8Array | null }>;
 }
 
+/**
+ * P-1362 (TRX-1137): the session's face cannot be had any more (no FaceId was kept when it passed,
+ * or the kept one will not open). Not a retry: the job sends the session to manual review instead.
+ */
+export class FaceNotKeptError extends Error {
+  override readonly name = 'FaceNotKeptError';
+  constructor(readonly reason: 'no_face_ref' | 'face_ref_unreadable') {
+    super(`the face of this check was not kept (${reason})`);
+  }
+}
+
 export class PlaceholderTemplateSourceError extends Error {
   constructor() {
     super('no liveness vendor is configured for templates (GAP-MOD06-19)');

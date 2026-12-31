@@ -1,5 +1,5 @@
 import type { Database } from '@1minitman/db';
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 import {
   openWebUploadStore,
   uuidList,
@@ -105,13 +105,16 @@ export interface ApplicationsPurgeDeps {
 export const createApplicationsPurge = (deps: ApplicationsPurgeDeps) =>
   defineJob({
     name: APPLICATIONS_PURGE_JOB,
-    async handle(_payload, { database, logger, signal }) {
+    async handle(_payload, { database, logger, signal }): Promise<RetentionOutput> {
       const store = openWebUploadStore(APPLICATIONS_PURGE_JOB, deps.storage(), deps.appEnv, logger);
-      if (!store) return;
+      // No storage settings: nothing was purged (P-1336).
+      if (!store) return { rows_affected: {} };
       const outcome = await purgeApplications(database, store, {
         ...(signal ? { signal } : {}),
         ...(deps.onlyIds ? { onlyIds: deps.onlyIds } : {}),
       });
       logger.info('job applications past retention deleted', { ...outcome });
+      // P-1336 (GAP-MOD16-56): the applications deleted (their CVs go with them).
+      return { rows_affected: { applications_contacts: outcome.applications } };
     },
   });

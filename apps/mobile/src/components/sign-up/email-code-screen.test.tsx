@@ -286,7 +286,7 @@ describe('E2 · Confirm your email', () => {
     expect(screen.getByTestId('redirect')).toHaveTextContent('/email');
   });
 
-  describe('what is said out loud (review of #358)', () => {
+  describe('what is said out loud (review of pull request 358)', () => {
     const os = Platform.OS;
     let announce: jest.SpyInstance;
     beforeEach(() => {

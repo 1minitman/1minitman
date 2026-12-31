@@ -56,7 +56,13 @@ const recordingStore = (answers: {
     unblock: (input) => {
       calls.unblock.push(input);
       return Promise.resolve(
-        answers.unblock ?? { ok: true, changed: true, via: 'undo_toast', closed: [] },
+        answers.unblock ?? {
+          ok: true,
+          changed: true,
+          via: 'undo_toast',
+          closed: [],
+          cancelledMeetups: [],
+        },
       );
     },
     list: (input) => {
@@ -167,7 +173,7 @@ describe('the block service', () => {
         created: true,
         closed,
       },
-      unblock: { ok: true, changed: true, via: 'blocked_list', closed },
+      unblock: { ok: true, changed: true, via: 'blocked_list', closed, cancelledMeetups: [] },
     });
     const blocks = service(store, { announced });
     await blocks.block(A, { blocked_user_id: B, surface: 'chat_actions' });
@@ -345,5 +351,48 @@ describe('the block routes', () => {
         .status,
     ).toBe(422);
     expect((await call(wired, 'DELETE', '/v1/blocks/not-a-uuid')).status).toBe(422);
+  });
+});
+
+describe('meetup.updated after an unblock’s finalize (P-1365)', () => {
+  const DATE = '0190a8a4-0000-7000-8000-0000000000d1';
+  const OTHER_DATE = '0190a8a4-0000-7000-8000-0000000000d2';
+  test('each date the finalize cancelled, once, in the actor’s context; none for an Undo', async () => {
+    const sent: unknown[] = [];
+    const meetupCancelled = (actorId: string, meetupId: string) => {
+      sent.push({ actorId, meetupId });
+      return Promise.resolve();
+    };
+    const withDates = recordingStore({
+      unblock: {
+        ok: true,
+        changed: true,
+        via: 'blocked_list',
+        closed: [],
+        cancelledMeetups: [DATE, OTHER_DATE],
+      },
+    });
+    await createBlockService({
+      store: withDates.store,
+      announce: () => Promise.resolve(),
+      meetupCancelled,
+      config: { undoSeconds: () => 6, rematchHours: () => 48 },
+      codec: blockedListCodec(),
+      logger,
+    }).unblock(A, BLOCK);
+    expect(sent).toEqual([
+      { actorId: A, meetupId: DATE },
+      { actorId: A, meetupId: OTHER_DATE },
+    ]);
+    sent.length = 0;
+    await createBlockService({
+      store: recordingStore({}).store,
+      announce: () => Promise.resolve(),
+      meetupCancelled: () => Promise.reject(new Error('redis down')),
+      config: { undoSeconds: () => 6, rematchHours: () => 48 },
+      codec: blockedListCodec(),
+      logger,
+    }).unblock(A, BLOCK);
+    expect(sent).toEqual([]);
   });
 });

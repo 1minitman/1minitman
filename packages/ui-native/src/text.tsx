@@ -6,17 +6,19 @@ import {
   type TextProps as NativeTextProps,
 } from 'react-native';
 
-// The type scale from tokens.json (typography.*). Manrope only; nothing below 12 px.
+// The type scale from tokens.json (typography.*). Manrope only; nothing below 12 px. Each
+// `text-<style>` carries the style's size, line height and letter spacing (P-1327: generated into
+// the tokens' NativeWind preset, so none is written by hand here).
 const VARIANTS = {
-  display: 'font-display text-40 leading-[44px] tracking-[-1.6px]',
-  h1: 'font-display text-32 leading-[38px] tracking-[-0.96px]',
-  h2: 'font-title text-24 leading-[30px]',
-  h3: 'font-title text-20 leading-[26px]',
-  title: 'font-title text-17 leading-[24px]',
-  body: 'font-body text-16 leading-[24px]',
-  'body-sm': 'font-body text-14 leading-[20px]',
-  caption: 'font-caption text-12 leading-[16px]',
-  label: 'font-display text-12 leading-[16px] uppercase tracking-[1.44px]',
+  display: 'font-display text-display',
+  h1: 'font-display text-h1',
+  h2: 'font-title text-h2',
+  h3: 'font-title text-h3',
+  title: 'font-title text-title',
+  body: 'font-body text-body',
+  'body-sm': 'font-body text-body-sm',
+  caption: 'font-caption text-caption',
+  label: 'font-display text-label uppercase',
 } as const;
 
 export interface TextProps extends NativeTextProps {

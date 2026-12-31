@@ -13,7 +13,7 @@ export const VENUES_PAGE_SETTINGS = {
 /**
  * How `GET /v1/venues` reads, by the query (active venues only, rule 1; `category` narrows each):
  *   near    nearest first from the caller's stored location   (idx_venues_loc, GiST)
- *   search  names containing `q`, by name                      (no index: GAP-MOD13-15)
+ *   search  names containing `q`, by name                      (idx_venues_name_trgm, GIN)
  *   browse  the caller's city, by name; every city without one (idx_venues_city)
  * `q` also narrows `near`.
  */

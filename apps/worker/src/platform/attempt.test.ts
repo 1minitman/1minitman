@@ -42,6 +42,43 @@ describe('runAttempt()', () => {
     expect(logger.lines.at(-1)?.message).toBe('job done');
   });
 
+  test('P-1333: the output a handler resolves with is the completed result, for pg-boss to store', async () => {
+    const job = defineJob({
+      name: 'test.output',
+      handle: () => Promise.resolve({ rows_affected: { support: 3 } }),
+    });
+    const { deps } = fakeDeps([catalogueRow(job.name)]);
+    expect(await runAttempt(job, attempt(), deps)).toEqual({
+      status: 'completed',
+      outcome: 'done',
+      output: { rows_affected: { support: 3 } },
+    });
+  });
+
+  test('P-1333: anything else a handler resolves with is never stored; bad counts are dropped', async () => {
+    for (const [result, stored] of [
+      [{ email: 'ada@example.test', id: 'x' }, undefined],
+      ['a message', undefined],
+      [42, undefined],
+      [
+        { rows_affected: { support: 2, bad: -1, frac: 1.5, 'Bad Key': 3, text: 'x' } },
+        { rows_affected: { support: 2 } },
+      ],
+    ] as const) {
+      const job = defineJob({
+        name: 'test.returns',
+        handle: () => Promise.resolve(result as never),
+      });
+      const { deps } = fakeDeps([catalogueRow(job.name)]);
+      const done = await runAttempt(job, attempt(), deps);
+      expect(done).toEqual({
+        status: 'completed',
+        outcome: 'done',
+        ...(stored ? { output: stored } : {}),
+      });
+    }
+  });
+
   test('beforeRun reads the run settings before the handler (P-1006)', async () => {
     const order: string[] = [];
     const job = defineJob({

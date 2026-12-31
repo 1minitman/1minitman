@@ -118,7 +118,7 @@ test.describe('the A19 ledger (P-0888)', () => {
     await expect(table.getByTestId('billing.amount')).toHaveText(['$2.50', '$9.75', '$2.50']);
     await expect(table.getByTestId('billing.amount.words').nth(1)).toHaveText('9 dollars 75 cents');
     await expect(table.getByTestId('billing.credit')).toHaveText(['− $1.67 credit']);
-    await expect(table.getByTestId('billing.charged').nth(1)).toHaveText('NGN 15,600.00');
+    await expect(table.getByTestId('billing.charged').nth(1)).toHaveText('15,600.00 NGN');
     await page.getByTestId('billing.kind_filter').selectOption('upgrade');
     await expect(page).toHaveURL(/kind=upgrade/);
     await expect(table.getByTestId('billing.amount')).toHaveText(['$9.75']);

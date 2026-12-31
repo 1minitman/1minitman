@@ -1,4 +1,4 @@
-export { assertObjectKey, trimTrailingSlashes } from './keys';
+export { assertObjectKey, isLoopbackEndpoint, trimTrailingSlashes } from './keys';
 export {
   deleteObject,
   getObjectBytes,
@@ -40,6 +40,16 @@ export {
   type KmsDataKey,
   type KmsDataKeyClient,
 } from './kms';
+export {
+  createRekognitionClient,
+  DEFAULT_REKOGNITION_TIMEOUT_MS,
+  REKOGNITION_TARGET_PREFIX,
+  RekognitionError,
+  rekognitionConfigFromEnv,
+  type RekognitionClient,
+  type RekognitionConfig,
+  type RekognitionEnv,
+} from './rekognition';
 export {
   createFieldCipher,
   DATA_KEY_TTL_MS,

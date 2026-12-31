@@ -1,7 +1,7 @@
 import { addressHashOf } from '../erasure/steps';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, type Database } from '@1minitman/db';
-import { headObject, putObject } from '@1minitman/storage';
+import { createDatabase, withWorkerTx, type Database } from '@1minitman/db';
+import { createFieldCipher, headObject, localMasterKeySource, putObject } from '@1minitman/storage';
 import { startLocalS3 } from '@1minitman/storage/testing';
 import postgres from 'postgres';
 import { erasureLogKey, listErasureLog, type ErasureLogStorage } from '../erasure/log';
@@ -17,6 +17,9 @@ import {
 import { postgresFailureNotifier } from '../platform/failure-notifier';
 import { testAdminHolding } from '../platform/test-admins';
 import { recordingLogger } from '../platform/test-support';
+import { assertNoKeptFaces, KeptFaceRemainsError } from '../erasure/kept-faces';
+import { LIVENESS_FACE_REF_COLUMN } from '../verification/aws-face';
+import type { LivenessVendorDeletion } from '../verification/liveness-vendor';
 import { createErasureRun, ErasureRefusedError, runErasure } from './erasure-run';
 import { createExportBuild, memberExportKey } from './export-build';
 
@@ -770,6 +773,94 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
     expect(await templateOf(unbanned.userId)).toEqual({ deleted: true, fingerprint: false });
   });
 
+  test('P-1363 (GAP-MOD06-38): a FaceId still kept or orphaned on a session is deleted at AWS before the rows go', async () => {
+    const cipher = createFieldCipher(
+      localMasterKeySource(crypto.getRandomValues(new Uint8Array(32))),
+    );
+    const withFaces = async () => {
+      const due = await dueMember();
+      const [session] = await owner<{ id: string }[]>`
+        INSERT INTO liveness_sessions (user_id, vendor, vendor_session_id, attempt_no, status,
+                                       completed_at, orphan_face_id)
+        VALUES (${due.userId}::uuid, 'aws_rekognition', ${`p1363-${crypto.randomUUID()}`}, 1, 'pass',
+                now(), ${`orphan-${due.userId}`})
+        RETURNING id::text AS id`;
+      const sealed = await cipher.encrypt(
+        LIVENESS_FACE_REF_COLUMN,
+        session!.id,
+        new TextEncoder().encode(`kept-${due.userId}`),
+      );
+      await owner`UPDATE liveness_sessions SET vendor_face_ref_enc = ${Buffer.from(sealed)}
+                   WHERE id = ${session!.id}::uuid`;
+      return { ...due, sessionId: session!.id };
+    };
+    const sessionsOf = async (userId: string) =>
+      (
+        await owner<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM liveness_sessions WHERE user_id = ${userId}::uuid`
+      )[0]!.n;
+    const deleted: string[] = [];
+    const vendorOk: LivenessVendorDeletion = {
+      name: 'recording',
+      deleteTemplate: ({ templateRef }) => (
+        deleted.push(new TextDecoder().decode(templateRef)),
+        Promise.resolve()
+      ),
+      deleteSessionVideo: () => Promise.resolve(),
+    };
+
+    // No vendor, or the vendor refusing: the attempt fails and nothing is erased.
+    const waiting = await withFaces();
+    expect(await runErasure(worker, storage, { onlyIds: [waiting.deletionId] })).toMatchObject({
+      executed: 0,
+      failed: 1,
+    });
+    const refusing: LivenessVendorDeletion = {
+      ...vendorOk,
+      deleteTemplate: () => Promise.reject(new Error('vendor down')),
+    };
+    expect(
+      await runErasure(
+        worker,
+        { ...storage, faces: { vendor: refusing, cipher } },
+        {
+          onlyIds: [waiting.deletionId],
+        },
+      ),
+    ).toMatchObject({ executed: 0, failed: 1 });
+    expect(await sessionsOf(waiting.userId)).toBe(1);
+    expect((await deletionRow(waiting.deletionId))!.status).toBe('scheduled');
+
+    // With the vendor and the field key: both faces go at AWS, then the member is erased.
+    expect(
+      await runErasure(
+        worker,
+        { ...storage, faces: { vendor: vendorOk, cipher } },
+        {
+          onlyIds: [waiting.deletionId],
+        },
+      ),
+    ).toMatchObject({ executed: 1, failed: 0 });
+    expect(deleted.sort()).toEqual([`kept-${waiting.userId}`, `orphan-${waiting.userId}`].sort());
+    expect(await sessionsOf(waiting.userId)).toBe(0);
+    expect((await deletionRow(waiting.deletionId))!.status).toBe('executed');
+  });
+
+  test('P-1363: the erasing transaction refuses while a session still keeps a face', async () => {
+    const due = await dueMember();
+    await owner`
+      INSERT INTO liveness_sessions (user_id, vendor, vendor_session_id, attempt_no, status,
+                                     completed_at, orphan_face_id)
+      VALUES (${due.userId}::uuid, 'aws_rekognition', ${`p1363-${crypto.randomUUID()}`}, 1, 'pass',
+              now(), 'late-face')`;
+    const refused = await withWorkerTx(worker, (tx) => assertNoKeptFaces(tx, due.userId)).catch(
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(KeptFaceRemainsError);
+    const other = await member();
+    expect(await withWorkerTx(worker, (tx) => assertNoKeptFaces(tx, other))).toBeUndefined();
+  });
+
   test('P-1063: a reported photo of the erased member is frozen in the run, before its live objects go; the copy stays', async () => {
     const { userId: me, deletionId } = await dueMember();
     const reporter = await member();
@@ -966,7 +1057,10 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
       'erasure.run is not configured: set R2_BUCKET_ORIGINALS, R2_BUCKET_EXPORTS, R2_BACKUPS_ACCESS_KEY_ID',
     );
     // Local without storage: a warning, then a run (stopped at once here: the run is cancelled).
-    await job('local', false).handle({}, { database: worker, logger: quiet, signal: aborted });
+    // P-1336: the cancelled run erased no one; it counts profiles (deletions), not other rules.
+    expect(
+      await job('local', false).handle({}, { database: worker, logger: quiet, signal: aborted }),
+    ).toEqual({ rows_affected: { profile: 0 } });
     expect(quiet.lines.some((line) => line.message.includes('objects skipped'))).toBe(true);
   });
 

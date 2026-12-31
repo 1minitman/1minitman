@@ -41,7 +41,7 @@ import { badgeReminders } from './badge-reminders';
 import { meetupReminders } from './meetup-reminders';
 import { badgeRefundsFromProcess, createBadgeRefund } from './badge-refund';
 import { casesReleaseStale } from './cases-release-stale';
-import { createLivenessPurge, livenessVendorFromProcess } from './liveness-purge';
+import { createLivenessPurge } from './liveness-purge';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
 import { authOnboardingPurge } from './auth-onboarding-purge';
 import { evidenceFreeze } from './evidence-freeze';
@@ -61,15 +61,20 @@ import { messagesPurge } from './messages-purge';
 import { createIntroAudioPurge } from './intro-audio-purge';
 import { mediaStorageFromProcess as introPurgeStorageFromProcess } from '../media/storage';
 import { exportStorageFromProcess } from '../exports/settings';
-import { createFaceTemplateDelete, faceTemplateDeleteFromProcess } from './face-template-delete';
+import { createFaceTemplateDelete } from './face-template-delete';
+import { fieldCipherFromEnv } from '../verification/aws-face';
 import {
-  placeholderFaceMatcherFromProcess,
-  placeholderProvidersFromProcess,
-} from '../media/placeholders';
+  faceMatcherForMediaRun,
+  faceTemplateDeleteForRun,
+  keptFacesForRun,
+  livenessTemplateSettingsForRun,
+  livenessVendorForRun,
+  mediaProvidersForRun,
+} from './face-vendor';
+import { placeholderProvidersFromProcess } from '../media/placeholders';
 import { mediaStorageFromProcess } from '../media/settings';
 import { createLivenessTemplate } from './liveness-template';
 import { createMediaProcess } from './media-process';
-import { livenessTemplateSettingsFromProcess } from '../verification/liveness-template';
 import { createMediaTranscribe } from './media-transcribe';
 import { createRetentionPurge } from './retention-purge';
 import { mediaRetentionPart } from '../media/purge';
@@ -194,9 +199,10 @@ export const retentionParts: RetentionPart[] = [
  */
 export const jobs: JobDefinition[] = [
   // MOD-04-WRK-01: PLACEHOLDER providers (GAP-MOD04-15) until the owner chooses them (GAP-MOD04-04).
+  // P-1360: with the AWS face matcher once the face collection is set.
   createMediaProcess({
     storage: mediaStorageFromProcess,
-    providers: placeholderProvidersFromProcess,
+    providers: mediaProvidersForRun,
     // P-1054 (TRX-830, M5): production requires a measured clip or recording length.
     appEnv: process.env.APP_ENV ?? 'local',
     notifier: postgresFailureNotifier,
@@ -206,11 +212,12 @@ export const jobs: JobDefinition[] = [
     storage: mediaStorageFromProcess,
     providers: placeholderProvidersFromProcess,
   }) as JobDefinition,
-  // P-0423: the face template after a passed check (PLACEHOLDER source, GAP-MOD06-19).
+  // P-0423: the face template after a passed check. P-1360: the AWS template and face matcher once
+  // the face collection is set (GAP-MOD06-19); the placeholders until then.
   createLivenessTemplate({
-    settings: livenessTemplateSettingsFromProcess,
+    settings: livenessTemplateSettingsForRun,
     storage: mediaStorageFromProcess,
-    faceMatcher: placeholderFaceMatcherFromProcess,
+    faceMatcher: faceMatcherForMediaRun,
   }) as JobDefinition,
   // MOD-07-WRK-01 (P-0435; feed.refill P-0622, TRX-405).
   cooldownsPurge,
@@ -336,6 +343,8 @@ export const jobs: JobDefinition[] = [
     log: erasureLogFromProcess,
     // Read at run time, with no default: a missing APP_ENV must not read as `local` (fail closed).
     appEnv: () => process.env.APP_ENV,
+    // P-1363 (GAP-MOD06-38): a FaceId still kept on a face check session is deleted at AWS first.
+    faces: keptFacesForRun,
   }),
   // Member data exports (MOD-16-WRK-01, P-0691): the archive and its purge.
   createExportBuild({ storage: exportStorageFromProcess, media: mediaStorageFromProcess }),
@@ -359,12 +368,12 @@ export const jobs: JobDefinition[] = [
   // The shared stale-claim release of every review queue (MOD-04-API-05, TRX-206; R16, R29).
   casesReleaseStale,
   // Rule 21 at the vendor after a biometric consent withdrawal (MOD-06-API-06, TRX-225).
-  createFaceTemplateDelete({ deps: faceTemplateDeleteFromProcess }),
+  createFaceTemplateDelete({ deps: faceTemplateDeleteForRun }),
   // Black Badge (MOD-06-WRK-02, TRX-231): the reminders, the refund of a refused application (the
   // only refund path) and the liveness video purge; each port is read when each run starts.
   badgeReminders,
   createBadgeRefund({ refunds: badgeRefundsFromProcess }),
-  createLivenessPurge({ vendor: livenessVendorFromProcess }),
+  createLivenessPurge({ vendor: livenessVendorForRun, cipher: fieldCipherFromEnv }),
   // MOD-13-WRK-01 (P-0623, TRX-406): group event reminders (N08), date invite expiry and meet-up
   // completion.
   meetupReminders,

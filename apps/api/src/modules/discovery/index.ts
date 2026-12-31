@@ -2,7 +2,7 @@
 // MOD-07: discovery and matching, the member side.
 import type { RedisClient } from 'bun';
 import type { Database, Tx } from '@1minitman/db';
-import type { Logger } from '../../platform/logger';
+import { errorLabel, type Logger } from '../../platform/logger';
 import type { LiveNumber } from '../../platform/settings';
 import type { PendingActionCapture } from './application/pending-action-capture';
 import type { PublishToUser, ReactionOutbox } from './application/ports';
@@ -104,7 +104,7 @@ export const createDiscoveryModule = (
     redisServedSet(deps.redis, deps.redisTimeoutMs, '', (command, error) =>
       deps.logger.warn('redis refused a batched command; reading one key at a time', {
         command,
-        error: error instanceof Error ? error.message : String(error),
+        error: errorLabel(error),
       }),
     );
   const specLedger = postgresSpecLedger(deps.database);

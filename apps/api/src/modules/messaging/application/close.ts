@@ -1,8 +1,11 @@
-import type { CloseConversationInput, CloseConversationResult } from '@1minitman/db';
+import {
+  closedFrames,
+  type CloseConversationInput,
+  type CloseConversationResult,
+} from '@1minitman/db';
 import type { ConversationClosedReason } from '@1minitman/db/schema';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
-import { closedFrames } from '../domain/close';
 import type { CloseStore } from './close-ports';
 import type { PublishToUser } from './send-ports';
 
@@ -10,7 +13,7 @@ import type { PublishToUser } from './send-ports';
 // TRX-266; rule 19). Every close goes through migration 0091's close_conversation_core(): the
 // conversation is closed with its reason, hidden for both members and both slots are released.
 // Then `conversation.closed` goes to both members; a block is never told to the member blocked
-// (closedFrames).
+// (closedFrames, shared with the worker in @1minitman/db: GAP-MOD09-52, P-1371).
 //
 // For MOD-09 (MOD-09-API-03, block): `closeConversation({ conversationId, reason: 'blocked',
 // actorId })` in the blocker's context once the block row is written. Inside the block's undo

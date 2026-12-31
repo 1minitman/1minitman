@@ -47,6 +47,8 @@ export interface FakeState {
   expiresAt: number;
   idleMinutes: number | null;
   idleWarningMinutes: number | null;
+  /** P-1348: `settings.display_timezone` (null: the console keeps the browser's zone). */
+  displayTimezone: string | null;
   /** How the next request of this session is refused, as the API does for an ended session. */
   ended: 'idle' | 'expired' | 'revoked' | null;
   /** The signed-in admin's sessions, and everyone's (A03). */
@@ -226,6 +228,7 @@ export const me = (state: FakeState) => {
       session_idle_warning_minutes: state.idleWarningMinutes,
       reauth_window_minutes: 10,
       recovery_codes_low_water: 3,
+      display_timezone: state.displayTimezone,
     },
     session: {
       id: SESSION_ID,
@@ -700,6 +703,7 @@ export const fakeConsoleApi = async (
     expiresAt: Date.now() + 8 * 3_600_000,
     idleMinutes: 30,
     idleWarningMinutes: 2,
+    displayTimezone: null,
     ended: null,
     ownSessions: [fakeSession()],
     adminSessions: [],

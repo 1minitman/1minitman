@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { IncidentLinkViewSchema } from '@1minitman/contracts';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import {
   adminAuditLog,
@@ -26,6 +27,7 @@ import {
   createPolicyStore,
   staticPolicySource,
 } from '../../platform/rate-limit';
+import { incidentLinkView } from '../network-incidents';
 import { generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import { alertMailKey, createAlertMailer } from './infrastructure/alert-mail';
 import { INVITE_RECIPIENT_COLUMN } from './infrastructure/admin-management-executors';
@@ -483,6 +485,25 @@ describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), ru
       expect(await n38Of(after[0]!.id)).toHaveLength(0);
     });
 
+    test('P-1355: a failure from an address inet does not take is refused as usual and raises no spray', async () => {
+      const before = (
+        await database.db
+          .select()
+          .from(adminSecurityAlerts)
+          .where(eq(adminSecurityAlerts.rule, 'spray'))
+      ).length;
+      for (const who of ['a', 'b', 'c']) {
+        await wrongPassword(`nobody.zone.${who}.${run}@1minit.com`, 'fe80::1%eth0');
+      }
+      const after = (
+        await database.db
+          .select()
+          .from(adminSecurityAlerts)
+          .where(eq(adminSecurityAlerts.rule, 'spray'))
+      ).length;
+      expect(after).toBe(before);
+    });
+
     test('without the field key the alert is raised and its e-mail skipped and logged', async () => {
       const admin = await makeAdmin('al-nokey');
       const refusing = {
@@ -708,8 +729,12 @@ describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), ru
         status: 'open',
         ownerAdminId: null,
         createdBy: admin.adminId,
-        links: [{ type: 'admin_security_alert', id }],
+        links: [{ kind: 'security_alert', id }],
       });
+      // P-1352 (TRX-1127): the stored link is one the incident register can answer.
+      for (const link of incident!.links as Record<string, unknown>[]) {
+        expect(IncidentLinkViewSchema.safeParse(incidentLinkView(link)).success).toBe(true);
+      }
       expect(incident!.publicRef).toMatch(/^SI-\d{4,}$/);
       expect((await auditOf(body.incident_id)).map((a) => a.action)).toEqual([
         'security.incident.create',

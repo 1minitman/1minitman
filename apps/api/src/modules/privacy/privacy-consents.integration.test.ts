@@ -13,7 +13,10 @@ import {
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { createApp } from '../../app';
-import { createAdminGuards } from '../../platform/auth';
+import { createAdminGuards, createMemberGuards } from '../../platform/auth';
+import { requestContext } from '../../platform/http/middleware';
+import { errorHandler, notFoundHandler } from '../../platform/http/problem';
+import { createRouter } from '../../platform/http/router';
 import { createLogger } from '../../platform/logger';
 import { testAppDeps } from '../../platform/observability/test-support';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
@@ -22,6 +25,7 @@ import { createMemberSetupModule } from '../member-identity';
 import {
   createAdminConsentReads,
   createMemberConsents,
+  mountMemberConsentRoutes,
   postgresMemberConsentStore,
   privacyVersionFrom,
   type MemberConsents,
@@ -288,6 +292,53 @@ describe.skipIf(!ready)('consents and sensitive withdrawal on PostgreSQL (MOD-16
       genotype: { granted: false, erase_by: new Date(due).toISOString() },
       faith: { granted: true, erase_by: null },
     });
+  });
+
+  // P-1332 (TRX-1106): an address that is not one is stored as null, and the switch goes on.
+  test('P-1332: PUT /me/privacy/sensitive with a malformed caller address answers 200 and stores no address', async () => {
+    const id = await addMember();
+    const routes = createRouter().basePath('/v1');
+    routes.use('*', requestContext(createLogger('error')));
+    routes.onError(errorHandler);
+    routes.notFound(notFoundHandler);
+    mountMemberConsentRoutes(routes, {
+      guards: createMemberGuards({
+        tokens: {
+          verify: (token) =>
+            Promise.resolve(
+              token === 'good'
+                ? { memberId: id, sessionId: crypto.randomUUID(), clientKind: 'app' as const }
+                : null,
+            ),
+        },
+        denyList: { isDenied: () => Promise.resolve(false) },
+        recentAuth: { isRecent: () => Promise.resolve(true) },
+        accountStatus: { statusOf: () => Promise.resolve('active') },
+      }),
+      consents,
+    });
+    // Five parts, then three: both pass the old character filter, and neither is an address.
+    for (const [ip, body] of [
+      ['198.51.100.23.1', { faith: true }],
+      ['1.2.3', { faith: false }],
+    ] as const) {
+      const res = await routes.request('/v1/me/privacy/sensitive', {
+        method: 'PUT',
+        headers: {
+          authorization: 'Bearer good',
+          'content-type': 'application/json',
+          'user-agent': ORIGIN.userAgent,
+          'cf-connecting-ip': ip,
+        },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(200);
+    }
+    const rows = await ledger(id);
+    expect(rows.map((r) => [r.kind, r.action, r.ip, r.user_agent])).toEqual([
+      ['faith', 'granted', null, ORIGIN.userAgent],
+      ['faith', 'withdrawn', null, ORIGIN.userAgent],
+    ]);
   });
 
   test('rule 10: a repeated switch writes nothing; a second withdrawal reuses the open request; a new grant keeps it', async () => {

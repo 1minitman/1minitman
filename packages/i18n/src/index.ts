@@ -40,4 +40,10 @@ export {
 } from './notification-copy';
 export type { NotificationArgument, TemplateCode, TemplateCopy } from './notification-copy';
 
-export { DEFAULT_TIME_ZONE, formatMediumDate, formattingLocale, formatUsd } from './format';
+export {
+  DEFAULT_TIME_ZONE,
+  formatCharged,
+  formatMediumDate,
+  formattingLocale,
+  formatUsd,
+} from './format';

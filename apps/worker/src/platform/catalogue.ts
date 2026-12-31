@@ -8,6 +8,10 @@ export interface CatalogueRow {
   isActive: boolean;
   runNowAllowed: boolean;
   isDestructive: boolean;
+  /** P-1334 (GAP-MOD00-32): retries after the first attempt (pg-boss `retryLimit`). */
+  retryLimit: number;
+  /** P-1334: the first retry's delay in seconds (pg-boss `retryDelay`), doubled by backoff. */
+  retryDelaySeconds: number;
 }
 
 /** Read access to the job catalogue. Edited on the A31 Jobs page, never by the worker. */
@@ -22,6 +26,8 @@ interface Row {
   is_active: boolean;
   run_now_allowed: boolean;
   is_destructive: boolean;
+  retry_limit: number;
+  retry_delay_seconds: number;
 }
 
 const toRow = (row: Row): CatalogueRow => ({
@@ -30,19 +36,23 @@ const toRow = (row: Row): CatalogueRow => ({
   isActive: row.is_active,
   runNowAllowed: row.run_now_allowed,
   isDestructive: row.is_destructive,
+  retryLimit: row.retry_limit,
+  retryDelaySeconds: row.retry_delay_seconds,
 });
 
 /** The catalogue in PostgreSQL, read on the worker pool (`app_worker`). */
 export const postgresCatalogue = (database: Database): Catalogue => ({
   async list() {
     const rows = await database.sql<Row[]>`
-      SELECT name, cron, is_active, run_now_allowed, is_destructive
+      SELECT name, cron, is_active, run_now_allowed, is_destructive, retry_limit,
+             retry_delay_seconds
         FROM worker_jobs ORDER BY name`;
     return rows.map(toRow);
   },
   async get(name) {
     const [row] = await database.sql<Row[]>`
-      SELECT name, cron, is_active, run_now_allowed, is_destructive
+      SELECT name, cron, is_active, run_now_allowed, is_destructive, retry_limit,
+             retry_delay_seconds
         FROM worker_jobs WHERE name = ${name}`;
     return row ? toRow(row) : undefined;
   },

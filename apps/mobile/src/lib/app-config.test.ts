@@ -77,6 +77,9 @@ describe('the native plugins (P-0364)', () => {
       'android.permission.READ_EXTERNAL_STORAGE',
       'android.permission.WRITE_EXTERNAL_STORAGE',
       'android.permission.READ_MEDIA_IMAGES',
+      // P-1275 (TRX-1049): no scheduled local notification. DETECT_SCREEN_CAPTURE is not here:
+      // expo-screen-capture needs it at start-up on Android 14+ (P-1369, TRX-1144).
+      'android.permission.RECEIVE_BOOT_COMPLETED',
     ]);
     // P-1341: Google Play's purchase sheet needs BILLING, which the store SDK's manifest adds;
     // nothing here may block it.

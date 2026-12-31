@@ -1,9 +1,17 @@
 import { isInternalEventId, type Database } from '@1minitman/db';
 import type postgres from 'postgres';
+import type { FailureNotifier } from '../platform/failure-notifier';
 import { errorLabel, type Logger } from '../platform/logger';
 import { applyFlutterwave, type StoredFlutterwaveEvent } from './flutterwave-sync';
 import { applyDisputeDecision, isDisputeEvent } from './dispute-decision';
-import { applyRefund, isRefundEvent, type RefundDeps } from './refund-sync';
+import {
+  applyRefund,
+  isRefundEvent,
+  refundAlertId,
+  refundToAlert,
+  type RefundDeps,
+} from './refund-sync';
+import { applyWaitingCredits } from './credits';
 import { applyTrialStart, isTrialStart } from './trial-sync';
 import { BillingSyncRefusal, memberOf, termsAcceptedAt } from './sync-common';
 import {
@@ -57,6 +65,12 @@ export interface BillingSyncDeps {
    * trial is recorded with the flag `identity_unavailable` (never an unkeyed key by accident).
    */
   trialIdentity?: TrialIdentitySettings | null;
+  /**
+   * P-1329 (TRX-1103): told once per member when their waiting credits could not be applied (the
+   * paid plan is applied all the same). P-1340 (TRX-1115): raises `job.failed` once for a refund
+   * that failed or waits for an admin (it still shows on A20). Absent, nothing is raised.
+   */
+  notifier?: FailureNotifier;
 }
 
 export interface BillingSyncOutcome {
@@ -585,6 +599,30 @@ const signalChanged = async (
   return false;
 };
 
+/**
+ * P-1340 (TRX-1115): after a refund event commits, one `job.failed` for its refund when that
+ * refund failed or waits for an admin. A notice that cannot be written is logged and never undoes
+ * the refund's own change.
+ */
+const alertRefund = async (deps: BillingSyncDeps, refundId: unknown, eventId: string | null) => {
+  if (!deps.notifier) return;
+  try {
+    const stuck = await refundToAlert(deps.database.sql, refundId);
+    if (stuck) {
+      await deps.notifier.jobFailed({
+        job: 'billing.sync',
+        jobId: refundAlertId(stuck),
+        reason: 'item_stuck',
+      });
+    }
+  } catch (error) {
+    deps.logger.error('billing.sync could not raise a refund notice', {
+      event: eventId,
+      error: errorLabel(error),
+    });
+  }
+};
+
 /** One event in its own transaction; true when processed, false when failed. */
 type Provider = 'revenuecat' | 'flutterwave';
 
@@ -598,9 +636,12 @@ const processOne = async (
 ): Promise<'done' | 'empty' | 'failed' | 'deferred' | { waiting: Provider }> => {
   let member: string | null = null;
   let claimedId: string | null = null;
+  let refundId: unknown = null;
+  let creditsFailed: string | null = null;
   try {
     const result = await deps.database.sql.begin(async (tx) => {
-      const [claimed] = await tx<(Claimed & { provider: Provider })[]>`
+      const handled = await (async () => {
+        const [claimed] = await tx<(Claimed & { provider: Provider })[]>`
         SELECT id::text AS id, event_id, provider, payload FROM webhook_events
          WHERE provider = ANY(${[...providers]}::text[]) AND status = 'received' AND signature_valid
            -- A deferred event (a refund asked about again later, P-0519) waits for its time.
@@ -609,157 +650,193 @@ const processOne = async (
          ORDER BY received_at, id
          LIMIT 1
          FOR UPDATE SKIP LOCKED`;
-      if (!claimed) return 'empty' as const;
-      claimedId = claimed.id;
-      // P-1036 (TRX-812): a hand-off (`payload.source`) acts only from a row we wrote, whose id takes
-      // one of our prefixes; the webhook intake refuses those ids from outside. A signed vendor body
-      // that names a source is refused for good and changes nothing.
-      const source = (claimed.payload as { source?: unknown } | null)?.source;
-      if (source !== undefined && !isInternalEventId(claimed.event_id)) {
-        throw new BillingSyncRefusal('forged_source');
-      }
-      if (isRefundEvent(claimed.payload)) {
-        member = await applyRefund(
-          tx,
-          {
-            database: deps.database,
-            flutterwave: deps.flutterwave ?? null,
-            flutterwaveRefunds: deps.refunds?.flutterwaveRefunds ?? null,
-            revenueCatRefunds: deps.refunds?.revenueCatRefunds ?? null,
-          },
-          claimed.payload,
-        );
-        await tx`
+        if (!claimed) return 'empty' as const;
+        claimedId = claimed.id;
+        // P-1036 (TRX-812): a hand-off (`payload.source`) acts only from a row we wrote, whose id takes
+        // one of our prefixes; the webhook intake refuses those ids from outside. A signed vendor body
+        // that names a source is refused for good and changes nothing.
+        const source = (claimed.payload as { source?: unknown } | null)?.source;
+        if (source !== undefined && !isInternalEventId(claimed.event_id)) {
+          throw new BillingSyncRefusal('forged_source');
+        }
+        if (isRefundEvent(claimed.payload)) {
+          refundId = claimed.payload.data?.refund_id;
+          member = await applyRefund(
+            tx,
+            {
+              database: deps.database,
+              flutterwave: deps.flutterwave ?? null,
+              flutterwaveRefunds: deps.refunds?.flutterwaveRefunds ?? null,
+              revenueCatRefunds: deps.refunds?.revenueCatRefunds ?? null,
+            },
+            claimed.payload,
+          );
+          await tx`
           UPDATE webhook_events SET status = 'processed', processed_at = now(),
                  attempts = attempts + 1
            WHERE id = ${claimed.id}::uuid`;
-        return 'done' as const;
-      }
-      if (isDisputeEvent(claimed.payload)) {
-        member = await applyDisputeDecision(tx, deps.chargebacks ?? null, claimed.payload);
-        await tx`
+          return 'done' as const;
+        }
+        if (isDisputeEvent(claimed.payload)) {
+          member = await applyDisputeDecision(tx, deps.chargebacks ?? null, claimed.payload);
+          await tx`
           UPDATE webhook_events SET status = 'processed', processed_at = now(),
                  attempts = attempts + 1
            WHERE id = ${claimed.id}::uuid`;
-        return 'done' as const;
-      }
-      // P-0513: a web trial's grant needs no provider, so it never waits for one.
-      if (isTrialStart(claimed.payload)) {
-        member = await applyTrialStart(tx, claimed.payload);
-        await tx`
+          return 'done' as const;
+        }
+        // P-0513: a web trial's grant needs no provider, so it never waits for one.
+        if (isTrialStart(claimed.payload)) {
+          member = await applyTrialStart(tx, claimed.payload);
+          await tx`
           UPDATE webhook_events SET status = 'processed', processed_at = now(),
                  attempts = attempts + 1
            WHERE id = ${claimed.id}::uuid`;
-        return 'done' as const;
-      }
-      if (claimed.provider === 'flutterwave') {
-        if (!deps.flutterwave) throw new FlutterwaveUnavailableError('not configured');
-        const parked: { code: string | null } = { code: null };
-        member = await applyFlutterwave(
-          tx,
-          deps.flutterwave,
-          deps.deployment ?? 'sandbox',
-          claimed.payload as StoredFlutterwaveEvent,
-          now(),
-          deps.subscriptionControl ?? null,
-          (code) => {
-            parked.code = code;
-          },
-        );
-        if (parked.code) {
-          // P-1297 (TRX-1071): the payment is recorded (committed with this transaction) and the
-          // event is failed for good, so `webhooks.retry` alerts it once and never retries it.
-          await markFailedIn(tx, claimed.id, parked.code, true);
-          deps.logger.warn('billing.sync parked a Flutterwave payment for an admin', {
+          return 'done' as const;
+        }
+        if (claimed.provider === 'flutterwave') {
+          if (!deps.flutterwave) throw new FlutterwaveUnavailableError('not configured');
+          const parked: { code: string | null } = { code: null };
+          member = await applyFlutterwave(
+            tx,
+            deps.flutterwave,
+            deps.deployment ?? 'sandbox',
+            claimed.payload as StoredFlutterwaveEvent,
+            now(),
+            deps.subscriptionControl ?? null,
+            (code) => {
+              parked.code = code;
+            },
+          );
+          if (parked.code) {
+            // P-1297 (TRX-1071): the payment is recorded (committed with this transaction) and the
+            // event is failed for good, so `webhooks.retry` alerts it once and never retries it.
+            await markFailedIn(tx, claimed.id, parked.code, true);
+            deps.logger.warn('billing.sync parked a Flutterwave payment for an admin', {
+              event: claimed.id,
+              error: parked.code,
+            });
+            return 'deferred' as const;
+          }
+          await tx`
+          UPDATE webhook_events SET status = 'processed', processed_at = now(),
+                 attempts = attempts + 1
+           WHERE id = ${claimed.id}::uuid`;
+          return 'done' as const;
+        }
+        const event = claimed.payload.event;
+        if (!event?.type) throw new BillingSyncRefusal('unreadable_event');
+        if (event.type === 'RESTORE') {
+          // P-0511: only the member API's own rows act (`restore:<member>:<hour>`); the webhook
+          // intake stores an outside RESTORE as ignored, so it is never claimed.
+          if (!claimed.event_id.startsWith(`restore:${event.app_user_id ?? ''}:`)) {
+            throw new BillingSyncRefusal('unreadable_event');
+          }
+          member = await memberOf(tx, event.app_user_id);
+          const subscriber = await deps.revenueCat.subscriber(member);
+          const restore = subscriber
+            ? await restoreFromProvider(
+                tx,
+                member,
+                claimed.id,
+                subscriber,
+                now(),
+                deps.trialIdentity ?? null,
+                grantsIn(deps),
+              )
+            : { restored: 0, skipped: [] };
+          deps.logger.info('billing.sync restored a member', {
             event: claimed.id,
-            error: parked.code,
+            restored: restore.restored,
+            skipped: restore.skipped,
           });
-          return 'deferred' as const;
-        }
-        await tx`
+          await tx`
           UPDATE webhook_events SET status = 'processed', processed_at = now(),
                  attempts = attempts + 1
            WHERE id = ${claimed.id}::uuid`;
-        return 'done' as const;
-      }
-      const event = claimed.payload.event;
-      if (!event?.type) throw new BillingSyncRefusal('unreadable_event');
-      if (event.type === 'RESTORE') {
-        // P-0511: only the member API's own rows act (`restore:<member>:<hour>`); the webhook
-        // intake stores an outside RESTORE as ignored, so it is never claimed.
-        if (!claimed.event_id.startsWith(`restore:${event.app_user_id ?? ''}:`)) {
-          throw new BillingSyncRefusal('unreadable_event');
+          return 'done' as const;
         }
+        // Q4 (coordinator, 14 Dec 2026): a transfer is recorded and left for an admin.
+        if (event.type === 'TRANSFER') throw new BillingSyncRefusal('transfer_needs_admin');
         member = await memberOf(tx, event.app_user_id);
-        const subscriber = await deps.revenueCat.subscriber(member);
-        const restore = subscriber
-          ? await restoreFromProvider(
-              tx,
-              member,
-              claimed.id,
-              subscriber,
-              now(),
-              deps.trialIdentity ?? null,
-              grantsIn(deps),
-            )
-          : { restored: 0, skipped: [] };
-        deps.logger.info('billing.sync restored a member', {
-          event: claimed.id,
-          restored: restore.restored,
-          skipped: restore.skipped,
-        });
+        const provider = STORES[event.store ?? ''];
+        if (!provider) throw new BillingSyncRefusal('unsupported_store');
+        // Rule 3: the provider is re-queried before anything changes.
+        const subscriber = await deps.revenueCat.subscriber(event.app_user_id!);
+        if (!subscriber) throw new BillingSyncRefusal('not_in_provider_state');
+        let applied: 'applied' | 'charge_not_recorded' = 'applied';
+        if (event.type === 'NON_RENEWING_PURCHASE') {
+          await recordPurchase(tx, member, provider, event, subscriber);
+        } else {
+          applied = await recordSubscription(
+            tx,
+            member,
+            provider,
+            claimed.id,
+            event,
+            subscriber,
+            now(),
+            deps.trialIdentity ?? null,
+            grantsIn(deps),
+          );
+        }
         await tx`
-          UPDATE webhook_events SET status = 'processed', processed_at = now(),
-                 attempts = attempts + 1
-           WHERE id = ${claimed.id}::uuid`;
-        return 'done' as const;
-      }
-      // Q4 (coordinator, 14 Dec 2026): a transfer is recorded and left for an admin.
-      if (event.type === 'TRANSFER') throw new BillingSyncRefusal('transfer_needs_admin');
-      member = await memberOf(tx, event.app_user_id);
-      const provider = STORES[event.store ?? ''];
-      if (!provider) throw new BillingSyncRefusal('unsupported_store');
-      // Rule 3: the provider is re-queried before anything changes.
-      const subscriber = await deps.revenueCat.subscriber(event.app_user_id!);
-      if (!subscriber) throw new BillingSyncRefusal('not_in_provider_state');
-      let applied: 'applied' | 'charge_not_recorded' = 'applied';
-      if (event.type === 'NON_RENEWING_PURCHASE') {
-        await recordPurchase(tx, member, provider, event, subscriber);
-      } else {
-        applied = await recordSubscription(
-          tx,
-          member,
-          provider,
-          claimed.id,
-          event,
-          subscriber,
-          now(),
-          deps.trialIdentity ?? null,
-          grantsIn(deps),
-        );
-      }
-      await tx`
         INSERT INTO billing_customers (user_id, provider, provider_customer_id,
                                        revenuecat_app_user_id)
         VALUES (${member}::uuid, ${provider}, ${event.app_user_id!}, ${event.app_user_id!})
         ON CONFLICT (user_id, provider) DO NOTHING`;
-      if (applied === 'charge_not_recorded') {
-        // P-1039 (TRX-815): committed, but kept for a retry (no permanent mark) until the charge.
-        await markFailedIn(tx, claimed.id, REFUND_BEFORE_CHARGE, false);
-        deps.logger.warn('billing.sync kept a refund until its charge is recorded', {
-          event: claimed.id,
-        });
-        return 'deferred' as const;
-      }
-      await tx`
+        if (applied === 'charge_not_recorded') {
+          // P-1039 (TRX-815): committed, but kept for a retry (no permanent mark) until the charge.
+          await markFailedIn(tx, claimed.id, REFUND_BEFORE_CHARGE, false);
+          deps.logger.warn('billing.sync kept a refund until its charge is recorded', {
+            event: claimed.id,
+          });
+          return 'deferred' as const;
+        }
+        await tx`
         UPDATE webhook_events SET status = 'processed', processed_at = now(),
                attempts = attempts + 1
          WHERE id = ${claimed.id}::uuid`;
-      return 'done' as const;
+        return 'done' as const;
+      })();
+      // P-1329 (TRX-1103; GAP-MOD10-74): a credit that waited for a paid plan is applied in the
+      // same transaction once the member has one, whichever event or provider started it. A
+      // failure there is rolled back to its savepoint and never holds up the plan.
+      const touched = member as string | null;
+      if (handled === 'done' && touched) {
+        const credits = await applyWaitingCredits(tx, touched);
+        if ('failed' in credits) creditsFailed = credits.failed;
+        else if (credits.applied > 0) {
+          deps.logger.info('billing.sync applied waiting credits', {
+            event: claimedId,
+            credits: credits.applied,
+          });
+        }
+      }
+      return handled;
     });
+    const failedMember = member as string | null;
+    if (creditsFailed && failedMember) {
+      deps.logger.error('billing.sync could not apply waiting credits; they wait', {
+        event: claimedId,
+        error: creditsFailed,
+      });
+      await deps.notifier
+        ?.jobFailed({
+          job: 'billing.sync',
+          jobId: `credits:${failedMember}`,
+          reason: 'item_stuck',
+        })
+        .catch((error: unknown) =>
+          deps.logger.warn('billing.sync could not raise the credits alert', {
+            error: error instanceof Error ? error.name : 'error',
+          }),
+        );
+    }
     if ((result === 'done' || result === 'deferred') && member) {
       if (!(await signalChanged(deps, member, claimedId))) onNotifyFailed();
     }
+    if (result === 'done' && refundId !== null) await alertRefund(deps, refundId, claimedId);
     return result;
   } catch (error) {
     if (error instanceof RevenueCatUnavailableError) return { waiting: 'revenuecat' };

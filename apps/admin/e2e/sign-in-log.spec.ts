@@ -41,6 +41,14 @@ const open = async (
 };
 
 test.describe('sign-in log', () => {
+  test('P-1349 (GAP-MOD00-05): the time column follows the console display zone from GET /me, not the browser zone', async ({
+    page,
+  }) => {
+    // The browser is in Lagos here (WAT); the admin setting names another zone.
+    await open(page, '/access/sign-in-log', { displayTimezone: 'Asia/Tokyo' });
+    await expect(page.getByRole('columnheader', { name: 'Time (GMT+9)' })).toBeVisible();
+  });
+
   test('lists every attempt newest first, with who, step, result, why, network and browser', async ({
     page,
   }) => {

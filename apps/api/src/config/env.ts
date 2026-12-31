@@ -1,4 +1,5 @@
 import { EnvironmentSchema } from '@1minitman/contracts';
+import { isLoopbackEndpoint } from '@1minitman/storage';
 import { z } from 'zod';
 import { PWNED_RANGE_URL } from '../platform/passwords/breach';
 
@@ -319,6 +320,11 @@ const EnvSchema = z
     AWS_ACCESS_KEY_ID: z.string().default(''),
     AWS_SECRET_ACCESS_KEY: z.string().default(''),
     AWS_KMS_KEY_ID: z.string().default(''),
+    /**
+     * P-1345 (TRX-1120; GAP-MOD06-19): the Rekognition face collection. Set, with the access key,
+     * it turns the AWS face check on; empty keeps the placeholder (which refuses in production).
+     */
+    AWS_REKOGNITION_COLLECTION_ID: z.string().default(''),
     /** Sentry project of the API (DEC-003). Empty turns tracing and error reporting off. */
     SENTRY_DSN_API: z
       .string()
@@ -370,6 +376,18 @@ const EnvSchema = z
         }
       }
     }
+    if (
+      env.APP_ENV === 'production' &&
+      env.AWS_REKOGNITION_COLLECTION_ID.trim() &&
+      !(env.AWS_REGION.trim() && env.AWS_ACCESS_KEY_ID.trim() && env.AWS_SECRET_ACCESS_KEY.trim())
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['AWS_REKOGNITION_COLLECTION_ID'],
+        message:
+          'refused in production: the face collection needs AWS_REGION and a complete access key (P-1345)',
+      });
+    }
     if (env.APP_ENV === 'production' && env.FIELD_ENCRYPTION_KEY) {
       ctx.addIssue({
         code: 'custom',
@@ -395,6 +413,18 @@ const EnvSchema = z
           });
         }
       }
+    }
+    // P-1294 (TRX-1068): `pnpm dev:media` points R2_ENDPOINT at a store on this machine over
+    // http. A hosted API refuses both, so a copied local setting never sends media off R2.
+    if (
+      env.APP_ENV !== 'local' &&
+      (env.R2_ENDPOINT.startsWith('http:') || isLoopbackEndpoint(env.R2_ENDPOINT))
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['R2_ENDPOINT'],
+        message: 'must be an https endpoint off this machine outside local',
+      });
     }
     if (env.APP_ENV !== 'local' && env.ORIGIN_SHARED_SECRET.length < ORIGIN_SECRET_MIN_LENGTH) {
       ctx.addIssue({

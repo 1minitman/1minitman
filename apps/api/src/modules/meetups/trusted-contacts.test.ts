@@ -47,17 +47,24 @@ const no = (refusal: MeetupRefusal): MeetupWrite<never> => ({ ok: false, refusal
 
 const fake = (over: Partial<TrustedContactsStore> = {}) => {
   const added: unknown[] = [];
+  /** P-1283: the consent record each add and remove hands the store. */
+  const consents: unknown[] = [];
   const store: TrustedContactsStore = {
     list: () => Promise.resolve([row(), row({ id: OTHER_ID, status: 'active', optedInAt: at })]),
     read: () => Promise.resolve(row()),
-    add: (_m, input) => {
+    add: (_m, input, consent) => {
       added.push(input);
+      consents.push(consent);
       return Promise.resolve(ok(ID));
     },
-    remove: () => Promise.resolve(ok(undefined)),
+    remove: (_m, _id, origin) => {
+      consents.push(origin);
+      return Promise.resolve(ok(undefined));
+    },
+    locale: () => Promise.resolve('en'),
     ...over,
   };
-  return { store, added };
+  return { store, added, consents };
 };
 
 const guards: MemberGuards = {
@@ -106,7 +113,9 @@ const appWith = (contacts: TrustedContacts | undefined, rateLimits = limits()) =
   mountTrustedContactsRoutes(app, { guards, rateLimits, ...(contacts ? { contacts } : {}) });
   return app;
 };
-const service = (store: TrustedContactsStore) => createTrustedContacts({ store });
+const VERSION = 'privacy-v-test';
+const service = (store: TrustedContactsStore, version: string | null = VERSION) =>
+  createTrustedContacts({ store, privacyVersion: () => Promise.resolve(version) });
 const post = (app: ReturnType<typeof appWith>, body: unknown) =>
   app.request('/v1/me/trusted-contacts', {
     method: 'POST',
@@ -213,7 +222,12 @@ describe('LG4: trusted contacts', () => {
           }
         : {}),
     });
-    return { app: appWith(createTrustedContacts({ store, smsGate })), added };
+    return {
+      app: appWith(
+        createTrustedContacts({ store, smsGate, privacyVersion: () => Promise.resolve(VERSION) }),
+      ),
+      added,
+    };
   };
 
   test('P-1051: a number outside sms.allowed_countries is 422 not_allowed, and nothing is added', async () => {
@@ -252,7 +266,92 @@ describe('LG4: trusted contacts', () => {
     expect(notices).toEqual(['sms.country NG']);
   });
 
+  test('P-1283: an add hands the store the served Privacy Policy version and the request; a remove, the request', async () => {
+    const { store, consents } = fake();
+    const app = appWith(service(store));
+    const res = await app.request('/v1/me/trusted-contacts', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'cf-connecting-ip': '203.0.113.7',
+        'user-agent': 'test-agent',
+      },
+      body: JSON.stringify(ADD),
+    });
+    expect(res.status).toBe(201);
+    const gone = await app.request(`/v1/me/trusted-contacts/${ID}`, { method: 'DELETE' });
+    expect(gone.status).toBe(204);
+    expect(consents).toEqual([
+      { version: VERSION, ip: '203.0.113.7', userAgent: 'test-agent' },
+      { ip: null, userAgent: null },
+    ]);
+  });
+
+  test('P-1355: an address inet does not take is recorded as none, and the add still succeeds', async () => {
+    for (const bad of ['fe80::1%eth0', '999.1.1.1', '1.2.3']) {
+      const { store, consents } = fake();
+      const app = appWith(service(store));
+      const res = await app.request('/v1/me/trusted-contacts', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'cf-connecting-ip': bad },
+        body: JSON.stringify(ADD),
+      });
+      expect({ bad, status: res.status }).toEqual({ bad, status: 201 });
+      expect(consents[0]).toMatchObject({ ip: null });
+    }
+  });
+
+  test('P-1283: with no Privacy Policy version served, an add is 503 and nothing is added or counted', async () => {
+    const { store, added, consents } = fake();
+    const res = await post(appWith(service(store, null)), ADD);
+    expect(res.status).toBe(503);
+    expect([added, consents]).toEqual([[], []]);
+  });
+
   test('rule 28: the number is never in a log line, even on a refusal', () => {
     expect(JSON.stringify(lines)).not.toContain(PHONE.slice(1));
+  });
+});
+
+describe('trusted_contact.updated (P-1365, GAP-MOD13-11)', () => {
+  const ORIGIN = { ip: null, userAgent: null };
+  const sentBy = (store: TrustedContactsStore) => {
+    const sent: unknown[] = [];
+    const contacts = createTrustedContacts({
+      store,
+      privacyVersion: () => Promise.resolve(VERSION),
+      updated: (memberId, contactId, status) => {
+        sent.push({ memberId, contactId, status });
+        return Promise.resolve();
+      },
+    });
+    return { contacts, sent };
+  };
+
+  test('an add sends the new contact’s status to its member, once', async () => {
+    const { contacts, sent } = sentBy(fake().store);
+    await contacts.add(ME, { name: 'Sister', phone: '+2348000000001', channel: 'sms' }, ORIGIN);
+    expect(sent).toEqual([{ memberId: ME, contactId: ID, status: 'waiting_opt_in' }]);
+  });
+
+  test('a remove sends `removed` once; repeating it, or a refused remove, sends nothing', async () => {
+    let status = 'active';
+    const { contacts, sent } = sentBy(
+      fake({
+        read: () => Promise.resolve(row({ status })),
+        remove: () => {
+          status = 'removed';
+          return Promise.resolve(ok(undefined));
+        },
+      }).store,
+    );
+    await contacts.remove(ME, ID, ORIGIN);
+    await contacts.remove(ME, ID, ORIGIN);
+    expect(sent).toEqual([{ memberId: ME, contactId: ID, status: 'removed' }]);
+    const refused = sentBy(fake({ remove: () => Promise.resolve(no('not_found')) }).store);
+    await expect(refused.contacts.remove(ME, ID, ORIGIN)).rejects.toMatchObject({
+      code: 'not_found',
+    });
+    expect(refused.sent).toEqual([]);
   });
 });

@@ -1,7 +1,7 @@
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
-import type { Logger } from '../platform/logger';
+import { errorLabel, type Logger } from '../platform/logger';
 import { defineJob } from '../platform/job';
 
 // MOD-07-WRK-01 (P-0622, TRX-405): `feed.refill`, every minute (`worker_jobs.cron`, migration 0195;
@@ -146,7 +146,7 @@ const unservedOf = async (
     return kept.length > 0 ? kept : candidates;
   } catch (error) {
     logger?.warn('feed refill: served set unavailable, list stored as built', {
-      error: error instanceof Error ? error.message : 'unknown',
+      error: errorLabel(error),
     });
     return candidates;
   }
@@ -194,7 +194,7 @@ const refillOne = async (
     // A member who is gone or a query that failed: the deck rebuilds inline when it must.
     outcome.dropped += 1;
     logger?.warn('feed refill failed', {
-      error: error instanceof Error ? error.message : 'unknown',
+      error: errorLabel(error),
     });
   }
 };

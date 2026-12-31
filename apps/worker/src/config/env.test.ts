@@ -205,3 +205,83 @@ describe('WORKER_DATABASE_POOL_MAX (P-1271)', () => {
     }
   });
 });
+
+// P-1294 (TRX-1068): the local media store of `pnpm dev:media` is for this machine only.
+describe('R2_ENDPOINT on this machine (P-1294)', () => {
+  test('a local store on this machine, over http, is accepted in local', () => {
+    for (const R2_ENDPOINT of [
+      'http://localhost:8333',
+      'http://127.0.0.1:8333',
+      'http://[::1]:8333',
+    ]) {
+      expect(loadEnv({ ...base, R2_ENDPOINT }).R2_ENDPOINT).toBe(R2_ENDPOINT);
+    }
+  });
+
+  test.each(['dev', 'demo', 'staging', 'production'])(
+    '%s refuses an endpoint on this machine or over http, naming R2_ENDPOINT only',
+    (APP_ENV) => {
+      for (const R2_ENDPOINT of [
+        'http://localhost:8333',
+        'https://localhost:8333',
+        'http://127.0.0.1:8333',
+        'https://[::1]:8333',
+        'http://acct.r2.cloudflarestorage.com',
+      ]) {
+        let message = '';
+        try {
+          loadEnv({ ...base, APP_ENV, R2_ENDPOINT });
+        } catch (error) {
+          message = (error as Error).message;
+        }
+        expect(message).toContain('R2_ENDPOINT: must be an https endpoint off this machine');
+        expect(message).not.toContain(R2_ENDPOINT);
+      }
+    },
+  );
+
+  test('staging keeps an https endpoint off this machine, and an empty one', () => {
+    const r2 = 'https://acct.eu.r2.cloudflarestorage.com';
+    expect(loadEnv({ ...base, APP_ENV: 'staging', R2_ENDPOINT: r2 }).R2_ENDPOINT).toBe(r2);
+    expect(loadEnv({ ...base, APP_ENV: 'staging', R2_ENDPOINT: ' ' }).R2_ENDPOINT).toBeUndefined();
+  });
+});
+
+describe('AWS_REKOGNITION_COLLECTION_ID (P-1360; GAP-MOD06-19)', () => {
+  const mail = { RESEND_API_KEY: 're_synthetic', EMAIL_FROM: '1minitman <no-reply@example.test>' };
+  const production = {
+    ...base,
+    ...mail,
+    APP_ENV: 'production',
+    BACKUP_ENCRYPTION: 'kms',
+    ADMIN_CONSOLE_ORIGIN: 'https://admin.example.test',
+    PUBLIC_SITE_URL: 'https://www.example.test',
+    REDIS_URL: 'rediss://default:synthetic@redis.example.test:6379',
+  };
+  const keys = {
+    AWS_REGION: 'eu-west-1',
+    AWS_ACCESS_KEY_ID: 'AKIDSYNTHETIC',
+    AWS_SECRET_ACCESS_KEY: 'synthetic-secret',
+  };
+
+  test('optional, and blank reads as unset', () => {
+    expect(
+      loadEnv({ ...base, AWS_REKOGNITION_COLLECTION_ID: ' ' }).AWS_REKOGNITION_COLLECTION_ID,
+    ).toBe(undefined);
+  });
+
+  test('production refuses a collection without the region and a complete key', () => {
+    expect(() =>
+      loadEnv({ ...production, AWS_REKOGNITION_COLLECTION_ID: 'faces', AWS_ACCESS_KEY_ID: 'AKID' }),
+    ).toThrow(/AWS_REKOGNITION_COLLECTION_ID/);
+    expect(
+      loadEnv({ ...production, ...keys, AWS_REKOGNITION_COLLECTION_ID: 'faces' })
+        .AWS_REKOGNITION_COLLECTION_ID,
+    ).toBe('faces');
+    // Outside production a partial setting is accepted here and reads as unset at run time.
+    expect(
+      loadEnv({ ...base, APP_ENV: 'staging', AWS_REKOGNITION_COLLECTION_ID: 'faces' })
+        .AWS_REKOGNITION_COLLECTION_ID,
+    ).toBe('faces');
+  });
+});

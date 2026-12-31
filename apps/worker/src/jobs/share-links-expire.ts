@@ -1,6 +1,6 @@
 import { withWorkerTx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 
 // MOD-13-WRK-04b (P-0770, TRX-545; MOD-13 plan §7 and rule 16; coordinator rulings of 22 Dec
 // 2026): `share_links.expire`, hourly (cron from migration 0141). An LG5 share still live in the
@@ -23,7 +23,7 @@ export interface ShareLinksExpireOptions {
 export const createShareLinksExpire = (options: ShareLinksExpireOptions = {}) =>
   defineJob({
     name: SHARE_LINKS_EXPIRE_JOB,
-    async handle(_payload, { database, logger, signal }) {
+    async handle(_payload, { database, logger, signal }): Promise<RetentionOutput> {
       const batchSize = options.batchSize ?? SHARE_LINKS_EXPIRE_BATCH;
       const scope = options.onlyIds ? `{${options.onlyIds.join(',')}}` : null;
       let revoked = 0;
@@ -54,6 +54,8 @@ export const createShareLinksExpire = (options: ShareLinksExpireOptions = {}) =>
         if (changed < batchSize) break;
       }
       logger.info('share links revoked', { revoked });
+      // P-1336 (GAP-MOD16-56): the share links expired (revoked); retention.purge deletes the rows.
+      return { rows_affected: { meetup_shares: revoked } };
     },
   });
 

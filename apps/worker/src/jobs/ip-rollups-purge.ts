@@ -1,6 +1,6 @@
 import { withWorkerTx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 
 const TABLE = 'api_request_ip_rollups';
 
@@ -27,7 +27,7 @@ type Outcome = 'dropped' | 'kept' | 'held' | 'absent';
  */
 export const ipRollupsPurge = defineJob({
   name: 'ip_rollups.purge',
-  async handle(_payload, { database, logger, signal }) {
+  async handle(_payload, { database, logger, signal }): Promise<RetentionOutput> {
     let deleted = 0;
     for (;;) {
       if (signal?.aborted) break;
@@ -71,5 +71,7 @@ export const ipRollupsPurge = defineJob({
       if (outcome === 'dropped') dropped.push(month.slice(0, 7));
     }
     logger.info('ip rollups purged', { deleted, ...counts, dropped });
+    // P-1336 (GAP-MOD16-56): the IP buckets deleted (an emptied partition holds no rows).
+    return { rows_affected: { request_logs: deleted } };
   },
 });

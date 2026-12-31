@@ -713,6 +713,25 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
          ORDER BY id`)
     ).map((r) => ({ action: r.action, target_type: r.target_type, after: r.after }));
 
+  test('P-1331 (TRX-030, GAP-STD15-02): a transaction carries its charged amount pre-formatted', async () => {
+    const user = await member();
+    const local = await payment(user);
+    const plain = await payment(user);
+    await database.db.execute(sql`
+      UPDATE transactions SET charged_amount_minor = 1462500, charged_currency = 'NGN'
+       WHERE id = ${local}::uuid`);
+    expect((await get(finance, `/billing/transactions/${local}`)).body).toMatchObject({
+      transaction: {
+        charged_amount_minor: 1462500,
+        charged_currency: 'NGN',
+        charged_display: '14,625.00 NGN',
+      },
+    });
+    expect((await get(finance, `/billing/transactions/${plain}`)).body).toMatchObject({
+      transaction: { charged_amount_minor: null, charged_display: null },
+    });
+  });
+
   test('P-1043 (TRX-819): the subscription and transaction view rows name the member in after.member_id', async () => {
     const user = await member();
     const sub = await subscription(user);

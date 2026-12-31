@@ -48,15 +48,67 @@ export const formatMediumDate = (
   ).format(at);
 
 /**
- * US cents in the brand format: the symbol and two decimals ("$9.75", "-$1.67"), in every locale.
- * 1MM-STD-17 §6: the French locale's own currency format differs (GAP-STD17-02); until that gap is
- * decided the brand format is used everywhere, so this is the one place to change when it is.
+ * Whole units with a comma every three digits ("1,000", "15,000", "999"): the brand's thousands
+ * separator, the same in every locale (owner, 31 Dec 2026; P-1373, TRX-1148).
+ */
+const grouped = (digits: string): string => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+/**
+ * US cents in the brand format: the symbol, thousands grouped with commas, and two decimals
+ * ("$9.75", "$1,000.00", "-$1,234.56"), in every locale (P-1373: the owner's grouping decision,
+ * 31 Dec 2026). 1MM-STD-17 §6: the French locale's own currency format differs (GAP-STD17-02);
+ * until that gap is decided the brand format is used everywhere, so this is the one place to
+ * change when it is.
  */
 export const formatUsd = (cents: number): string => {
   if (!Number.isInteger(cents)) throw new RangeError('an amount must be whole cents');
   const sign = cents < 0 ? '-' : '';
   const abs = Math.abs(cents);
-  return `${sign}$${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+  return `${sign}$${grouped(String(Math.floor(abs / 100)))}.${String(abs % 100).padStart(2, '0')}`;
+};
+
+/** The currency codes this runtime knows (ISO 4217); `Intl` formats any well-formed code. */
+let KNOWN: Set<string> | null = null;
+
+/** The ISO 4217 exponent of a three-letter currency code, or null when `Intl` does not know it. */
+const exponentOf = (code: string): number | null => {
+  KNOWN ??= new Set(Intl.supportedValuesOf('currency'));
+  if (!KNOWN.has(code)) return null;
+  try {
+    const options = new Intl.NumberFormat('en', {
+      style: 'currency',
+      currency: code,
+    }).resolvedOptions();
+    return options.maximumFractionDigits ?? null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * P-1331 (TRX-1105; TRX-030, GAP-STD15-02): a charged amount (`transactions.charged_amount_minor`
+ * and `charged_currency`) as the API returns it pre-formatted, `charged_display`, so a client never
+ * needs the exponent. US dollars in the brand format (`$9.75`, as `formatUsd`); any other
+ * three-letter code by its ISO 4217 exponent, the whole part grouped with commas (P-1373), then
+ * the code, with no symbol and the same in every locale (`15,000.00 NGN`, `1,200 JPY`). Null when either is missing, or when the code
+ * is not three letters or not one `Intl` knows: TRX-030 states the exponent for three-letter codes
+ * only, and `charged_currency` allows 3 to 5 letters.
+ */
+export const formatCharged = (
+  amountMinor: number | null,
+  currency: string | null,
+): string | null => {
+  if (amountMinor === null || currency === null || !Number.isInteger(amountMinor)) return null;
+  const code = currency.toUpperCase();
+  if (!/^[A-Z]{3}$/.test(code)) return null;
+  if (code === 'USD') return formatUsd(amountMinor);
+  const exponent = exponentOf(code);
+  if (exponent === null) return null;
+  const sign = amountMinor < 0 ? '-' : '';
+  const digits = String(Math.abs(amountMinor)).padStart(exponent + 1, '0');
+  const whole = grouped(digits.slice(0, digits.length - exponent));
+  const fraction = exponent > 0 ? `.${digits.slice(digits.length - exponent)}` : '';
+  return `${sign}${whole}${fraction} ${code}`;
 };
 
 // Plurals in catalogue messages (P-1085, TRX-861; GAP-STD17-01).

@@ -319,7 +319,10 @@ describe.skipIf(!databaseTestsReady)('face_template.delete', () => {
       deps: () => ({ vendor: recordingVendor().vendor, cipher: null }),
     });
     expect(job.name).toBe('face_template.delete');
-    await job.handle({}, { database: worker, logger });
+    // P-1336: no field key, so no template was deleted.
+    expect(await job.handle({}, { database: worker, logger })).toEqual({
+      rows_affected: { face_templates: 0 },
+    });
     expect(logger.lines.at(-1)?.message).toBe('face_template.delete finished');
     const aborted = new AbortController();
     aborted.abort();

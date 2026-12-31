@@ -261,6 +261,20 @@ describe.skipIf(!memberUrl || !ownerUrl)(
       expect(JSON.stringify([first, second])).not.toMatch(/txn_vendor_|inv_vendor_|invoices\//);
     });
 
+    test('P-1331 (TRX-030, GAP-STD15-02): a charged amount comes pre-formatted; none, null', async () => {
+      const id = await member();
+      const plain = await payment(id, new Date(Date.now() - 2 * DAY));
+      const local = await payment(id, new Date(Date.now() - DAY));
+      await owner`
+        UPDATE transactions SET charged_amount_minor = 1462500, charged_currency = 'NGN'
+         WHERE id = ${local.transaction}::uuid`;
+      const items = (await store.history(id, { limit: 25 })).items;
+      expect(items.map((r) => [r.id, r.charged_display])).toEqual([
+        [local.transaction, '14,625.00 NGN'],
+        [plain.transaction, null],
+      ]);
+    });
+
     test('GAP-MOD10-35: sandbox rows show outside production only', async () => {
       const id = await member();
       const live = await payment(id, new Date(Date.now() - 2 * DAY));

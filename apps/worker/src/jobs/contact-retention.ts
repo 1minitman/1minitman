@@ -1,5 +1,5 @@
 import type { Database } from '@1minitman/db';
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 import {
   openWebUploadStore,
   uuidList,
@@ -103,9 +103,10 @@ export interface ContactRetentionDeps {
 export const createContactRetention = (deps: ContactRetentionDeps) =>
   defineJob({
     name: 'contact.retention',
-    async handle(_payload, { database, logger, signal }) {
+    async handle(_payload, { database, logger, signal }): Promise<RetentionOutput> {
       const store = openWebUploadStore('contact.retention', deps.storage(), deps.appEnv, logger);
-      if (!store) return;
+      // No storage settings: nothing was purged (P-1336).
+      if (!store) return { rows_affected: {} };
       const outcome = await purgeContactSubmissions(database, store, {
         ...(signal ? { signal } : {}),
         ...(deps.onlyIds ? { onlyIds: deps.onlyIds } : {}),
@@ -114,5 +115,7 @@ export const createContactRetention = (deps: ContactRetentionDeps) =>
         submissions: outcome.submissions,
         uploads: outcome.uploads,
       });
+      // P-1336 (GAP-MOD16-56): the submissions deleted (their uploads go with them).
+      return { rows_affected: { applications_contacts: outcome.submissions } };
     },
   });

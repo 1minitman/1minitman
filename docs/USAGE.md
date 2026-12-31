@@ -81,7 +81,41 @@ file), because `localhost` on a phone means the phone.
 pnpm dev --core              # API + admin + website + Metro
 pnpm dev --only api,admin    # choose: api, worker, admin, web, site, mobile
 pnpm dev --skip-services     # you run PostgreSQL and Redis yourself
+pnpm dev:media               # API + worker, with a local S3 store for media (below)
 ```
+
+### Media on this machine (`pnpm dev:media`)
+
+Hosted, media lives in Cloudflare R2. Locally `R2_*` is empty, so uploads, photos, voice notes and
+exports answer "storage not configured". `pnpm dev:media` (`node scripts/dev.mjs --media --only
+api,worker`; `--media` works with any `--only`) fills that gap:
+
+- **What starts.** PostgreSQL and Redis as usual, plus SeaweedFS (`weed mini`), an S3-compatible
+  store, from the `media` profile of `docker-compose.yml`. Its S3 port is published on
+  `127.0.0.1` only: http://localhost:8333, or the port in `SEAWEEDFS_S3_PORT`. Data lives in the
+  `seaweedfs` volume.
+- **Buckets.** Created on each start (an existing one is kept): `media-quarantine`,
+  `media-originals`, `media-variants`, `exports`, `backups` (the `.env.example` names), and
+  `evidence`, `invoice-documents`, `i18n-snapshots`. The store does not create a bucket on upload,
+  so a wrong name fails, as on R2.
+- **Settings.** The API and the worker get `R2_ENDPOINT=http://localhost:8333`, the throwaway dev
+  key of `infra/dev/seaweedfs-s3.json` and every `R2_BUCKET_*`, in their environment, which wins
+  over `.env.development` (Bun's `--env-file` never replaces a variable the process already
+  has). Nothing is written to `.env.development`. `R2_ACCOUNT_ID` and the backups and evidence
+  tokens are blanked: the backup job is skipped and evidence is signed with the dev key.
+- **Stubs.** The worker's placeholder moderation, face match, transcription and upload scan stand
+  in for the vendors, as everywhere outside production: every upload is approved and every
+  transcript says "placeholder transcript".
+- **Refusals.** Nothing starts, and the message names the variable (never its value), when
+  `APP_ENV` is set to anything but `local`; when `.env.development` or the shell sets
+  `R2_ACCOUNT_ID` or an `R2_ENDPOINT` off this machine; or when a database URL or `REDIS_URL` is
+  not on this machine (`localhost`, `127.0.0.1` or `::1`). A hosted API or worker refuses an
+  `http:` or loopback `R2_ENDPOINT` in turn, so the setting cannot leak into a deploy.
+- **Phones and emulators.** The store answers on this machine only; there is no LAN or
+  `10.0.2.2` option. Signed links point at `localhost`, so the member app on a phone or an
+  emulator cannot load media from it. Use a browser or the simulator on this machine.
+- **Reset.** `docker compose --profile media down -v` stops the store and deletes its data (and
+  the local database and Redis). `pnpm services:reset` does not touch the store.
 
 ### A local admin for the console
 
@@ -149,6 +183,7 @@ output.
 | Command                                     | What it does                                                                                                                                                   |
 | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm dev`                                  | Run everything locally.                                                                                                                                        |
+| `pnpm dev:media`                            | The API and the worker with a local S3 store (SeaweedFS) for media, on this machine only. See "Media on this machine".                                         |
 | `pnpm check`                                | Format check, lint, type-check and tests. Run before a pull request.                                                                                           |
 | `pnpm contracts:generate`                   | Rebuild the typed API client after changing a route.                                                                                                           |
 | `pnpm db:migrate`                           | Apply new database migrations.                                                                                                                                 |
@@ -668,6 +703,10 @@ Owner inputs for this step (names only; the steps are in [infra/README.md](../in
 | App on a phone can't reach the API             | Use your computer's Wi-Fi address in `EXPO_PUBLIC_API_URL`, same Wi-Fi network. |
 | App shows old code                             | In the mobile task press `r`; if still stale, restart with `expo start -c`.     |
 | Types wrong after changing a route             | `pnpm contracts:generate`.                                                      |
+| `dev:media`: "Refused to start…"               | Do what the message says: it names the variable that is not local.              |
+| `dev:media`: port 8333 in use                  | Set `SEAWEEDFS_S3_PORT` to a free port (in the shell or `.env.development`).    |
+| Media links fail on a phone or emulator        | Expected: the local store answers on this computer only (`pnpm dev:media`).     |
+| Local media in a strange state                 | `docker compose --profile media down -v`, then `pnpm dev:media`.                |
 
 **Checking an audit export offline.** A console audit export (CSV or JSONL) carries each row's
 `prev_hash`, `row_hash` and `hash_input`, the exact text the database hashed. Anyone with the

@@ -1,10 +1,10 @@
-import { size } from '@1minitman/tokens';
+import { palette, size } from '@1minitman/tokens';
 import { Button, Text, TextField, useThemeColor, useReduceMotion } from '@1minitman/ui-native';
 import Feather from '@expo/vector-icons/Feather';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState, type ComponentRef } from 'react';
-import { Modal, Pressable, View, type Text as NativeText } from 'react-native';
+import { Modal, Pressable, StyleSheet, View, type Text as NativeText } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText, errorMessage, SignUpFrame } from '@/components/sign-up/parts';
 import { toAppError } from '@/lib/errors';
@@ -19,8 +19,8 @@ import { usePreferencesStore } from '@/stores/preferences';
 import { useSetUpStore } from '@/stores/set-up';
 import { useSheetFocus } from '@/lib/a11y-focus';
 
-/** The confirm sheet's scrim (M-C1 board): Ink at 56%. */
-const SCRIM = 'rgba(10, 10, 10, 0.56)';
+/** The confirm sheet's scrim (M-C1 board): Ink at 56% (P-1327: the colour from the tokens). */
+const SCRIM_OPACITY = 0.56;
 
 /** Where C1 sends a member the API turned away for age. */
 export const AGE_BLOCKED_ROUTE = '/age-blocked';
@@ -187,7 +187,15 @@ export const BirthdayScreen = ({ now = () => new Date() }: { now?: () => Date })
         animationType={reduceMotion ? 'fade' : 'slide'}
         onRequestClose={() => setSheet(false)}
       >
-        <View className="flex-1 justify-end" style={{ backgroundColor: SCRIM }}>
+        <View className="flex-1 justify-end">
+          <View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: palette.ink, opacity: SCRIM_OPACITY },
+            ]}
+            testID="birthday.scrim"
+          />
           <Pressable accessibilityRole="none" className="flex-1" onPress={() => setSheet(false)} />
           <SafeAreaView
             edges={['bottom']}

@@ -1,6 +1,6 @@
 import { withWorkerTx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 
 // MOD-15-WRK-02a (P-0766, TRX-541; GAP-MOD15-16; 1MM-DB-06 §5 row 27; coordinator rulings of 21
 // Dec 2026): `waitlist.purge`, daily (cron from migration 0225). A waitlist entry is deleted, the
@@ -39,7 +39,7 @@ export const waitlistDue = sql`(
 export const createWaitlistPurge = (options: WaitlistPurgeOptions = {}) =>
   defineJob({
     name: WAITLIST_PURGE_JOB,
-    async handle(_payload, { database, logger, signal }) {
+    async handle(_payload, { database, logger, signal }): Promise<RetentionOutput> {
       const batchSize = options.batchSize ?? WAITLIST_PURGE_BATCH;
       const scope = options.onlyIds ? `{${options.onlyIds.join(',')}}` : null;
       let deleted = 0;
@@ -64,6 +64,8 @@ export const createWaitlistPurge = (options: WaitlistPurgeOptions = {}) =>
         if (removed < batchSize) break;
       }
       logger.info('waitlist entries purged', { deleted });
+      // P-1336 (GAP-MOD16-56).
+      return { rows_affected: { waitlist: deleted } };
     },
   });
 

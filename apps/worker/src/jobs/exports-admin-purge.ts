@@ -3,7 +3,7 @@ import { adminExports } from '@1minitman/db/schema';
 import { deleteObject } from '@1minitman/storage';
 import { and, asc, eq, isNotNull, lt } from 'drizzle-orm';
 import type { ExportStorage } from '../exports/settings';
-import { defineJob } from '../platform/job';
+import { defineJob, type RetentionOutput } from '../platform/job';
 
 /** Expired files handled per statement; the job loops until none is left. */
 export const PURGE_BATCH = 100;
@@ -26,12 +26,13 @@ export interface ExportsPurgeDeps {
 export const createExportsAdminPurge = (deps: ExportsPurgeDeps) =>
   defineJob({
     name: 'exports.admin.purge',
-    async handle(_payload, { database, logger, signal }) {
+    async handle(_payload, { database, logger, signal }): Promise<RetentionOutput> {
       const storage = deps.storage();
       if (!storage.ok) {
         if (deps.appEnv === 'local') {
           logger.warn('exports.admin.purge skipped: not configured', { missing: storage.missing });
-          return;
+          // Nothing was purged (P-1336).
+          return { rows_affected: {} };
         }
         throw new Error(`exports.admin.purge is not configured: set ${storage.missing.join(', ')}`);
       }
@@ -64,5 +65,7 @@ export const createExportsAdminPurge = (deps: ExportsPurgeDeps) =>
         if (due.length < PURGE_BATCH) break;
       }
       if (purged > 0) logger.info('expired export files deleted', { purged });
+      // P-1336 (GAP-MOD16-56): the exports whose file went (the rows stay, marked expired).
+      return { rows_affected: { admin_exports: purged } };
     },
   });
