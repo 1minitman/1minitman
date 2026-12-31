@@ -9,6 +9,7 @@ import {
 import type { z } from '@hono/zod-openapi';
 import { currentMember, type MemberGuards } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
+import { inetOrNull } from '../../../platform/http/inet';
 import type { Router } from '../../../platform/http/router';
 import { clientIp, rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { LocationInput, MemberSetup } from '../application/member-setup';
@@ -31,8 +32,6 @@ const toLocation = (body: z.infer<typeof LocationRequestSchema>): LocationInput 
         inviteCode: body.invite_code ?? null,
       }
     : { source: 'city', cityId: body.city_id, inviteCode: body.invite_code ?? null };
-
-const IP = /^[0-9a-fA-F:.]{2,45}$/;
 
 /** `PUT /v1/me/nickname`, `PUT /v1/me/location`, `POST /v1/consents`, `GET /v1/legal/{kind}`. */
 export const mountMemberSetupRoutes = (router: Router, deps: MemberSetupRoutesDeps): Router => {
@@ -75,7 +74,6 @@ export const mountMemberSetupRoutes = (router: Router, deps: MemberSetupRoutesDe
   router.openapi(consentRoute, async (c) => {
     const setup = need();
     const body = c.req.valid('json');
-    const ip = clientIp(c);
     const saved = await setup.recordConsent(currentMember(c), {
       kind: body.kind,
       action: body.action,
@@ -83,7 +81,7 @@ export const mountMemberSetupRoutes = (router: Router, deps: MemberSetupRoutesDe
       version: body.version ?? null,
       screenCode: body.screen_code,
       textHash: body.text_hash ?? null,
-      ip: IP.test(ip) ? ip : null,
+      ip: inetOrNull(clientIp(c)),
       userAgent: c.req.header('user-agent')?.slice(0, 512) ?? null,
     });
     return c.json(saved, 201);

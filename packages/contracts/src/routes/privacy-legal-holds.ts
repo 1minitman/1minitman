@@ -6,6 +6,7 @@ import {
   AdminLegalHoldParamsSchema,
   AdminLegalHoldPatchSchema,
   AdminLegalHoldPlaceSchema,
+  AdminLegalHoldReviewDateSchema,
   AdminLegalHoldSchema,
   AdminLegalHoldsQuerySchema,
   AdminLegalHoldsSchema,
@@ -123,7 +124,7 @@ export const adminLegalHoldPatchRoute = createRoute({
     'a second admin approves; then it is `released`, with the requester as `released_by` and the ' +
     'note as `release_note`. 404 when there is no such hold; 409 `illegal_state` when it cannot ' +
     'be released (already released or rejected, or its placement still waits for a decision). ' +
-    'Changing `review_at` is not offered (GAP-MOD16-52). Audited as ' +
+    'A new review date is `POST /privacy/legal-holds/{id}/review-date`. Audited as ' +
     '`privacy.legal_hold.release.request`, then `privacy.legal_hold.release`.',
   request: {
     params: AdminLegalHoldParamsSchema,
@@ -142,6 +143,41 @@ export const adminLegalHoldPatchRoute = createRoute({
     ),
     202: {
       description: 'Sent for approval; the hold still protects.',
+      content: json(AdminApprovalAcceptedSchema),
+    },
+  },
+});
+
+export const adminLegalHoldReviewDateRoute = createRoute({
+  ...admin,
+  method: 'post',
+  path: '/privacy/legal-holds/{id}/review-date',
+  summary: 'Change a legal hold’s review date',
+  description:
+    'Rule 27 (P-1322, GAP-MOD16-52). An approval request (202) under `privacy.legal_holds`, the ' +
+    'same path as placing, for a new `review_at` on a `live` hold; it must be in the future when ' +
+    'asked (422) and again when the approved change runs. The hold keeps its placing approval. ' +
+    '404 when there is no such hold; 409 `illegal_state` when it is not live (released, rejected, ' +
+    'or its placement still waits for a decision). Audited as ' +
+    '`privacy.legal_hold.review_update.request`, then `privacy.legal_hold.review_update` with the ' +
+    'old and new date.',
+  request: {
+    params: AdminLegalHoldParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: { content: json(AdminLegalHoldReviewDateSchema), required: true },
+  },
+  responses: {
+    ...problemResponses(
+      ...ADMIN_SESSION_PROBLEMS,
+      'permission',
+      'validation',
+      ...IDEMPOTENCY,
+      'not_found',
+      'illegal_state',
+      'dependency_unavailable',
+    ),
+    202: {
+      description: 'Sent for approval; the hold keeps its review date until then.',
       content: json(AdminApprovalAcceptedSchema),
     },
   },

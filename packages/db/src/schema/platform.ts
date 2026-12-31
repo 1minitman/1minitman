@@ -194,6 +194,10 @@ export const workerJobs = pgTable('worker_jobs', {
   isActive: boolean('is_active').notNull().default(true),
   sourceRef: text('source_ref'),
   cron: text(),
+  /** P-1334 (0358, GAP-MOD00-32): retries after the first attempt; default 2. */
+  retryLimit: smallint('retry_limit').notNull().default(2),
+  /** P-1334 (0358): the first retry's delay in seconds, doubled by backoff; default 1. */
+  retryDelaySeconds: integer('retry_delay_seconds').notNull().default(1),
 });
 
 /**
