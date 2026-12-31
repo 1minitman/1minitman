@@ -15,7 +15,9 @@ import { hashPassword } from '../../platform/passwords';
 import {
   createPolicyStore,
   createRedisRateLimiter,
+  ipCounterKey,
   postgresPolicySource,
+  rateLimitKeys,
   type RateLimits,
 } from '../../platform/rate-limit';
 import {
@@ -70,6 +72,13 @@ const keysDown: Fetch = () => Promise.reject(new Error('ECONNREFUSED'));
 
 const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
+// P-1361 (TRX-1136): the run's address keeps its `login.ip` counters under these hashed names;
+// they are cleared before the run and deleted after it (the raw-address names were never written).
+/** Every Redis key the per-address policies of these routes keep for `ip`, hashed as they are. */
+const ipLimitKeys = (ip: string) => {
+  const { counter, lock } = rateLimitKeys('login.ip', sha(ipCounterKey(ip)));
+  return [counter, lock];
+};
 
 type Body = Record<string, unknown> & { methods?: Record<string, unknown>[] };
 
@@ -84,7 +93,7 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
   let redis: RedisClient;
   let rateLimits: RateLimits;
   const emails: string[] = [];
-  const redisKeys = new Set<string>([`rl:login.ip:${IP}`, `lock:login.ip:${IP}`]);
+  const redisKeys = new Set<string>(ipLimitKeys(IP));
   const { privateKey: jwtPrivate, publicKey: jwtPublic } = generateKeyPairSync('ed25519');
   const access = createAccessTokens(
     accessTokenKeysFromEnv({
@@ -253,6 +262,8 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
     const policies = createPolicyStore(postgresPolicySource(database));
     await policies.reload();
     rateLimits = { policies, limiter: createRedisRateLimiter(redis) };
+    // P-1361: the run's default address starts with empty counters.
+    for (const key of ipLimitKeys(IP)) await redis.del(key);
     sessions = createSessionTokens({ database, redis, access, logger });
     app = appWith(true);
   });
