@@ -109,7 +109,7 @@ worker read it once their Cloudflare WAF and IP rule adapters land.
 | `ORIGIN_SHARED_SECRET`           | origin lock                            | Railway sealed; also a Worker binding through Terraform var `origin_shared_secret` | owner                                                    | yes                | required                                           |
 | `TRUST_EDGE_CITY_HEADER`         | HTTP app                               | Railway var                                                                        | owner                                                    | no                 | optional                                           |
 | `ADMIN_EDGE_SECRET`              | admin edge check                       | Railway sealed; also a Worker binding through Terraform var `admin_edge_secret`    | owner                                                    | yes                | required for the admin console                     |
-| `REDIRECT_EVENTS_SECRET`         | redirect events                        | Railway sealed (same value as section 4)                                           | owner                                                    | yes                | required for redirect events                       |
+| `REDIRECT_EVENTS_SECRET`         | redirect events                        | Railway sealed (section 4: no second copy yet)                                     | owner                                                    | yes                | required for redirect events                       |
 | `CMS_BUILD_TOKEN`                | CMS publishing                         | Railway sealed                                                                     | owner                                                    | yes                | required for CMS publishing                        |
 | `CMS_PREVIEW_SECRET`             | CMS preview                            | Railway sealed                                                                     | owner                                                    | yes                | required for CMS preview                           |
 | `RESEND_WEBHOOK_SECRET`          | Resend webhook                         | Railway sealed                                                                     | owner                                                    | yes                | required for e-mail delivery events                |
@@ -172,11 +172,11 @@ runs queued outside local, dev and test. The `CF_ACCESS_CLIENT_*` pair is used w
 
 ## 4. Cloudflare Pages: website function
 
-| Name                     | Read by                                  | Where set                                          | Set by | Secret | Production                   |
-| ------------------------ | ---------------------------------------- | -------------------------------------------------- | ------ | ------ | ---------------------------- |
-| `REDIRECT_EVENTS_SECRET` | website Pages Function (redirect events) | the website's Cloudflare Pages project environment | owner  | yes    | required for redirect events |
+| Name                     | Read by                                                      | Where set                                                                                           | Set by | Secret | Production            |
+| ------------------------ | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- | ------ | ------ | --------------------- |
+| `REDIRECT_EVENTS_SECRET` | nothing yet: no website Pages Function sends redirect events | the site's Cloudflare Pages project environment (`1minitman-<env>-site`), once that function exists | owner  | yes    | not needed until then |
 
-It holds the same value as the API's `REDIRECT_EVENTS_SECRET` (section 2).
+Today only the API reads `REDIRECT_EVENTS_SECRET` (section 2): `POST /public/v1/redirect-events` answers 503 while it is unset. The website is a static build with no Pages Function, and the edge counter that would send `/get` and QR counts to that route is not built (GAP-MOD15-40). When it is, the site's Pages project gets the same value as the API's, and this row becomes required for redirect events.
 
 ## 5. GitHub repository variables (switches)
 
