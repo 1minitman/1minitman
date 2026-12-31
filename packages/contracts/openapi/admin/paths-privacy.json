@@ -4985,7 +4985,8 @@
           "report",
           "conversation",
           "contact_submission",
-          "job_application"
+          "job_application",
+          "security_incident"
         ]
       },
       "LegalHoldStatus": {
