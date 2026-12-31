@@ -34,8 +34,7 @@ export const RetentionJobSchema = z
         description:
           'The rows the last run affected for this rule, from the count the job stores with its ' +
           'completed run (P-1333, GAP-MOD16-56). Null when the last run did not complete or did ' +
-          'not count this rule (a job that skipped its purge, or a count it cannot split per ' +
-          'rule; P-1336). `holds.review` deletes nothing and never counts.',
+          'not count this rule: so far only `retention.purge` counts (P-1336 adds the others).',
       }),
   })
   .strict()
