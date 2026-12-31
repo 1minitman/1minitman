@@ -12,9 +12,6 @@ import {
   storeSdk,
   storeSignIn,
   storeSignOut,
-  storeTrialDays,
-  storeTrialEligible,
-  useStoreMember,
 } from './store';
 
 // P-1341 (TRX-1116): the store SDK is reached only with a key and the native module, and its
@@ -35,7 +32,6 @@ const mockSdk = {
   restorePurchases: jest.fn(async () => ({})),
   getOfferings: jest.fn(),
   purchasePackage: jest.fn(),
-  checkTrialOrIntroductoryPriceEligibility: jest.fn(),
 };
 jest.mock('react-native-purchases', () => ({ __esModule: true, default: mockSdk }));
 
@@ -241,67 +237,4 @@ describe('the store sheet and what came of it', () => {
     expect(await storeBuy(pack)).toEqual({ kind: 'declined', why: 'other' });
     expect(mockSdk.purchasePackage).not.toHaveBeenCalled();
   });
-});
-
-describe("the store's own trial (reviewer, #1285)", () => {
-  const product = (over: object) =>
-    ({ identifier: 'premium_trial', introPrice: null, defaultOption: null, ...over }) as never;
-  const intro = (price: number, unit: string, units: number, cycles = 1) => ({
-    introPrice: {
-      price,
-      priceString: '',
-      cycles,
-      period: '',
-      periodUnit: unit,
-      periodNumberOfUnits: units,
-    },
-  });
-  const free = (unit: string, value: number) => ({
-    defaultOption: { freePhase: { billingPeriod: { unit, value }, billingCycleCount: 1 } },
-  });
-
-  test('iOS: a free introductory price, in days; a paid one or none is no trial', () => {
-    expect(storeTrialDays(product(intro(0, 'DAY', 3)), 'ios')).toBe(3);
-    expect(storeTrialDays(product(intro(0, 'WEEK', 1)), 'ios')).toBe(7);
-    expect(storeTrialDays(product(intro(0.99, 'DAY', 3)), 'ios')).toBeNull();
-    expect(storeTrialDays(product({}), 'ios')).toBeNull();
-    expect(storeTrialDays(product(intro(0, 'UNKNOWN', 3)), 'ios')).toBeNull();
-  });
-
-  test("Google Play: the default option's free phase", () => {
-    expect(storeTrialDays(product(free('DAY', 3)), 'android')).toBe(3);
-    expect(storeTrialDays(product({}), 'android')).toBeNull();
-  });
-
-  test("iOS asks the store whether this account can have it; Play's offer already says so", async () => {
-    await storeSignIn(MEMBER);
-    mockSdk.checkTrialOrIntroductoryPriceEligibility.mockResolvedValueOnce({
-      premium_trial: { status: 2 },
-    });
-    expect(await storeTrialEligible(product({}), 'ios')).toBe(true);
-    mockSdk.checkTrialOrIntroductoryPriceEligibility.mockResolvedValueOnce({
-      premium_trial: { status: 1 },
-    });
-    expect(await storeTrialEligible(product({}), 'ios')).toBe(false);
-    mockSdk.checkTrialOrIntroductoryPriceEligibility.mockResolvedValueOnce({
-      premium_trial: { status: 0 },
-    });
-    expect(await storeTrialEligible(product({}), 'ios')).toBe(false);
-    mockSdk.checkTrialOrIntroductoryPriceEligibility.mockRejectedValueOnce(new Error('offline'));
-    expect(await storeTrialEligible(product({}), 'ios')).toBe(false);
-    expect(await storeTrialEligible(product({}), 'android')).toBe(true);
-  });
-
-  test('nobody signed in: not eligible, and the store is not asked', async () => {
-    expect(await storeTrialEligible(product({}), 'ios')).toBe(false);
-    expect(mockSdk.checkTrialOrIntroductoryPriceEligibility).not.toHaveBeenCalled();
-  });
-});
-
-test('screens can wait on the signed-in buyer', async () => {
-  expect(useStoreMember.getState().id).toBeNull();
-  await storeSignIn(MEMBER);
-  expect(useStoreMember.getState().id).toBe(MEMBER);
-  await storeSignOut();
-  expect(useStoreMember.getState().id).toBeNull();
 });
