@@ -32,7 +32,7 @@ describe('retention.purge (TRX-207)', () => {
       part('b', () => (order.push('b'), Promise.resolve({}))),
     ]);
     await expect(job.handle({}, { database: unusedDatabase, logger })).rejects.toThrow(
-      'retention.purge parts failed: a',
+      'retention.purge: parts failed: a (TypeError)',
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(order).toEqual(['b']);
@@ -42,7 +42,7 @@ describe('retention.purge (TRX-207)', () => {
     });
   });
 
-  test('logs the error label, never the raw message (P-1320, GAP-MOD16-46)', async () => {
+  test('logs and throws the error label, never the raw message (P-1320, P-1328)', async () => {
     const canary = 'canary.member@example.com +447700900123';
     const logger = recordingLogger();
     const driverError = Object.assign(new Error(`duplicate key value (${canary})`), {
@@ -52,9 +52,19 @@ describe('retention.purge (TRX-207)', () => {
       part('driver', () => Promise.reject(new Error('failed query', { cause: driverError }))),
       part('plain', () => Promise.reject(new RangeError(`bad row ${canary}`))),
     ]);
-    await expect(job.handle({}, { database: unusedDatabase, logger })).rejects.toThrow(
-      'retention.purge parts failed: driver, plain',
+    const thrown = await job.handle({}, { database: unusedDatabase, logger }).then(
+      () => null,
+      (error: unknown) => error,
     );
+    // P-1328: the thrown error (what Sentry shows) names each failed part with its label only.
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).toBe(
+      'retention.purge: parts failed: driver (23505), plain (RangeError)',
+    );
+    const reported = `${(thrown as Error).message}\n${(thrown as Error).stack ?? ''}`;
+    expect(reported).not.toContain('canary.member@example.com');
+    expect(reported).not.toContain('447700900123');
+    expect((thrown as Error).cause).toBeUndefined();
     expect(logger.lines.map((line) => line.fields)).toEqual([
       { part: 'driver', error: '23505' },
       { part: 'plain', error: 'RangeError' },

@@ -1,5 +1,5 @@
 import type { Database } from '@1minitman/db';
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 import type { SmsCapReached } from '../application/sms-gate';
 import { sql } from 'drizzle-orm';
 import { countryOfNumber } from './credential-store';
@@ -30,7 +30,7 @@ export const postgresSmsCapAlert =
     } catch (error) {
       logger.error('paid-text cap notice not raised', {
         policy: cap.policy,
-        error: error instanceof Error ? error.message : String(error),
+        error: errorLabel(error),
       });
     }
   };

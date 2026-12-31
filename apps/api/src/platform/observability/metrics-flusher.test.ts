@@ -146,7 +146,14 @@ describe('metrics flusher with an injected clock', () => {
     const written: MetricsBatch[] = [];
     const sink: MetricsSink = {
       write: (batch) => {
-        if (failing) return Promise.reject(new Error('connection refused'));
+        // P-1328: a canary in the message; the log line carries the driver code only.
+        if (failing) {
+          return Promise.reject(
+            Object.assign(new Error('connection refused canary.member@example.com +447700900123'), {
+              code: 'ECONNREFUSED',
+            }),
+          );
+        }
         written.push(batch);
         return Promise.resolve();
       },
@@ -161,7 +168,9 @@ describe('metrics flusher with an injected clock', () => {
     expect(warnings.map((w) => w.message)).toEqual([
       'metrics flush failed; will retry next minute',
     ]);
-    expect(warnings[0]?.fields).toMatchObject({ error: 'connection refused', rollup_count: 2 });
+    expect(warnings[0]?.fields).toMatchObject({ error: 'ECONNREFUSED', rollup_count: 2 });
+    expect(JSON.stringify(warnings)).not.toContain('canary.member@example.com');
+    expect(JSON.stringify(warnings)).not.toContain('447700900123');
 
     // The same bucket gets more traffic in a later minute only through another drain; a second
     // minute arrives while the database is still down, then it recovers.

@@ -15,6 +15,7 @@ import {
 } from '../../member-administration';
 import type { ApprovalEngine, AuditContext, AuditFn } from '../../admin-access';
 import type { CaseActor, RestrictionPort } from '../application/ports';
+import { errorLabel } from '../../../platform/logger';
 
 /** The approval engine's requester, from the decision's own audit context (P-0681). */
 export const approvalActorOf = (context: AuditContext) => {
@@ -119,7 +120,7 @@ const followUps =
         await step();
       } catch (error) {
         warn('case sanction follow-up failed after commit', {
-          error: error instanceof Error ? error.message : String(error),
+          error: errorLabel(error),
         });
       }
     }

@@ -12,7 +12,7 @@ import type {
 import { reauthMethodOf, sessionDenyKey } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
 import { inetOrNull } from '../../../platform/http/inet';
-import type { Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../../../platform/logger';
 import { liveValue, type LiveNumber } from '../../../platform/settings';
 import { ACCESS_TOKEN_SECONDS, type AccessTokens } from './token-access';
 import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
@@ -329,7 +329,7 @@ export const createSessionTokens = (deps: {
         } catch (error) {
           deps.logger?.error('session deny list not written after token reuse', {
             session_id: outcome.reused,
-            error: error instanceof Error ? error.message : String(error),
+            error: errorLabel(error),
           });
         }
       }
