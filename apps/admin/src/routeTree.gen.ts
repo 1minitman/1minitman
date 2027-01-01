@@ -30,6 +30,7 @@ import { Route as EnrolRecoveryCodesRouteImport } from './routes/enrol.recovery-
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as MembersIndexRouteImport } from './routes/members.index'
 import { Route as MembersMemberIdRouteImport } from './routes/members.$memberId'
+import { Route as MembersPrivacyRouteImport } from './routes/members.privacy'
 import { Route as PlatformAppVersionsRouteImport } from './routes/platform.app-versions'
 import { Route as PlatformJobsRouteImport } from './routes/platform.jobs'
 import { Route as PlatformMaintenanceRouteImport } from './routes/platform.maintenance'
@@ -109,6 +110,7 @@ import { Route as AccessRolesRoleIdEditRouteImport } from './routes/access.roles
 import { Route as EngagementCataloguesKindIndexRouteImport } from './routes/engagement.catalogues.$kind.index'
 import { Route as EngagementCataloguesKindIdRouteImport } from './routes/engagement.catalogues.$kind.$id'
 import { Route as EngagementCataloguesKindNewRouteImport } from './routes/engagement.catalogues.$kind.new'
+import { Route as MembersPrivacyHoldsHoldIdRouteImport } from './routes/members.privacy_.holds.$holdId'
 import { Route as SupportHelpArticlesArticleIdRouteImport } from './routes/support.help.articles.$articleId'
 import { Route as SupportHelpArticlesNewRouteImport } from './routes/support.help.articles.new'
 
@@ -215,6 +217,11 @@ const MembersIndexRoute = MembersIndexRouteImport.update({
 const MembersMemberIdRoute = MembersMemberIdRouteImport.update({
   id: '/members/$memberId',
   path: '/members/$memberId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MembersPrivacyRoute = MembersPrivacyRouteImport.update({
+  id: '/members/privacy',
+  path: '/members/privacy',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PlatformAppVersionsRoute = PlatformAppVersionsRouteImport.update({
@@ -625,6 +632,12 @@ const EngagementCataloguesKindNewRoute =
     path: '/engagement/catalogues/$kind/new',
     getParentRoute: () => rootRouteImport,
   } as any)
+const MembersPrivacyHoldsHoldIdRoute =
+  MembersPrivacyHoldsHoldIdRouteImport.update({
+    id: '/members/privacy_/holds/$holdId',
+    path: '/members/privacy/holds/$holdId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const SupportHelpArticlesArticleIdRoute =
   SupportHelpArticlesArticleIdRouteImport.update({
     id: '/support/help/articles/$articleId',
@@ -658,6 +671,7 @@ export interface FileRoutesByFullPath {
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
   '/members/$memberId': typeof MembersMemberIdRoute
+  '/members/privacy': typeof MembersPrivacyRoute
   '/platform/app-versions': typeof PlatformAppVersionsRoute
   '/platform/jobs': typeof PlatformJobsRoute
   '/platform/maintenance': typeof PlatformMaintenanceRoute
@@ -737,6 +751,7 @@ export interface FileRoutesByFullPath {
   '/access/roles/$roleId/edit': typeof AccessRolesRoleIdEditRoute
   '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
   '/engagement/catalogues/$kind/new': typeof EngagementCataloguesKindNewRoute
+  '/members/privacy/holds/$holdId': typeof MembersPrivacyHoldsHoldIdRoute
   '/support/help/articles/$articleId': typeof SupportHelpArticlesArticleIdRoute
   '/support/help/articles/new': typeof SupportHelpArticlesNewRoute
   '/engagement/catalogues/$kind/': typeof EngagementCataloguesKindIndexRoute
@@ -762,6 +777,7 @@ export interface FileRoutesByTo {
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
   '/members/$memberId': typeof MembersMemberIdRoute
+  '/members/privacy': typeof MembersPrivacyRoute
   '/platform/app-versions': typeof PlatformAppVersionsRoute
   '/platform/jobs': typeof PlatformJobsRoute
   '/platform/maintenance': typeof PlatformMaintenanceRoute
@@ -841,6 +857,7 @@ export interface FileRoutesByTo {
   '/access/roles/$roleId/edit': typeof AccessRolesRoleIdEditRoute
   '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
   '/engagement/catalogues/$kind/new': typeof EngagementCataloguesKindNewRoute
+  '/members/privacy/holds/$holdId': typeof MembersPrivacyHoldsHoldIdRoute
   '/support/help/articles/$articleId': typeof SupportHelpArticlesArticleIdRoute
   '/support/help/articles/new': typeof SupportHelpArticlesNewRoute
   '/engagement/catalogues/$kind': typeof EngagementCataloguesKindIndexRoute
@@ -867,6 +884,7 @@ export interface FileRoutesById {
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
   '/invite/$token': typeof InviteTokenRoute
   '/members/$memberId': typeof MembersMemberIdRoute
+  '/members/privacy': typeof MembersPrivacyRoute
   '/platform/app-versions': typeof PlatformAppVersionsRoute
   '/platform/jobs': typeof PlatformJobsRoute
   '/platform/maintenance': typeof PlatformMaintenanceRoute
@@ -946,6 +964,7 @@ export interface FileRoutesById {
   '/access/roles/$roleId_/edit': typeof AccessRolesRoleIdEditRoute
   '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
   '/engagement/catalogues/$kind/new': typeof EngagementCataloguesKindNewRoute
+  '/members/privacy_/holds/$holdId': typeof MembersPrivacyHoldsHoldIdRoute
   '/support/help/articles/$articleId': typeof SupportHelpArticlesArticleIdRoute
   '/support/help/articles/new': typeof SupportHelpArticlesNewRoute
   '/engagement/catalogues/$kind/': typeof EngagementCataloguesKindIndexRoute
@@ -973,6 +992,7 @@ export interface FileRouteTypes {
     | '/enrol/recovery-codes'
     | '/invite/$token'
     | '/members/$memberId'
+    | '/members/privacy'
     | '/platform/app-versions'
     | '/platform/jobs'
     | '/platform/maintenance'
@@ -1052,6 +1072,7 @@ export interface FileRouteTypes {
     | '/access/roles/$roleId/edit'
     | '/engagement/catalogues/$kind/$id'
     | '/engagement/catalogues/$kind/new'
+    | '/members/privacy/holds/$holdId'
     | '/support/help/articles/$articleId'
     | '/support/help/articles/new'
     | '/engagement/catalogues/$kind/'
@@ -1077,6 +1098,7 @@ export interface FileRouteTypes {
     | '/enrol/recovery-codes'
     | '/invite/$token'
     | '/members/$memberId'
+    | '/members/privacy'
     | '/platform/app-versions'
     | '/platform/jobs'
     | '/platform/maintenance'
@@ -1156,6 +1178,7 @@ export interface FileRouteTypes {
     | '/access/roles/$roleId/edit'
     | '/engagement/catalogues/$kind/$id'
     | '/engagement/catalogues/$kind/new'
+    | '/members/privacy/holds/$holdId'
     | '/support/help/articles/$articleId'
     | '/support/help/articles/new'
     | '/engagement/catalogues/$kind'
@@ -1181,6 +1204,7 @@ export interface FileRouteTypes {
     | '/enrol/recovery-codes'
     | '/invite/$token'
     | '/members/$memberId'
+    | '/members/privacy'
     | '/platform/app-versions'
     | '/platform/jobs'
     | '/platform/maintenance'
@@ -1260,6 +1284,7 @@ export interface FileRouteTypes {
     | '/access/roles/$roleId_/edit'
     | '/engagement/catalogues/$kind/$id'
     | '/engagement/catalogues/$kind/new'
+    | '/members/privacy_/holds/$holdId'
     | '/support/help/articles/$articleId'
     | '/support/help/articles/new'
     | '/engagement/catalogues/$kind/'
@@ -1286,6 +1311,7 @@ export interface RootRouteChildren {
   EnrolRecoveryCodesRoute: typeof EnrolRecoveryCodesRoute
   InviteTokenRoute: typeof InviteTokenRoute
   MembersMemberIdRoute: typeof MembersMemberIdRoute
+  MembersPrivacyRoute: typeof MembersPrivacyRoute
   PlatformAppVersionsRoute: typeof PlatformAppVersionsRoute
   PlatformJobsRoute: typeof PlatformJobsRoute
   PlatformMaintenanceRoute: typeof PlatformMaintenanceRoute
@@ -1365,6 +1391,7 @@ export interface RootRouteChildren {
   AccessRolesRoleIdEditRoute: typeof AccessRolesRoleIdEditRoute
   EngagementCataloguesKindIdRoute: typeof EngagementCataloguesKindIdRoute
   EngagementCataloguesKindNewRoute: typeof EngagementCataloguesKindNewRoute
+  MembersPrivacyHoldsHoldIdRoute: typeof MembersPrivacyHoldsHoldIdRoute
   SupportHelpArticlesArticleIdRoute: typeof SupportHelpArticlesArticleIdRoute
   SupportHelpArticlesNewRoute: typeof SupportHelpArticlesNewRoute
   EngagementCataloguesKindIndexRoute: typeof EngagementCataloguesKindIndexRoute
@@ -1517,6 +1544,13 @@ declare module '@tanstack/react-router' {
       path: '/members/$memberId'
       fullPath: '/members/$memberId'
       preLoaderRoute: typeof MembersMemberIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/members/privacy': {
+      id: '/members/privacy'
+      path: '/members/privacy'
+      fullPath: '/members/privacy'
+      preLoaderRoute: typeof MembersPrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/platform/app-versions': {
@@ -2072,6 +2106,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EngagementCataloguesKindNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/members/privacy_/holds/$holdId': {
+      id: '/members/privacy_/holds/$holdId'
+      path: '/members/privacy/holds/$holdId'
+      fullPath: '/members/privacy/holds/$holdId'
+      preLoaderRoute: typeof MembersPrivacyHoldsHoldIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/support/help/articles/$articleId': {
       id: '/support/help/articles/$articleId'
       path: '/support/help/articles/$articleId'
@@ -2110,6 +2151,7 @@ const rootRouteChildren: RootRouteChildren = {
   EnrolRecoveryCodesRoute: EnrolRecoveryCodesRoute,
   InviteTokenRoute: InviteTokenRoute,
   MembersMemberIdRoute: MembersMemberIdRoute,
+  MembersPrivacyRoute: MembersPrivacyRoute,
   PlatformAppVersionsRoute: PlatformAppVersionsRoute,
   PlatformJobsRoute: PlatformJobsRoute,
   PlatformMaintenanceRoute: PlatformMaintenanceRoute,
@@ -2190,6 +2232,7 @@ const rootRouteChildren: RootRouteChildren = {
   AccessRolesRoleIdEditRoute: AccessRolesRoleIdEditRoute,
   EngagementCataloguesKindIdRoute: EngagementCataloguesKindIdRoute,
   EngagementCataloguesKindNewRoute: EngagementCataloguesKindNewRoute,
+  MembersPrivacyHoldsHoldIdRoute: MembersPrivacyHoldsHoldIdRoute,
   SupportHelpArticlesArticleIdRoute: SupportHelpArticlesArticleIdRoute,
   SupportHelpArticlesNewRoute: SupportHelpArticlesNewRoute,
   EngagementCataloguesKindIndexRoute: EngagementCataloguesKindIndexRoute,
