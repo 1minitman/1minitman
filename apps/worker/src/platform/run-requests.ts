@@ -1,7 +1,7 @@
 import { JOB_RUN_PARAMS } from '@1minitman/contracts';
 import type { Database } from '@1minitman/db';
 import type { PgBoss } from 'pg-boss';
-import type { Catalogue, CatalogueRow } from './catalogue';
+import { catalogueOn, type Catalogue, type CatalogueRow } from './catalogue';
 import { errorLabel, type Logger } from './logger';
 
 /*
@@ -24,7 +24,7 @@ export const RUN_REQUEST_ACTIONS = {
 } as const;
 
 /** The queue calls the poller makes. */
-export type RunRequestQueue = Pick<PgBoss, 'send' | 'retry'>;
+export type RunRequestQueue = Pick<PgBoss, 'send' | 'retry' | 'findJobs'>;
 
 export interface RunRequest {
   id: string;
@@ -34,6 +34,11 @@ export interface RunRequest {
   /** A run's parameters (migration 0040, TRX-181); null for a job that takes none. */
   params: Record<string, unknown> | null;
   requested_by: string;
+  /**
+   * When the request was filed, in epoch milliseconds (P-1404: a retry that finds the job no longer
+   * failed). A number, because the worker pool reads timestamps as text.
+   */
+  created_ms: number;
 }
 
 export type Outcome =
@@ -67,6 +72,29 @@ export const payloadOf = (request: RunRequest): object =>
   request.params === null ? {} : { ...request.params, requested_by: request.requested_by };
 
 /**
+ * P-1404 (TRX-1179): whether a job the retry no longer found failed was retried after the request
+ * was filed. The queue is a separate connection (the queue login), so a pass whose transaction
+ * rolled back after its retry leaves the request pending and the job retried; the next pass finds
+ * it so and records `sent`, as the first would have. pg-boss's retry moves a job to `retry` with
+ * `start_after` no earlier than that moment, so a job waiting in `retry` since the request, or one
+ * started since it (`active`, `completed`), was retried after it. A job retried before the request
+ * was filed, one gone from the queue, or any other state stays refused.
+ */
+const retriedSince = async (
+  queue: RunRequestQueue,
+  request: RunRequest,
+  jobId: string,
+): Promise<boolean> => {
+  const [job] = await queue.findJobs(request.job_name, { id: jobId });
+  if (!job) return false;
+  const since = (at: Date | string | null) =>
+    at !== null && new Date(at).getTime() >= request.created_ms;
+  if (job.state === 'retry') return since(job.startAfter);
+  if (job.state !== 'active' && job.state !== 'completed') return false;
+  return since(job.startedOn);
+};
+
+/**
  * Carries out one request (TRX-138 B). A run is sent with the request's id as the job id, so a
  * repeat after a lost commit inserts nothing; a retry touches only a job that is still failed. A
  * queue error is recorded by its label only, never its message (it can quote a payload).
@@ -85,7 +113,7 @@ export const carryOut = async (
     }
     const sourceJobId = request.source_job_id ?? '';
     const result = await queue.retry(request.job_name, sourceJobId);
-    if (result.affected === 0) {
+    if (result.affected === 0 && !(await retriedSince(queue, request, sourceJobId))) {
       return { status: 'refused', sentJobId: null, detail: 'the job is no longer failed' };
     }
     return { status: 'sent', sentJobId: sourceJobId, detail: null };
@@ -96,7 +124,6 @@ export const carryOut = async (
 
 export interface RunRequestDeps {
   database: Database;
-  catalogue: Pick<Catalogue, 'get'>;
   queue: RunRequestQueue;
   batchSize?: number;
 }
@@ -107,13 +134,20 @@ export const processRunRequests = async (deps: RunRequestDeps) => {
   for (let n = 0; n < (deps.batchSize ?? RUN_REQUEST_BATCH); n += 1) {
     const outcome = await deps.database.sql.begin(async (tx) => {
       const [request] = await tx<RunRequest[]>`
-        SELECT id, job_name, kind, source_job_id, params, requested_by FROM job_run_requests
+        SELECT id, job_name, kind, source_job_id, params, requested_by,
+               floor(extract(epoch FROM created_at) * 1000)::float8 AS created_ms
+          FROM job_run_requests
          WHERE status = 'pending'
          ORDER BY created_at, id
          LIMIT 1
          FOR UPDATE SKIP LOCKED`;
       if (!request) return null;
-      const result = await carryOut(request, deps.catalogue, deps.queue);
+      // P-1404 (TRX-1179): the catalogue is read on this transaction's own connection. The queue
+      // calls run on the queue login's connection (a role boundary: the worker login has no access
+      // to pgboss); they are not atomic with this transaction, and need not be: a run is sent under
+      // the request's id, so a repeat after a rollback inserts nothing, and a retry is recognised
+      // as done (`retriedSince`).
+      const result = await carryOut(request, catalogueOn(tx), deps.queue);
       await tx`
         UPDATE job_run_requests
            SET status = ${result.status}, handled_at = now(),

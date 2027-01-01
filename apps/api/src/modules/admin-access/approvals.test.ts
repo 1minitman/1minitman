@@ -952,6 +952,30 @@ describe.skipIf(!url || !ownerUrl)('the approval engine on PostgreSQL (rules 7, 
     ]);
   });
 
+  // P-1404 (TRX-1179): the detail reads `approvals.read` on its own transaction, never on a second
+  // connection of the same pool: on a pool of one connection it still answers. Before, that read
+  // waited for the connection its own transaction held (the control: the race below times out).
+  test('the detail reads approvals.read on its own transaction: one connection is enough', async () => {
+    const approvalId = await asked('one connection');
+    const one = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 1 });
+    try {
+      const engine = createApprovalEngine({ database: one, registry: access.approvalRegistry });
+      // The reader neither asked nor may decide: only the `approvals.read` read shows it.
+      const shown = await Promise.race([
+        engine.get(reader.adminId, approvalId),
+        new Promise<'waiting'>((resolve) => setTimeout(() => resolve('waiting'), 10_000)),
+      ]);
+      expect(shown === 'waiting' ? shown : (shown as { id?: string }).id).toBe(approvalId);
+      // And one who holds nothing still gets the 404, on the same single connection.
+      expect(await engine.get(bare.adminId, approvalId)).toMatchObject({
+        ok: false,
+        code: 'not_found',
+      });
+    } finally {
+      await one.close();
+    }
+  });
+
   describe('over HTTP', () => {
     const call = (who: Who, method: string, path: string, body?: unknown) =>
       app.request(`/admin/v1${path}`, {

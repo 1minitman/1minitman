@@ -1,5 +1,5 @@
 import type { AdminMe, Environment } from '@1minitman/contracts';
-import type { Database } from '@1minitman/db';
+import type { Database, Tx } from '@1minitman/db';
 import {
   adminMfaFactors,
   adminPermissions,
@@ -36,8 +36,13 @@ export const adminScopes = async (
   database: Database,
   adminId: string,
   permission: string,
+  /**
+   * P-1404 (TRX-1179): the caller's transaction, when it has one open: the read then runs on it,
+   * never on a second connection of the same pool, which a full pool would never hand over.
+   */
+  tx?: Tx,
 ): Promise<Scope[]> => {
-  const rows = await database.db.execute<{
+  const rows = await (tx ?? database.db).execute<{
     scope_kind: Scope['kind'];
     scope_value: string | null;
   }>(sql`

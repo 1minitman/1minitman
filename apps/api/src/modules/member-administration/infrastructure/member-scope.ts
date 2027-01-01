@@ -50,7 +50,7 @@ export const memberScope = async (
      WHERE u.id = ${memberId}::uuid`);
   if (!row || row.status === 'deleted' || row.deleted_at !== null) return 'not_found';
   const target = { country: row.country, city: row.city_id === null ? null : String(row.city_id) };
-  return scopeAllows(await adminScopes(database, adminId, permission), target, adminId)
+  return scopeAllows(await adminScopes(database, adminId, permission, tx), target, adminId)
     ? 'in_scope'
     : 'out_of_scope';
 };

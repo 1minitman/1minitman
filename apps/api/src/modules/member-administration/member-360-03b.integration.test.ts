@@ -1239,4 +1239,45 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
       await owner.end();
     }
   });
+  // P-1404 (TRX-1179): each part reads the admin's scopes on its own transaction, never on a second
+  // connection of the same pool: on a pool of one connection every read completes. Before, the
+  // scope read waited for a connection its own transaction held, for as long as that transaction
+  // lived (the control: the race below times out).
+  test('every part reads the scopes on its own transaction: one connection is enough', async () => {
+    const one = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 1 });
+    try {
+      const base = testAppDeps();
+      const single = createApp({
+        ...base,
+        surfaces: {
+          ...base.surfaces,
+          auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
+          adminAccess: { readMe: access.readMe },
+          memberAdmin: { reveals: createMemberReveals({ store: createRevealStore(database) }) },
+          member360: {
+            reads: createMember360Store(one),
+            rowReveals: createRowReveals({ store: createRowRevealStore(database) }),
+          },
+        },
+      });
+      for (const part of ['', '/timeline', '/support', '/safety', '/billing', '/data-requests']) {
+        const res = await Promise.race([
+          single.request(`/admin/v1/members/${nigerian.id}${part}`, {
+            headers: {
+              cookie: wide.cookie,
+              'cf-connecting-ip': ADMIN_IP,
+              'user-agent': 'member-360-03b-test',
+            },
+          }),
+          new Promise<'waiting'>((resolve) => setTimeout(() => resolve('waiting'), 10_000)),
+        ]);
+        expect({ part, status: res === 'waiting' ? res : res.status }).toEqual({
+          part,
+          status: 200,
+        });
+      }
+    } finally {
+      await one.close();
+    }
+  }, 90_000);
 });

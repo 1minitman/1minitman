@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { PgBoss } from 'pg-boss';
-import { postgresCatalogue } from './catalogue';
 import { processRunRequests, RUN_REQUEST_ACTIONS, RUN_REQUEST_TARGET } from './run-requests';
 import {
   databaseTestsReady,
@@ -29,7 +28,6 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
   };
   const deps = () => ({
     database,
-    catalogue: postgresCatalogue(database),
     queue: boss,
   });
 
@@ -151,6 +149,52 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
       expect(failed?.detail).toStartWith('queue error: ');
       expect((await auditOf(inactive))[0]?.action).toBe(RUN_REQUEST_ACTIONS.refused);
       expect((await auditOf(queueless))[0]?.action).toBe(RUN_REQUEST_ACTIONS.failed);
+    }),
+    LOCK_WAIT_MS,
+  );
+
+  // P-1404 (TRX-1179): the queue calls run on the queue login's own connection, so a pass whose
+  // transaction rolls back after its retry leaves the request pending and the job retried. The
+  // next pass finds the job retried since the request and records it sent, not refused.
+  test(
+    'a retry done by a pass that rolled back is recorded sent on the next pass',
+    locking(async () => {
+      const jobId = (await boss.send(names.runnable, {}, { retryLimit: 0 }))!;
+      await boss.fail(names.runnable, jobId);
+      const id = await request(names.runnable, jobId);
+      // The rolled-back pass: its retry reached the queue, its transaction did not commit.
+      expect((await boss.retry(names.runnable, jobId)).affected).toBe(1);
+      expect(await processRunRequests(deps())).toMatchObject({ sent: 1, refused: 0 });
+      expect(await stateOf(id)).toMatchObject({ status: 'sent', sent_job_id: jobId });
+      expect((await auditOf(id))[0]?.action).toBe(RUN_REQUEST_ACTIONS.sent);
+      await boss.deleteJob(names.runnable, jobId);
+    }),
+    LOCK_WAIT_MS,
+  );
+
+  // P-1404 (TRX-1179): the catalogue is read on the pass's own transaction, so a pool of one
+  // connection is enough. Before, the read waited for the connection its transaction held.
+  test(
+    'a pass on a pool of one connection completes',
+    locking(async () => {
+      const one = createDatabase({
+        url: workerUrl ?? '',
+        surface: 'worker',
+        appEnv: 'local',
+        max: 1,
+      });
+      try {
+        const id = await request(names.runnable);
+        const pass = await Promise.race([
+          processRunRequests({ database: one, queue: boss }),
+          new Promise<'waiting'>((resolve) => setTimeout(() => resolve('waiting'), 10_000)),
+        ]);
+        expect(pass).toMatchObject({ sent: 1 });
+        expect(await stateOf(id)).toMatchObject({ status: 'sent', sent_job_id: id });
+        await boss.deleteJob(names.runnable, id);
+      } finally {
+        await one.close();
+      }
     }),
     LOCK_WAIT_MS,
   );
