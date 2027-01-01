@@ -6,7 +6,10 @@
 # and that origin is not a CORS origin (the preview reads the API server-side only).
 
 mock_provider "cloudflare" {
+  # The pages.dev host is known only after apply; at plan, the mock gives it now.
   mock_resource "cloudflare_pages_project" {
+    override_during = plan
+
     defaults = {
       subdomain = "project.pages.dev"
     }
