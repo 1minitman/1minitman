@@ -607,6 +607,7 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'mark_group_read(p_member uuid, p_group uuid, p_message uuid)': 'definer',
   'mark_likes_seen(p_reaction_ids uuid[])': 'definer',
   'mark_match_seen(p_match uuid)': 'definer',
+  'mark_notification_opened(p_notification uuid)': 'definer',
   'mark_read(p_conversation uuid, p_user uuid, p_message uuid)': 'definer',
   'mark_support_read(p_ticket uuid)': 'definer',
   'meetup_pair_cancelled_now(p_a uuid, p_b uuid)': 'definer',
