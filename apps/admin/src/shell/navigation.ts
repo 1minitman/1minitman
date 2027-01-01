@@ -59,6 +59,8 @@ export const NAVIGATION: NavGroup[] = [
         module: 'A36',
         milestone: 'M8',
         permission: 'privacy.requests',
+        // P-1376: the Legal holds tab needs only `privacy.legal_holds`.
+        alsoFor: ['privacy.legal_holds'],
       },
     ],
   },

@@ -32,6 +32,7 @@ import ns_admin_groups from './admin/groups.json';
 import ns_admin_help from './admin/help.json';
 import ns_admin_idle from './admin/idle.json';
 import ns_admin_jobs from './admin/jobs.json';
+import ns_admin_legal_holds from './admin/legal_holds.json';
 import ns_admin_live from './admin/live.json';
 import ns_admin_macros from './admin/macros.json';
 import ns_admin_maintenance from './admin/maintenance.json';
@@ -239,6 +240,7 @@ const en = {
   ...ns_admin_help,
   ...ns_admin_idle,
   ...ns_admin_jobs,
+  ...ns_admin_legal_holds,
   ...ns_admin_live,
   ...ns_admin_macros,
   ...ns_admin_maintenance,

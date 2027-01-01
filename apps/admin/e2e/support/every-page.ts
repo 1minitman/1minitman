@@ -10,6 +10,7 @@ import type { FakeConsole } from './console-api';
 import { answerFlags } from './flags';
 import { answerGroupDetail } from './group-detail';
 import { answerGroups } from './groups';
+import { answerLegalHolds } from './legal-holds';
 import { answerMediaModeration, servePreviews } from './media-moderation';
 import { answerDuplicates, answerMember360, answerMemberActions } from './member360';
 import { answerMembers } from './members';
@@ -80,6 +81,7 @@ export const EVERY_PERMISSION = [
     'macros.manage',
     'media.moderate',
     'plans.manage',
+    'privacy.legal_holds',
     'reports.action',
     'roles.manage',
     'safety.escalations',
@@ -121,6 +123,7 @@ export const answerEveryPage = (
   answerMember360(console);
   answerMemberActions(console);
   answerDuplicates(console);
+  answerLegalHolds(console);
   void servePreviews(page);
   answerMediaModeration(console);
   answerSafetyCases(console);
