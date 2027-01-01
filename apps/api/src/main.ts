@@ -287,6 +287,7 @@ import {
   phoneSignInBlocked,
   simSwapSignalFor,
   postgresAccountStatus,
+  postgresSessionRevocation,
   postgresEntitlementSource,
   postgresUnreadCounts,
   redisEntitlementCache,
@@ -733,6 +734,7 @@ const gateway = createWebSocketGateway({
   onHeartbeat: (principal) => presence.heartbeat(principal.memberId),
   tokens: memberAuthPorts.tokens,
   denyList: memberAuthPorts.denyList,
+  revocations: postgresSessionRevocation(database),
   relay,
   registry: createRedisConnectionRegistry(redis, redisCommandTimeout),
   // Feature events that name a `rateLimitPolicy` (MOD-08 `chat.actions`) consume it here.

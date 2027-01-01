@@ -1184,7 +1184,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       expect(await n19(id)).toBe(0);
     });
 
-    test('without sign_out_others the other sessions stay; a deny-list failure changes nothing', async () => {
+    test('without sign_out_others the other sessions stay; P-1395: with it, a deny-list failure after the commit still ends them', async () => {
       const { id, email } = await newMember();
       const other = await signInNewDevice(email, `device-${run}-p4`);
       const me = await signInNewDevice(email, `device-${run}-p5`);
@@ -1193,22 +1193,38 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
 
       const before = await credential(id);
       await pushTokenOn(other.sessionId);
-      const failing = appWith(
-        { email: emailSender, phone: phoneSender },
-        { deny: () => Promise.reject(new Error('redis down')) },
-      );
-      expect((await put(me.access_token, change(true), failing)).status).toBe(503);
-      expect((await credential(id)).hash).toBe(before.hash);
-      expect((await session(other.sessionId)).revoked).toBe(false);
-      expect(await n19(id)).toBe(0);
-      expect(await pushTokensOn(other.sessionId)).toBe(1);
-
       expect((await put(me.access_token, change(false))).status).toBe(204);
       expect((await session(other.sessionId)).revoked).toBe(false);
       // Keeping the other sessions keeps their devices' push tokens.
       expect(await pushTokensOn(other.sessionId)).toBe(1);
       expect((await credential(id)).hash).not.toBe(before.hash);
       expect(await n19(id)).toBe(1);
+
+      // P-1395: the deny list fails after the commit; the other session is ended all the same.
+      const changed = await credential(id);
+      let denies = 0;
+      const failing = appWith(
+        { email: emailSender, phone: phoneSender },
+        { deny: () => ((denies += 1), Promise.reject(new Error('redis down'))) },
+      );
+      expect(
+        (await put(me.access_token, change(true, NEW_PASSWORD, PASSWORD), failing)).status,
+      ).toBe(204);
+      // Tried after the commit, with its retries; never on the list.
+      expect(denies).toBe(3);
+      expect(await redis.exists(sessionDenyKey(other.sessionId))).toBe(false);
+      expect((await credential(id)).hash).not.toBe(changed.hash);
+      expect((await session(other.sessionId)).revoked).toBe(true);
+      expect(await pushTokensOn(other.sessionId)).toBe(0);
+      expect(await n19(id)).toBe(2);
+      // The other device's access token is refused by the database revoke.
+      const refused = await post(
+        '/auth/reauth',
+        { password: PASSWORD },
+        { authorization: `Bearer ${other.access_token}` },
+      );
+      expect(refused.status).toBe(401);
+      expect(((await refused.json()) as { reason: string }).reason).toBe('session_expired');
     });
   });
 
@@ -1427,7 +1443,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     expect(await redis.exists(pendingSignInKey(tokenB))).toBe(true);
   });
 
-  test('PM6 not_me answers 503 and records nothing when the deny list fails', async () => {
+  test('P-1395: PM6 not_me commits when the deny list fails, and the database refuses the ended session', async () => {
     const { id, email } = await newMember();
     const signedIn = await signInNewDevice(email, `device-${run}-o`);
     const broken = appWith(
@@ -1445,15 +1461,19 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       },
       body: JSON.stringify({ answer: 'not_me' }),
     });
-    expect(res.status).toBe(503);
-    const [state] = await admin.db.execute<{ answer: string; live: number; must: boolean }>(sql`
+    expect(res.status).toBe(204);
+    const [state] = await admin.db.execute<{ answer: string; live: number }>(sql`
       SELECT (SELECT answer::text FROM new_device_challenges WHERE id = ${challenge!.id}::uuid) AS answer,
-             (SELECT count(*)::int FROM sessions WHERE user_id = ${id}::uuid AND revoked_at IS NULL) AS live,
-             (SELECT must_change FROM password_credentials WHERE user_id = ${id}::uuid) AS must`);
-    expect(state).toEqual({ answer: 'pending', live: 1, must: false });
-    const [resets] = await admin.db.execute<{ n: number }>(sql`
-      SELECT count(*)::int AS n FROM password_resets WHERE user_id = ${id}::uuid`);
-    expect(resets!.n).toBe(0);
+             (SELECT count(*)::int FROM sessions WHERE user_id = ${id}::uuid AND revoked_at IS NULL) AS live`);
+    expect(state).toEqual({ answer: 'not_me', live: 0 });
+    expect(await redis.exists(sessionDenyKey(signedIn.sessionId))).toBe(false);
+    const refused = await post(
+      '/auth/reauth',
+      { password: PASSWORD },
+      { authorization: `Bearer ${signedIn.access_token}` },
+    );
+    expect(refused.status).toBe(401);
+    expect(((await refused.json()) as { reason: string }).reason).toBe('session_expired');
   });
 
   test('re-auth answers 503 when the window cannot be written', async () => {

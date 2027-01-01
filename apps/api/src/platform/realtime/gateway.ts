@@ -20,7 +20,7 @@ import {
 import type { WebSocketHandler } from 'bun';
 import type { Context } from 'hono';
 import type { z } from 'zod';
-import type { AccessTokenVerifier, SessionDenyList } from '../auth/member';
+import type { AccessTokenVerifier, SessionDenyList, SessionRevocationReader } from '../auth/member';
 import type { MemberPrincipal } from '../auth/principals';
 import { ProblemError } from '../errors';
 import type { AppEnv } from '../http/context';
@@ -144,6 +144,11 @@ export interface SocketEventDefinition<S extends z.ZodType = z.ZodType> {
 export interface WebSocketGatewayDeps {
   tokens: AccessTokenVerifier;
   denyList: SessionDenyList;
+  /**
+   * P-1395 (TRX-1170): the database's word on a session, checked after the deny list at the
+   * handshake and each heartbeat, so a revoke whose deny-list write failed still closes the socket.
+   */
+  revocations?: SessionRevocationReader;
   relay: Relay;
   registry: ConnectionRegistry;
   logger: Logger;
@@ -203,6 +208,7 @@ export const createWebSocketGateway = (deps: WebSocketGatewayDeps) => {
   const {
     tokens,
     denyList,
+    revocations,
     relay,
     registry,
     logger,
@@ -304,13 +310,21 @@ export const createWebSocketGateway = (deps: WebSocketGatewayDeps) => {
     await relay.publish(channel, JSON.stringify(ServerFrameSchema.parse(frame)));
   };
 
-  /** The denylist check of REST, for the handshake and every heartbeat. */
+  /**
+   * The denylist check of REST, for the handshake and every heartbeat; then the database's
+   * revocation (P-1395), the authority when a deny-list write failed after the revoke.
+   */
   const sessionLive = async (ws: GatewaySocket, principal: MemberPrincipal) => {
     try {
-      if (!(await denyList.isDenied(principal.sessionId))) return true;
+      if (
+        !(await denyList.isDenied(principal.sessionId)) &&
+        !(await revocations?.isRevoked(principal.sessionId))
+      ) {
+        return true;
+      }
       close(ws, 'session_revoked');
     } catch (error) {
-      logger.error('session denylist unavailable, closing websocket', { error: errorLabel(error) });
+      logger.error('session state unavailable, closing websocket', { error: errorLabel(error) });
       close(ws, 'dependency_unavailable');
     }
     return false;

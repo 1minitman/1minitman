@@ -166,6 +166,22 @@ describe('handshake: the token comes in the first frame (TRX-034)', () => {
     revoked.delete('sess-revoked');
   });
 
+  test('P-1395: a session revoked only in the database (no deny entry) closes with session_revoked', async () => {
+    const asked: string[] = [];
+    const client = setup({
+      revocations: { isRevoked: (id) => (asked.push(id), Promise.resolve(id === 'sess-db')) },
+    }).connect();
+    await client.auth(MEMBER_A, 'sess-db');
+    expect(client.closed()?.code).toBe(WS_CLOSE_CODES.session_revoked);
+    expect(asked).toEqual(['sess-db']);
+
+    const down = setup({
+      revocations: { isRevoked: () => Promise.reject(new Error('db down')) },
+    }).connect();
+    await down.auth();
+    expect(down.closed()?.code).toBe(WS_CLOSE_CODES.dependency_unavailable);
+  });
+
   test('a verifier or denylist failure closes with dependency_unavailable', async () => {
     const failing = { verify: () => Promise.reject(new Error('keys unavailable')) };
     const one = setup({ tokens: failing }).connect();

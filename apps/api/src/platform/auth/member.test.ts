@@ -155,6 +155,28 @@ describe('requireMember', () => {
     expect(asked).toEqual([MEMBER.sessionId]);
   });
 
+  test('P-1395: a session the database says is revoked: 401 session_expired, even off the deny list', async () => {
+    const asked: [string, string | undefined][] = [];
+    const app = appWith(
+      ports({
+        denyList: { isDenied: () => Promise.resolve(false) },
+        accountStatus: {
+          statusOf: (memberId, sessionId) => {
+            asked.push([memberId, sessionId]);
+            return Promise.resolve('session_ended');
+          },
+        },
+      }),
+    );
+    await expectProblem(
+      await app.request('/v1/me', bearer('good.token.sig')),
+      401,
+      'session_expired',
+    );
+    // One read, with the token's session.
+    expect(asked).toEqual([[MEMBER.memberId, MEMBER.sessionId]]);
+  });
+
   test('denylist unreachable: fails closed with 503 dependency_unavailable', async () => {
     const app = appWith(
       ports({ denyList: { isDenied: () => Promise.reject(new Error('redis down')) } }),

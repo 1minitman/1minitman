@@ -252,25 +252,19 @@ describe.skipIf(!ready)('password reset with the token service (P-0998)', () => 
     expect(await verifyPassword(OLD_PASSWORD, hash)).toBe(false);
   });
 
-  test('a deny list that cannot be written: 503, nothing changes, and the token still completes', async () => {
+  test('P-1395: a deny list that cannot be written: the reset still completes and every old session is ended', async () => {
     const { email, id, devices } = await member();
     const token = await tokenFor(email);
     const before = await hashOf(id);
     const down = appWith({ ...tokens, deny: () => Promise.reject(new Error('redis down')) });
-    const refused = await post(
-      'complete',
-      { reset_token: token, new_password: NEW_PASSWORD },
-      down,
-    );
-    expect(refused.status).toBe(503);
-    expect(await hashOf(id)).toBe(before);
-    expect((await sessionsOf(id)).map((row) => row.revoke_reason)).toEqual([null, null]);
-    expect(await pushTokensOf(id)).toBe(1);
-    expect(await tokens.refresh(devices[0]!.refreshToken)).toHaveProperty('accessToken');
-
-    const res = await post('complete', { reset_token: token, new_password: NEW_PASSWORD });
+    const res = await post('complete', { reset_token: token, new_password: NEW_PASSWORD }, down);
     expect(res.status).toBe(200);
-    denied.push(...(await sessionsOf(id)).map((row) => row.id));
-    expect(await verifyPassword(NEW_PASSWORD, await hashOf(id))).toBe(true);
+    expect(await hashOf(id)).not.toBe(before);
+    const rows = await sessionsOf(id);
+    // The two old sessions revoked in the database (the reset's own is new and live); none denied.
+    expect(rows.filter((row) => row.revoke_reason === 'password_changed')).toHaveLength(2);
+    for (const row of rows) expect(await redis.exists(sessionDenyKey(row.id))).toBe(false);
+    expect(await pushTokensOf(id)).toBe(0);
+    expect(await tokens.refresh(devices[0]!.refreshToken)).toHaveProperty('refused');
   });
 });

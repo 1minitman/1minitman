@@ -69,9 +69,22 @@ export type { AccountStatus };
  * `users.status` of the signed-in member, read on every guarded request with no cache, so a
  * suspension bites on the next call (GAP-MOD03-63). `null` when there is no such account.
  * Rejects when the database cannot answer; the guard then fails closed with 503.
+ *
+ * P-1395 (TRX-1170): given the token's session, the same read also says whether that session was
+ * revoked (`session_ended`), so the database, not only the Redis deny list, refuses a revoked
+ * session: a deny-list write that fails after the revoke commits cannot leave the token usable.
+ * One query, two primary-key lookups; no extra round trip.
  */
 export interface AccountStatusReader {
-  statusOf(memberId: string): Promise<AccountStatus | null>;
+  statusOf(memberId: string, sessionId?: string): Promise<AccountStatus | 'session_ended' | null>;
+}
+
+/**
+ * Whether a session was revoked in the database (P-1395): the realtime gateway's check beside
+ * the deny list, at the handshake and each heartbeat. Rejects when the database cannot answer.
+ */
+export interface SessionRevocationReader {
+  isRevoked(sessionId: string): Promise<boolean>;
 }
 
 /** `ck_restr_scope`'s five scopes (MOD-05 rule 9). */
@@ -168,15 +181,17 @@ export const createMemberGuards = (ports: MemberAuthPorts): MemberGuards => ({
       }
       if (denied) return problemResponse(c, 'session_expired');
 
-      let status: AccountStatus | null;
+      let status: AccountStatus | 'session_ended' | null;
       try {
-        status = await ports.accountStatus.statusOf(principal.memberId);
+        status = await ports.accountStatus.statusOf(principal.memberId, principal.sessionId);
       } catch (error) {
         c.get('logger').error('account status unavailable, refusing request', {
           error: errorLabel(error),
         });
         return problemResponse(c, 'dependency_unavailable');
       }
+      // P-1395: revoked in the database, whatever the deny list said.
+      if (status === 'session_ended') return problemResponse(c, 'session_expired');
       if (!status || !allow.has(status)) return problemResponse(c, statusRefusal(status));
 
       if (options.restrictedScope && status === 'restricted') {
