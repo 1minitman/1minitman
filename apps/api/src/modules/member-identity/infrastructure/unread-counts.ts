@@ -1,4 +1,4 @@
-import { withMemberTx, type Database } from '@1minitman/db';
+import { unreadActivitySql, unreadChatsSql, withMemberTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 
 // The `unread` object of `GET /v1/me` (P-0882; TRX-035, GAP-MOD00-06; [DD §14]): the four counts
@@ -13,7 +13,9 @@ import { sql } from 'drizzle-orm';
 //   * requests: H7's pending Direct Specs not expired, from a sender the member may see (the
 //     Direct Spec inbox's own filter).
 // `v_unread_counts` is not read: it counts archived and closed conversations, which D8 does not
-// show (recorded in P-0882). Group chats have no named count yet (GAP-MOD00-98).
+// show (recorded in P-0882). Group chats have no named count yet (GAP-MOD00-98). The chats and
+// activity counts are `@1minitman/db`'s (`unread-badge.ts`), shared with the worker's iOS push
+// badge (P-1385, GAP-STD18-03).
 
 export interface MeUnread {
   chats: number;
@@ -35,10 +37,8 @@ export const postgresUnreadCounts = (
       withMemberTx(database, memberId, async (tx) => {
         const [row] = (await tx.execute(sql`
           SELECT
-            (SELECT count(*)::int FROM v_chat_list v
-              WHERE v.user_id = ${memberId}::uuid AND v.unread_count > 0) AS chats,
-            (SELECT count(*)::int FROM inbox_items i
-              WHERE i.user_id = ${memberId}::uuid AND i.read_at IS NULL) AS activity,
+            ${unreadChatsSql(memberId)} AS chats,
+            ${unreadActivitySql(memberId)} AS activity,
             (SELECT count(*)::int FROM dm_requests d
                JOIN profiles p ON p.user_id = d.sender_id
                JOIN users u ON u.id = d.sender_id
