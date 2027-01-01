@@ -1,5 +1,6 @@
 import { Button, EmptyState, StatusBadge } from '@1minitman/ui-web';
 import type { ReactNode } from 'react';
+import { deletionView } from '../lib/deletion-state';
 import { t } from '../lib/i18n';
 import {
   cellOf,
@@ -163,7 +164,17 @@ export function SectionView({
                     const value = row[field];
                     const target = revealTargetOf(tab, section, field);
                     let shown: ReactNode;
-                    if (
+                    if (tab === 'data-requests' && section === 'deletions' && field === 'status') {
+                      // P-1417: executed with storage objects left reads "erasing", never done.
+                      const view = deletionView(row);
+                      shown = (
+                        <span data-testid="member360.deletion-state" data-state={view.state ?? ''}>
+                          <StatusBadge tone={view.tone} form={view.form}>
+                            {view.label}
+                          </StatusBadge>
+                        </span>
+                      );
+                    } else if (
                       tab === 'prompts' &&
                       field === 'voice' &&
                       value &&

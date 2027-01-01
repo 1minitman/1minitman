@@ -19,6 +19,7 @@ import ns_admin_chart from './admin/chart.json';
 import ns_admin_common from './admin/common.json';
 import ns_admin_config from './admin/config.json';
 import ns_admin_date_range from './admin/date_range.json';
+import ns_admin_deletions from './admin/deletions.json';
 import ns_admin_design from './admin/design.json';
 import ns_admin_diff from './admin/diff.json';
 import ns_admin_duplicates from './admin/duplicates.json';
@@ -227,6 +228,7 @@ const en = {
   ...ns_admin_common,
   ...ns_admin_config,
   ...ns_admin_date_range,
+  ...ns_admin_deletions,
   ...ns_admin_design,
   ...ns_admin_diff,
   ...ns_admin_duplicates,

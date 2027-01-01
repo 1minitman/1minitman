@@ -325,3 +325,35 @@ export const answerDuplicates = (
         : { status: 404, json: { reason: 'not_found', status: 404 } },
   );
 };
+
+/**
+ * The data-requests tab's deletions (P-1417): one executed with storage objects still pending
+ * (P-1406), one executed and complete, one scheduled. No exports or privacy requests.
+ */
+export const answerDataRequests = (console: FakeConsole) => {
+  const deletion = (id: string, status: string, objects_pending: number) => ({
+    id,
+    status,
+    requested_at: at,
+    scheduled_for: at,
+    cancelled_at: null,
+    executed_at: status === 'executed' ? at : null,
+    objects_pending,
+    detail: null,
+  });
+  console.answer(`GET /admin/v1/members/${M360}/data-requests`, () => ({
+    status: 200,
+    json: {
+      tab: 'data-requests',
+      sections: {
+        exports: page([]),
+        deletions: page([
+          deletion('0191a2b3-c4d5-7e6f-8a9b-dede00000001', 'executed', 2),
+          deletion('0191a2b3-c4d5-7e6f-8a9b-dede00000002', 'executed', 0),
+          deletion('0191a2b3-c4d5-7e6f-8a9b-dede00000003', 'scheduled', 0),
+        ]),
+        privacy_requests: page([]),
+      },
+    },
+  }));
+};

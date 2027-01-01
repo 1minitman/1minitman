@@ -3,7 +3,7 @@ import { answerApprovals } from './support/approvals';
 import { WIDTHS, violations } from './support/axe';
 import { fakeConsoleApi, forwardClock, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
-import { EMAIL, GONE, M360, OTHER, answerMember360 } from './support/member360';
+import { EMAIL, GONE, M360, OTHER, answerDataRequests, answerMember360 } from './support/member360';
 import { MEMBER_ADA, answerMembers } from './support/members';
 import { answerRbac } from './support/rbac';
 import { mockSystem } from './support/shell';
@@ -148,6 +148,22 @@ test.describe('member 360', () => {
     await expect(page.getByTestId('member360.panel')).toContainText('k***@e***.test');
     await expect(page.locator('main')).not.toContainText(EMAIL);
     await expect(page.getByRole('button', { name: 'Reveal email' })).toBeVisible();
+  });
+
+  test('a deletion executed with storage objects left reads as erasing, never deleted (P-1417 (TRX-1192))', async ({
+    page,
+  }) => {
+    const console = await open(page, `/members/${M360}`);
+    answerDataRequests(console);
+    await page.getByTestId('member360.tab-data-requests').click();
+    const states = page.getByTestId('member360.deletion-state');
+    await expect(states).toHaveCount(3);
+    await expect(states.nth(0)).toHaveAttribute('data-state', 'erasing');
+    await expect(states.nth(0)).toHaveText('Rows erased, files still to delete: 2');
+    await expect(states.nth(1)).toHaveAttribute('data-state', 'complete');
+    await expect(states.nth(1)).toHaveText('Deleted');
+    await expect(states.nth(2)).toHaveText('Scheduled');
+    expect(await violations(page)).toEqual([]);
   });
 
   test('without users.pii.read there is no Reveal button', async ({ page }) => {
