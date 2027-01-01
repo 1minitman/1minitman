@@ -50,6 +50,9 @@ const PUBLIC_PATHS = new Set([
   '/legal/terms',
   '/legal/privacy',
   '/legal/guidelines',
+  // P-1433: AS4. Setting a deletion revokes every session, so the session ends on this device
+  // while AS4 is shown; it stays until Close.
+  '/deletion-set',
 ]);
 export const isPublicRoute = (pathname: string, segments: readonly string[]) =>
   PUBLIC_PATHS.has(pathname) || PUBLIC_GROUPS.has(segments[0] ?? '');

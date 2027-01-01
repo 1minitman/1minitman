@@ -463,6 +463,48 @@ export const PLACEHOLDER_COPY = {
   'settings.introTime.standard': 'GAP-MOD03-121',
   'settings.introTime.extended': 'GAP-MOD03-121',
   'settings.introTime.untimed': 'GAP-MOD03-121',
+  // GAP-MOD16-70: 41 (P-1433, AS2–AS5 account deletion and Keep, MOD-16-MOB-03)
+  'deletion.row': 'GAP-MOD16-70',
+  'deletion.as2.title': 'GAP-MOD16-70',
+  'deletion.as2.why': 'GAP-MOD16-70',
+  'deletion.as2.reason.cost': 'GAP-MOD16-70',
+  'deletion.as2.reason.met': 'GAP-MOD16-70',
+  'deletion.as2.reason.few': 'GAP-MOD16-70',
+  'deletion.as2.reason.break': 'GAP-MOD16-70',
+  'deletion.as2.reason.unsafe': 'GAP-MOD16-70',
+  'deletion.as2.reason.other': 'GAP-MOD16-70',
+  'deletion.as2.met': 'GAP-MOD16-70',
+  'deletion.as2.story': 'GAP-MOD16-70',
+  'deletion.as2.noteLabel': 'GAP-MOD16-70',
+  'deletion.as2.noteCount': 'GAP-MOD16-70',
+  'deletion.as2.noteTooLong': 'GAP-MOD16-70',
+  'deletion.as2.grace': 'GAP-MOD16-70',
+  'deletion.as2.storeWarning': 'GAP-MOD16-70',
+  'deletion.as2.storeLink': 'GAP-MOD16-70',
+  'deletion.as2.webNote': 'GAP-MOD16-70',
+  'deletion.as2.notAllowed': 'GAP-MOD16-70',
+  'deletion.as2.continue': 'GAP-MOD16-70',
+  'deletion.as3.title': 'GAP-MOD16-70',
+  'deletion.as3.password': 'GAP-MOD16-70',
+  'deletion.as3.code': 'GAP-MOD16-70',
+  'deletion.as3.codeNoHint': 'GAP-MOD16-70',
+  'deletion.as3.passwordLabel': 'GAP-MOD16-70',
+  'deletion.as3.codeLabel': 'GAP-MOD16-70',
+  'deletion.as3.sendCode': 'GAP-MOD16-70',
+  'deletion.as3.resendCode': 'GAP-MOD16-70',
+  'deletion.as3.typeLabel': 'GAP-MOD16-70',
+  'deletion.as3.confirm': 'GAP-MOD16-70',
+  'deletion.as3.cancel': 'GAP-MOD16-70',
+  'deletion.as4.title': 'GAP-MOD16-70',
+  'deletion.as4.date': 'GAP-MOD16-70',
+  'deletion.as4.hint': 'GAP-MOD16-70',
+  'deletion.as4.close': 'GAP-MOD16-70',
+  'deletion.as5.title': 'GAP-MOD16-70',
+  'deletion.as5.daysLeft': 'GAP-MOD16-70',
+  'deletion.as5.dateLine': 'GAP-MOD16-70',
+  'deletion.as5.keep': 'GAP-MOD16-70',
+  'deletion.as5.continue': 'GAP-MOD16-70',
+  'deletion.as5.cantKeep': 'GAP-MOD16-70',
 } as const satisfies Record<string, PlaceholderGap>;
 
 /** The copy gaps a placeholder may wait on. */
@@ -505,4 +547,6 @@ export type PlaceholderGap =
   | 'GAP-MOD03-85'
   | 'GAP-MOD03-86'
   // P-1308: D17's ACCESSIBILITY section, raised by api-coordinator on 30 Dec 2026.
-  | 'GAP-MOD03-121';
+  | 'GAP-MOD03-121'
+  // P-1433: AS2–AS5 account deletion, raised by api-coordinator on 1 Jan 2027.
+  | 'GAP-MOD16-70';

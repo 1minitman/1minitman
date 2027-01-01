@@ -43,6 +43,8 @@
 # period, a trial, a Gold member's received states, a live intro, an article and an open group, a
 # restricted or suspended account), and `dev-fixtures --clean` undoes it after the flow and on
 # every exit, so no state outlives its journey. b-suspended signs the member in by password.
+# P-1433, account-delete: a member of this run's own (never the shared fixture member) sets its
+# deletion on AS2–AS4, signs in again by password to AS5 and keeps the account.
 set -euo pipefail
 
 ENV_FILE=${1:?usage: run-journeys.sh <env file> [journey …]}
@@ -58,7 +60,7 @@ if [ ${#JOURNEYS[@]} -eq 0 ]; then
     chat-details group-info discovery-settings profile-more security help states-by-link
     b-grace b-trial b-received b-intro b-article-group b-restricted direct-spec request-accept
     intro-decide es1-empty as6-capped chat-replay chat-unmatch b-suspended
-    a11y a11y-tabs age-blocked auth-sign-in auth-reset auth-locked restart offline-banner
+    a11y a11y-tabs age-blocked account-delete auth-sign-in auth-reset auth-locked restart offline-banner
     offline-banner-retry offline-relaunch offline-start offline-start-settings)
 fi
 
@@ -518,6 +520,47 @@ for journey in "${JOURNEYS[@]}"; do
       unset link
       signed_in=0
       if maestro_run signed-in/age-blocked; then pass age-blocked; else fail age-blocked; fi
+      ;;
+    account-delete)
+      # P-1433: a member of this run's own (never the shared fixture member), with a password, so
+      # a failed step never leaves a deletion set on an account other journeys use. Signed in by
+      # the session link; AS2–AS4 set the deletion; signed in again by password, AS5 keeps it.
+      delete_email="delete.${TAG}@example.test"
+      link=$(bun --env-file="$ENV_FILE" src/cli/dev-fixtures.ts --member "$delete_email" \
+        --partner "delete.partner.${TAG}@example.test" --tag "${TAG}x" \
+        --password "$MEMBER_PASSWORD" 2>"$IDS" | grep '^oneminitman://dev-session?rt=' || true)
+      [ -n "$link" ] || { cat "$IDS" >&2; exit 1; }
+      open_link "$link"
+      unset link
+      signed_in=0
+      if ! maestro_run signed-in/account-delete -e PASSWORD="$MEMBER_PASSWORD"; then
+        fail account-delete "AS2 to AS4"
+        continue
+      fi
+      state=$(check "$delete_email" | field .status)
+      if [ "$state" != deletion_pending ]; then
+        fail account-delete "after AS3 the member is ${state}"
+        continue
+      fi
+      seen=$(mails_to "$delete_email")
+      if ! maestro_run signed-out/auth-sign-in-start -e EMAIL="$delete_email" \
+        -e PASSWORD="$MEMBER_PASSWORD"; then
+        fail account-delete "signing in again, up to the code"
+        continue
+      fi
+      otp=$(code_for "$delete_email" "$seen")
+      if [ -z "$otp" ] ||
+        ! maestro_run signed-out/auth-sign-in-finish -e OTP="$otp" -e LANDING_ID=screen.AS5; then
+        fail account-delete "signing in again to AS5"
+        continue
+      fi
+      unset otp
+      if maestro_run signed-in/account-keep; then
+        state=$(check "$delete_email" | field .status)
+        if [ "$state" = active ]; then pass account-delete; else fail account-delete "kept, but ${state}"; fi
+      else
+        fail account-delete "AS5 Keep"
+      fi
       ;;
     auth-sign-in | auth-reset | auth-locked)
       # The sign-up journey's account: the only one here with a password.
