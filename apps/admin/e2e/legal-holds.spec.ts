@@ -15,6 +15,7 @@ import {
   WAITING_HOLD,
   answerLegalHolds,
 } from './support/legal-holds';
+import { answerDeletions } from './support/privacy-deletions';
 import { answerRbac } from './support/rbac';
 import { mockSystem } from './support/shell';
 
@@ -37,6 +38,7 @@ const open = async (
   const console = await fakeConsoleApi(page, { permissions: HOLDER, ...initial });
   answerRbac(console);
   const fake = answerLegalHolds(console);
+  answerDeletions(console);
   await page.goto(path);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await fontsReady(page);
@@ -219,13 +221,17 @@ test.describe('A36 legal holds (P-1376)', () => {
     await expect(page.getByTestId('hold.not_found')).toBeVisible();
   });
 
-  test('with privacy.requests only: the page opens, the holds tab does not, nothing is read', async ({
+  test('with privacy.requests only: the page opens on Deletions (P-1418), the holds tab does not, no hold is read', async ({
     page,
   }) => {
     const { console } = await open(page, '/members/privacy', {
       permissions: ['privacy.requests'],
     });
-    await expect(page.getByTestId('privacy.no_tabs')).toBeVisible();
+    await expect(page.getByTestId('privacy.tab-deletions')).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(page.getByTestId('privacy.tab-holds')).toHaveCount(0);
     await expect(page.getByTestId('holds.place')).toHaveCount(0);
     await console.settled();
     expect(console.sent(LIST)).toEqual([]);
