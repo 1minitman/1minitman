@@ -217,7 +217,7 @@ export { createAbuseRuleEvaluator } from './application/abuse-rules';
 export { postgresAbuseHitRecorder, postgresAbuseRuleSource } from './infrastructure/signup-store';
 
 // GAP-MOD03-62, GAP-MOD03-63: the account status the member guard reads.
-export { postgresAccountStatus } from './infrastructure/account-status';
+export { postgresAccountStatus, postgresSessionRevocation } from './infrastructure/account-status';
 
 // MOD-03-API-05: password reset (R1-R4). The code e-mail (GAP-MOD03-24) and the session ports
 // (the token service, MOD-03-API-08's sign-out) are wired by the composition root once they are

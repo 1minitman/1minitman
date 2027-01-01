@@ -1,24 +1,24 @@
 import {
-  allowIdle,
   enqueueNotification,
   forgetEndedSessionsPushTokens,
   withMemberTx,
   type Database,
 } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import { denyListIdleMs } from '../../../platform/redis-timeouts';
 import type { MemberPrincipal } from '../../../platform/auth/principals';
 import { ProblemError, type ProblemDetails } from '../../../platform/errors';
-import { errorLabel, type Logger } from '../../../platform/logger';
+import { type Logger } from '../../../platform/logger';
 import type { SessionTokens } from './token-sessions';
+import { denyAfterCommit } from '../application/deny-after-commit';
 
 /*
  * `PUT /v1/me/password` (PM7; MOD-03-API-08, plan §4.1; GAP-MOD03-76). M+ at the route. The
  * current password is checked as at re-auth (rule 25): a locked account is refused first, and a
  * wrong password counts toward the L1 lockout. The new one passes the same rule and breach check
  * as E5 and reset. In one member transaction: the hash is replaced, the member's other sessions
- * (with `sign_out_others`) are locked, deny-listed and revoked as `password_changed`, and N19 is
- * queued. A deny-list failure rolls everything back and answers 503 with nothing changed.
+ * (with `sign_out_others`) are locked and revoked as `password_changed`, and N19 is queued. After
+ * the commit the revoked sessions go on the deny list, retried (P-1395, TRX-1170); the database
+ * revoke is the authority, so a failed deny-list write still leaves them refused.
  */
 
 export interface PasswordChangeInput {
@@ -64,6 +64,7 @@ export const createPasswordChange = (deps: PasswordChangeDeps): PasswordChange =
     } catch (error) {
       throw onNewPassword(error);
     }
+    const ended: string[] = [];
     await withMemberTx(deps.database, memberId, async (tx) => {
       await tx.execute(sql`
         UPDATE password_credentials
@@ -77,20 +78,10 @@ export const createPasswordChange = (deps: PasswordChangeDeps): PasswordChange =
            FOR UPDATE`);
         const ids = rows.map((row) => row.id);
         if (ids.length > 0) {
-          // P-1390: the deny list writes one Redis command per session inside this transaction;
-          // P-1395 writes it after the commit.
-          await allowIdle(tx, denyListIdleMs(ids.length), 'session deny list');
-          try {
-            await deps.tokens.deny(ids);
-          } catch (error) {
-            deps.logger?.error('session deny list not written, password change refused', {
-              error: errorLabel(error),
-            });
-            throw new ProblemError('dependency_unavailable');
-          }
           // The ended devices' push tokens go too (GAP-MOD03-87).
           await forgetEndedSessionsPushTokens(tx, memberId, ids);
           await deps.tokens.revoke(tx, { memberId, reason: 'password_changed', sessionIds: ids });
+          ended.push(...ids);
         }
       }
       // N19 "Your password was changed" (security, e-mail, past quiet hours); no variables.
@@ -104,5 +95,6 @@ export const createPasswordChange = (deps: PasswordChangeDeps): PasswordChange =
         dedupeKey: `n19:${memberId}:${stamp?.at ?? Date.now()}`,
       });
     });
+    await denyAfterCommit(deps.tokens.deny, ended, deps.logger, 'a password change');
   },
 });

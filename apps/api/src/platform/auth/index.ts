@@ -30,6 +30,7 @@ export type {
   AccessTokenVerifier,
   AccountStatus,
   AccountStatusReader,
+  SessionRevocationReader,
   MemberAuthPorts,
   MemberGuards,
   ReauthMethod,

@@ -1,12 +1,5 @@
 import type { ClientKind } from '../../../platform/auth';
-import {
-  allowIdle,
-  forgetEndedSessionsPushTokens,
-  withMemberTx,
-  type Database,
-  type Tx,
-} from '@1minitman/db';
-import { denyListIdleMs } from '../../../platform/redis-timeouts';
+import { forgetEndedSessionsPushTokens, withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { createHash } from 'node:crypto';
 import type { MemberPrincipal, ReauthMethod } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
@@ -33,6 +26,7 @@ import {
   type SignInStore,
 } from './sign-in';
 import { refuseBannedDevice, type DeviceBans } from './device-bans';
+import { denyAfterCommit } from './deny-after-commit';
 
 /*
  * Member sign-in, MOD-03-API-04: L1 password login, L2 / L3 new-device code, PM6 "Was this
@@ -455,14 +449,15 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
 
   /**
    * `POST /v1/me/security/sign-ins/{id}/answer` (PM6, rule 12). `not_me` ends every session of
-   * the member, this one too, and puts them on the deny list before the answer is committed: if
-   * Redis fails nothing is recorded and the member can answer again (503).
+   * the member, this one too, with the answer; after the commit they go on the deny list, retried
+   * (P-1395, TRX-1170). The database revoke is the authority, so a failed deny-list write still
+   * leaves them refused.
    */
   const answer = async (
     principal: MemberPrincipal,
     input: { signInId: string; answer: 'was_me' | 'not_me'; ip: string | null },
   ): Promise<void> => {
-    await withMemberTx(deps.database, principal.memberId, async (tx) => {
+    const ended = await withMemberTx(deps.database, principal.memberId, async (tx) => {
       const outcome = await repository.answer(tx, {
         memberId: principal.memberId,
         challengeId: input.signInId,
@@ -471,25 +466,16 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
       });
       if (outcome === 'not_found') throw new ProblemError('not_found');
       if (outcome === 'already_answered') throw new ProblemError('already_answered');
-      if (input.answer !== 'not_me') return;
-      const ended = await deps.sessions.revoke(tx, {
+      if (input.answer !== 'not_me') return [];
+      const revoked = await deps.sessions.revoke(tx, {
         memberId: principal.memberId,
         reason: 'not_me',
       });
       // The member says a device is not theirs: the ended devices' push tokens go (GAP-MOD03-87).
-      await forgetEndedSessionsPushTokens(tx, principal.memberId, ended);
-      // P-1390: the deny list writes one Redis command per session inside this transaction; P-1395
-      // writes it after the commit.
-      await allowIdle(tx, denyListIdleMs(ended.length), 'session deny list');
-      try {
-        await deps.sessions.deny(ended);
-      } catch (error) {
-        deps.logger.error('session deny list not written for not_me', {
-          error: errorLabel(error),
-        });
-        throw new ProblemError('dependency_unavailable');
-      }
+      await forgetEndedSessionsPushTokens(tx, principal.memberId, revoked);
+      return revoked;
     });
+    await denyAfterCommit(deps.sessions.deny, ended, deps.logger, 'not_me');
   };
 
   return { login, deviceStart, deviceVerify, reauthStart, reauth, checkPassword, answer };

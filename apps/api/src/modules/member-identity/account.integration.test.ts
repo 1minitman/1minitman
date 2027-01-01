@@ -653,7 +653,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       ).toBe(true);
     });
 
-    test('deny first: a deny-list failure answers 503 and revokes nothing', async () => {
+    test('P-1395: a deny-list failure after the commit: signed out all the same, the database refuses the tokens', async () => {
       const id = await newMember();
       const me = await signIn(id);
       const other = await signIn(id);
@@ -663,28 +663,41 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
           tokens: { ...tokens, deny: () => Promise.reject(new Error('redis down')) },
         }),
       });
-      expect((await call(me, 'POST', '/auth/logout-others', undefined, failing)).status).toBe(503);
-      expect((await call(me, 'POST', '/auth/logout', undefined, failing)).status).toBe(503);
-      expect(await sessionRow(other.sessionId)).toEqual({ revoked: false, reason: null });
-      expect(await sessionRow(me.sessionId)).toEqual({ revoked: false, reason: null });
+      expect((await call(me, 'POST', '/auth/logout-others', undefined, failing)).status).toBe(204);
+      expect(await sessionRow(other.sessionId)).toEqual({
+        revoked: true,
+        reason: 'sign_out_others',
+      });
+      expect(await redis.exists(sessionDenyKey(other.sessionId))).toBe(false);
+      expect((await call(other, 'GET', '/me')).status).toBe(401);
+      expect((await call(me, 'POST', '/auth/logout', undefined, failing)).status).toBe(204);
+      expect(await sessionRow(me.sessionId)).toEqual({ revoked: true, reason: 'sign_out' });
+      expect((await call(me, 'GET', '/me')).status).toBe(401);
     });
 
-    test('then revoke: a failure after the deny leaves the session denied, not revoked', async () => {
+    test('P-1395: a failed revoke rolls back and denies nothing: the session still works', async () => {
       const id = await newMember();
       const me = await signIn(id);
       const other = await signIn(id);
+      let denies = 0;
       const failing = appWith({
         signOut: createSignOut({
           database,
-          tokens: { ...tokens, revoke: () => Promise.reject(new Error('commit lost')) },
+          tokens: {
+            ...tokens,
+            deny: () => ((denies += 1), Promise.resolve()),
+            revoke: () => Promise.reject(new Error('commit lost')),
+          },
         }),
       });
       expect(
         (await call(me, 'DELETE', `/me/sessions/${other.sessionId}`, undefined, failing)).status,
       ).toBe(500);
       expect(await sessionRow(other.sessionId)).toEqual({ revoked: false, reason: null });
-      expect(await redis.exists(sessionDenyKey(other.sessionId))).toBe(true);
-      expect((await call(other, 'GET', '/me')).status).toBe(401);
+      // The deny comes only after a commit.
+      expect(denies).toBe(0);
+      expect(await redis.exists(sessionDenyKey(other.sessionId))).toBe(false);
+      expect((await call(other, 'GET', '/me')).status).toBe(200);
     });
 
     // Push tokens go with the device's session (MOD-03-API-followup-forget-device-push; MOD-11

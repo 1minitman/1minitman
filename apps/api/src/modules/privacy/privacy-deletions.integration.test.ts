@@ -515,7 +515,12 @@ describe.skipIf(!ready)('member deletion, Keep and Erase now on PostgreSQL (MOD-
   test('rule 15: a second request is 409 deletion_state, also two at once (one row)', async () => {
     const { id, pair } = await reauthed();
     const both = await Promise.all([ask(pair), ask(pair)]);
-    expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+    // The request ends the caller's sessions. Since P-1395 the guard reads that revoke from the
+    // database, so the other request either reaches the definer (409) or, when the first has
+    // already committed, is refused as a signed-out session (401). Either way one row.
+    const [first, other] = both.map((r) => r.status).sort();
+    expect(first).toBe(201);
+    expect([401, 409]).toContain(other!);
     expect(await rowCount(id)).toBe(1);
     // A later request with a new key from a new session: refused by the definer (deletion_pending).
     const again = await signIn(id);

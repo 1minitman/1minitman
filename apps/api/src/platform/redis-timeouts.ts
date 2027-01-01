@@ -1,4 +1,3 @@
-import { idleAllowanceMs } from '@1minitman/db';
 import type { LiveNumber } from './settings/live-settings';
 
 /**
@@ -48,11 +47,3 @@ export const setRedisCommandTimeoutFallback = (ms: number): void => {
   }
   fallbackMs = ms;
 };
-
-/**
- * The idle allowance (`allowIdle`, P-1390) for a transaction that makes `commands` Redis commands
- * one after another inside it (the session deny list writes one per session): the command key's
- * upper bound each, so an admin raising the timeout never ends the transaction first.
- */
-export const denyListIdleMs = (commands: number): number =>
-  idleAllowanceMs(REDIS_SETTINGS['vendors.redis.command_timeout_ms'].max, commands);

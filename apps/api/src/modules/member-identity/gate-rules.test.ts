@@ -150,7 +150,7 @@ const GATE_RULES: Record<number, Row> = {
   12: {
     proof: [
       `${SIGNIN_IT} › PM6 not_me ends every session, retires the password and is answered once`,
-      `${SIGNIN_IT} › PM6 not_me answers 503 and records nothing when the deny list fails`,
+      `${SIGNIN_IT} › P-1395: PM6 not_me commits when the deny list fails, and the database refuses the ended session`,
     ],
     deferred: 'the fraud review opens with MOD-05 / MOD-13 (GAP-MOD03-45)',
   },
