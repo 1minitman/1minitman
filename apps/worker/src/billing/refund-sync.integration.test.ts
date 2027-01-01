@@ -699,11 +699,12 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for refunds'
   // P-1405 (TRX-1180): the attempt is replayed for a vendor read it lacks, and the refund's marker is
   // committed outside the attempt. So the re-verify is answered before the marker, and nothing is
   // read between the marker and the refund call (refund-sync.ts, `mark`).
-  test('P-1405: the re-verify is answered before the refund is marked; the refund is asked once, right after the marker', async () => {
+  test("P-1405, P-1407: the re-verify is answered before the refund is marked; the refund is asked once, right after the marker, and recorded as this run's own", async () => {
     answer = 'succeeded';
     const paid = await subscribed();
     const { refundId, eventId } = await requested(paid.transactionId, 250);
     const order: string[] = [];
+    const lookupsBefore = lookups;
     const marker = async () => {
       const [row] = await owner<{ marked: boolean }[]>`
         SELECT submitted_at IS NOT NULL AS marked FROM refunds WHERE id = ${refundId}::uuid`;
@@ -738,6 +739,9 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for refunds'
     );
     expect(outcome).toMatchObject({ processed: 1, failed: 0 });
     expect(order).toEqual(['verify, unmarked', 'refund, marked']);
+    // P-1407: the refund, made between two attempts, is recorded as this run's own: never looked up
+    // as a lost answer.
+    expect(lookups).toBe(lookupsBefore);
     expect(await refund(refundId)).toMatchObject({ status: 'succeeded', done: true });
     const [stop] = await worker.sql<{ id: string }[]>`
       SELECT id::text AS id FROM webhook_events

@@ -8,6 +8,7 @@ import {
   type RefundState,
   type RevenueCatRefunds,
 } from '@1minitman/billing';
+import { flutterwaveRefundKey, googleRefundKey } from './vendor-calls';
 import type { Database } from '@1minitman/db';
 import type postgres from 'postgres';
 import { queueStop } from './flutterwave-sync';
@@ -31,6 +32,13 @@ export interface RefundDeps {
   flutterwaveRefunds: FlutterwaveRefunds | null;
   /** RevenueCat's Google Play refunds; null while `REVENUECAT_SECRET_API_KEY` is unset. */
   revenueCatRefunds: RevenueCatRefunds | null;
+  /**
+   * P-1407 (TRX-1182): whether this run itself made the refund call with this memo key
+   * (`vendor-calls.ts`). billing.sync makes the call between two attempts, after the marker is
+   * committed, so the attempt that records it finds `submitted_at` set: its own call, not a lost
+   * answer. Absent, every marked refund is a lost answer, as before.
+   */
+  madeThisRun?: (key: string) => boolean;
 }
 
 /** A stored refund hand-off: the request (`refund`) or a later look at it (`refund-check`). */
@@ -234,18 +242,23 @@ export const applyRefund = async (
     if (!deps.flutterwave || !deps.flutterwaveRefunds) {
       throw new FlutterwaveUnavailableError('not configured');
     }
-    if (now.submitted) return lookUp(tx, deps.flutterwaveRefunds, before, now.submitted);
-    if (!(await stillPaid(deps.flutterwave, before))) {
-      await fail(tx, before, 'not_in_provider_state');
-      return before.user_id;
+    const input = {
+      flutterwaveTransactionId: before.provider_transaction_id ?? '',
+      amountUsdCents: before.amount,
+      comment: before.public_ref,
+    };
+    const mine =
+      now.submitted !== null && (deps.madeThisRun?.(flutterwaveRefundKey(input)) ?? false);
+    if (now.submitted && !mine) return lookUp(tx, deps.flutterwaveRefunds, before, now.submitted);
+    if (!mine) {
+      if (!(await stillPaid(deps.flutterwave, before))) {
+        await fail(tx, before, 'not_in_provider_state');
+        return before.user_id;
+      }
+      if (!(await mark(deps, refundId))) return null;
     }
-    if (!(await mark(deps, refundId))) return null;
     try {
-      const { refundId: providerId, state } = await deps.flutterwaveRefunds.refund({
-        flutterwaveTransactionId: before.provider_transaction_id ?? '',
-        amountUsdCents: before.amount,
-        comment: before.public_ref,
-      });
+      const { refundId: providerId, state } = await deps.flutterwaveRefunds.refund(input);
       await record(tx, before, providerId, state);
     } catch (error) {
       const status = statusOf(error);
@@ -264,18 +277,19 @@ export const applyRefund = async (
 
   if (before.provider === 'google_play') {
     if (!deps.revenueCatRefunds) throw new RevenueCatUnavailableError('not configured');
+    const storeTransaction = before.provider_transaction_id ?? '';
+    const mine =
+      now.submitted !== null &&
+      (deps.madeThisRun?.(googleRefundKey(before.user_id, storeTransaction)) ?? false);
     // RevenueCat answers no lookup for a refund: a lost answer waits for an admin.
-    if (now.submitted) {
+    if (now.submitted && !mine) {
       await attend(tx, refundId, 'provider_answer_lost');
       return before.user_id;
     }
-    if (!(await mark(deps, refundId))) return null;
+    if (!mine && !(await mark(deps, refundId))) return null;
     try {
       // RevenueCat refunds and revokes the store transaction at once (rule 13; GAP-MOD10-61).
-      await deps.revenueCatRefunds.refundGooglePurchase(
-        before.user_id,
-        before.provider_transaction_id ?? '',
-      );
+      await deps.revenueCatRefunds.refundGooglePurchase(before.user_id, storeTransaction);
       await record(tx, before, `revenuecat:${before.provider_transaction_id}`, 'succeeded');
     } catch (error) {
       const status = statusOf(error);
@@ -297,11 +311,13 @@ export const applyRefund = async (
  * Commits `submitted_at` on its own connection before the provider is asked; false when another
  * run marked it first (that run asks).
  *
- * P-1405 (TRX-1180): billing.sync replays an attempt when it meets a vendor read it has not made
- * yet (`vendor-reads.ts`), and this marker is committed outside the attempt's transaction, so a
+ * P-1405 (TRX-1180): billing.sync replays an attempt when it meets a vendor call it has not made
+ * yet (`vendor-calls.ts`), and this marker is committed outside the attempt's transaction, so a
  * replay cannot undo it. Every vendor read of a refund comes before `mark` (the re-verify), and
  * nothing is read between `mark` and the refund call: a read there would roll the attempt back
  * with the marker set, and the replay would take the lost-answer path without ever asking.
+ * P-1407 (TRX-1182): the refund call itself is made between two attempts, after the marker; the
+ * attempt that records it knows it as this run's own (`madeThisRun`), never as a lost answer.
  * `refund-sync.integration.test.ts` pins the order.
  */
 const mark = async (deps: RefundDeps, refundId: string) => {

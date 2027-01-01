@@ -29,6 +29,8 @@ interface Paused {
   paused_reason: string | null;
   scheduled_plan_code: string | null;
   period_ended: boolean;
+  /** P-1407 (TRX-1182): the row's state, which a vendor write here is decided on. */
+  version: string;
 }
 
 /** Whose pause a hand-off is: an A19 admin's, or MOD-05's suspension (the 0127 hand-offs). */
@@ -46,7 +48,9 @@ const subscriptionOf = async (tx: Tx, data: Data): Promise<Paused & { member: st
     SELECT id::text AS id, plan_code::text AS plan, status::text AS status,
            provider_subscription_id, cancel_at_period_end, paused_reason,
            scheduled_plan_code::text AS scheduled_plan_code,
-           (current_period_end IS NOT NULL AND current_period_end <= now()) AS period_ended
+           (current_period_end IS NOT NULL AND current_period_end <= now()) AS period_ended,
+           concat_ws('|', status, cancel_at_period_end, paused_reason, scheduled_plan_code,
+                     latest_event_at, updated_at) AS version
       FROM subscriptions
      WHERE id = ${sub}::uuid AND user_id = ${member}::uuid AND provider = 'flutterwave'
      FOR UPDATE`;
@@ -84,7 +88,7 @@ export const applyPause = async (
   if (charging) {
     const id = flutterwaveId(sub.provider_subscription_id);
     if (!id) throw new BillingSyncRefusal('no_provider_subscription');
-    await client.cancelSubscription(id, await emailOf(tx, sub.member));
+    await client.cancelSubscription(id, await emailOf(tx, sub.member), sub.version);
   }
   await tx`
     UPDATE subscriptions
@@ -120,7 +124,7 @@ export const applyResume = async (
     if (!control) throw new BillingSyncRefusal('no_subscription_control');
     const id = flutterwaveId(sub.provider_subscription_id);
     if (!id) throw new BillingSyncRefusal('no_provider_subscription');
-    await control.activateSubscription(id, await emailOf(tx, sub.member));
+    await control.activateSubscription(id, await emailOf(tx, sub.member), sub.version);
   }
   await tx`
     UPDATE subscriptions
@@ -152,7 +156,7 @@ export const applyUncancel = async (
   if (!control) throw new BillingSyncRefusal('no_subscription_control');
   const id = flutterwaveId(sub.provider_subscription_id);
   if (!id) throw new BillingSyncRefusal('no_provider_subscription');
-  await control.activateSubscription(id, await emailOf(tx, sub.member));
+  await control.activateSubscription(id, await emailOf(tx, sub.member), sub.version);
   await tx`
     UPDATE subscriptions
        SET status = CASE WHEN status = 'cancelled' THEN 'active' ELSE status END,
