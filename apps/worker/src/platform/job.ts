@@ -81,4 +81,12 @@ export const storableOutput = (result: unknown): RetentionOutput | undefined => 
   return { rows_affected: counts };
 };
 
+/**
+ * pg-boss's default expiry for one attempt (15 minutes), in milliseconds: what bounds a call a job
+ * makes without a timeout of its own, since the handler's `signal` aborts it then. P-1397 gives it
+ * as the idle allowance of the transactions that still make such a call inside (each marked with
+ * the task that moves the call out).
+ */
+export const DEFAULT_JOB_EXPIRY_MS = 15 * 60_000;
+
 export const defineJob = <Payload extends object = object>(job: JobDefinition<Payload>) => job;

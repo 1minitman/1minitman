@@ -1,10 +1,10 @@
-import { enqueueNotification, type Database, type Tx } from '@1minitman/db';
+import { allowIdle, enqueueNotification, type Database, type Tx } from '@1minitman/db';
 import type { AppLocale } from '@1minitman/contracts';
 import type { ARGUMENT_LINE_COPY } from '@1minitman/i18n';
 import { renderCopy } from '@1minitman/messaging';
 import { sql } from 'drizzle-orm';
 import { randomInt } from 'node:crypto';
-import type { FieldCipher } from '../../../platform/crypto';
+import { FIELD_CIPHER_IDLE_MS, type FieldCipher } from '../../../platform/crypto';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
 import { addressHash, newToken, tokenHash } from '../../newsletter';
@@ -149,6 +149,7 @@ export const postgresStoryStore = (database: Database, cipher: FieldCipher | nul
     const email2 = input.partner2Email.trim().toLowerCase();
     try {
       return await database.db.transaction(async (tx) => {
+        await allowIdle(tx, FIELD_CIPHER_IDLE_MS, 'field encryption (KMS data key)');
         const [ids] = (await tx.execute(sql`
           SELECT uuid_v7()::text AS id, uuid_v7()::text AS p1, uuid_v7()::text AS p2`)) as unknown as {
           id: string;

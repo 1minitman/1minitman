@@ -9,6 +9,7 @@ export type { Database, DatabaseOptions, DatabaseSurface, Db } from './client';
 export { listMigrations, migrate, migrationStatus } from './migrator';
 export {
   allowIdle,
+  allowIdleSql,
   IDLE_MARGIN_MS,
   idleAllowanceMs,
   TransactionContextError,

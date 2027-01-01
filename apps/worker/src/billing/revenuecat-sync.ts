@@ -1,4 +1,4 @@
-import { isInternalEventId, type Database } from '@1minitman/db';
+import { allowIdleSql, isInternalEventId, vendorIdleMs, type Database } from '@1minitman/db';
 import type postgres from 'postgres';
 import type { FailureNotifier } from '../platform/failure-notifier';
 import { errorLabel, type Logger } from '../platform/logger';
@@ -640,6 +640,11 @@ const processOne = async (
   let creditsFailed: string | null = null;
   try {
     const result = await deps.database.sql.begin(async (tx) => {
+      // P-1397 (TRX-1172): the event is applied with its vendor calls inside this transaction
+      // (RevenueCat, Flutterwave). The longest wait between two statements is a Flutterwave
+      // cancel or resume: up to 10 list pages and a PUT, with the refund lookups beside them;
+      // 11 calls at the key's upper bound. Both keys share that bound (30 s).
+      await allowIdleSql(tx, vendorIdleMs('vendors.flutterwave.timeout_ms', 11), 'vendor calls');
       const handled = await (async () => {
         const [claimed] = await tx<(Claimed & { provider: Provider })[]>`
         SELECT id::text AS id, event_id, provider, payload FROM webhook_events

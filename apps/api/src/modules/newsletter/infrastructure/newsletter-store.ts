@@ -1,7 +1,7 @@
 import type { AppLocale, Environment, NewsletterTopic } from '@1minitman/contracts';
-import { enqueueNotification, type Database, type Tx } from '@1minitman/db';
+import { allowIdle, enqueueNotification, type Database, type Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import type { FieldCipher } from '../../../platform/crypto';
+import { FIELD_CIPHER_IDLE_MS, type FieldCipher } from '../../../platform/crypto';
 import { ProblemError } from '../../../platform/errors';
 import { addressHash, newToken, normaliseAddress, textHash, tokenHash } from '../domain/tokens';
 
@@ -174,6 +174,7 @@ export const postgresNewsletterStore = (deps: NewsletterStoreDeps): NewsletterSt
       const email = normaliseAddress(input.email);
       const settings = await deps.settings();
       await database.db.transaction(async (tx) => {
+        await allowIdle(tx, FIELD_CIPHER_IDLE_MS, 'field encryption (KMS data key)');
         const consent = textHash(await consentText(tx, input.locale));
         const hash = bytes(addressHash(email));
         const [existing] = await exec<Row>(

@@ -1,5 +1,5 @@
-import type { Database } from '@1minitman/db';
-import { defineJob, type RetentionOutput } from '../platform/job';
+import { allowIdleSql, type Database } from '@1minitman/db';
+import { defineJob, type RetentionOutput, DEFAULT_JOB_EXPIRY_MS } from '../platform/job';
 import {
   openWebUploadStore,
   uuidList,
@@ -55,6 +55,12 @@ export const purgeContactSubmissions = async (
     for (const { id } of due) {
       if (signal?.aborted) break;
       const uploads = await database.sql.begin(async (tx) => {
+        // P-1397 (TRX-1172): the worker login's idle limit (120 s) would end a stalled R2 call.
+        await allowIdleSql(
+          tx,
+          DEFAULT_JOB_EXPIRY_MS,
+          'R2 deletes inside the transaction, no per-call timeout yet (P-1406 moves them out)',
+        );
         const [row] = await tx<{ id: string }[]>`
           SELECT c.id::text AS id FROM contact_submissions c
            WHERE c.id = ${id}::uuid AND c.retention_until < now()

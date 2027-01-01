@@ -1,8 +1,8 @@
-import { enqueueNotification, type Database } from '@1minitman/db';
+import { allowIdle, enqueueNotification, type Database } from '@1minitman/db';
 import type { AppLocale } from '@1minitman/contracts';
 import { sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
-import type { FieldCipher } from '../../../platform/crypto';
+import { FIELD_CIPHER_IDLE_MS, type FieldCipher } from '../../../platform/crypto';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
 
@@ -57,6 +57,7 @@ export const postgresApplyStore = (database: Database, cipher: FieldCipher | nul
     const email = input.email.trim().toLowerCase();
     try {
       return await database.db.transaction(async (tx) => {
+        await allowIdle(tx, FIELD_CIPHER_IDLE_MS, 'field encryption (KMS data key)');
         const [made] = (await tx.execute(sql`SELECT uuid_v7()::text AS id`)) as unknown as {
           id: string;
         }[];
