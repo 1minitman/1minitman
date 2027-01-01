@@ -27,7 +27,14 @@ import {
 const PREMIUM = 'TBD:premium_monthly:app_store';
 const GOLD = 'TBD:gold_monthly:app_store';
 const BADGE = 'TBD:black_badge:app_store';
-const NOW = new Date('2026-12-14T12:00:00Z');
+// The story's calendar, moved with the clock (P-1389): written on 14 Dec 2026 at noon, its dates are
+// kept as offsets from that noon and replayed from the current hour, so a period that was meant to be
+// running is still running, whatever the date. A fixed 1 Jan 2027 period end made every purchase
+// here expired on that day.
+const WRITTEN_AT = Date.parse('2026-12-14T12:00:00Z');
+const NOW = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000);
+/** `iso` of the story's calendar, at the same distance from now as it was from WRITTEN_AT. */
+const at = (iso: string) => new Date(Date.parse(iso) - WRITTEN_AT + NOW.getTime()).toISOString();
 
 describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueCat', () => {
   let worker: Database;
@@ -99,8 +106,8 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     return row!.id;
   };
   const sub = (extra: Partial<ProviderSubscription> = {}): ProviderSubscription => ({
-    purchasedAt: '2026-12-01T00:00:00Z',
-    expiresAt: '2027-01-01T00:00:00Z',
+    purchasedAt: at('2026-12-01T00:00:00Z'),
+    expiresAt: at('2027-01-01T00:00:00Z'),
     periodType: 'normal',
     store: 'app_store',
     sandbox: true,
@@ -242,7 +249,9 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     const user = await member();
     const base = { app_user_id: user, product_id: PREMIUM, original_transaction_id: `otx-${user}` };
     provider.set(user, {
-      subscriptions: { [PREMIUM]: sub({ periodType: 'trial', expiresAt: '2026-12-17T00:00:00Z' }) },
+      subscriptions: {
+        [PREMIUM]: sub({ periodType: 'trial', expiresAt: at('2026-12-17T00:00:00Z') }),
+      },
       purchases: {},
     });
     await run([await stored({ type: 'INITIAL_PURCHASE', ...base, transaction_id: `t0-${user}` })]);
@@ -259,7 +268,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
 
     // Rule 9: a billing issue keeps access through the grace period.
     provider.set(user, {
-      subscriptions: { [PREMIUM]: sub({ billingIssueAt: '2026-12-13T00:00:00Z' }) },
+      subscriptions: { [PREMIUM]: sub({ billingIssueAt: at('2026-12-13T00:00:00Z') }) },
       purchases: {},
     });
     await run([await stored({ type: 'BILLING_ISSUE', ...base })]);
@@ -269,7 +278,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     expect(now.plan).toBe('premium');
 
     provider.set(user, {
-      subscriptions: { [PREMIUM]: sub({ expiresAt: '2026-12-10T00:00:00Z' }) },
+      subscriptions: { [PREMIUM]: sub({ expiresAt: at('2026-12-10T00:00:00Z') }) },
       purchases: {},
     });
     await run([await stored({ type: 'EXPIRATION', ...base })]);
@@ -374,7 +383,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
     await run([await stored({ type: 'INITIAL_PURCHASE', ...base, transaction_id: `r-${user}` })]);
     provider.set(user, {
-      subscriptions: { [PREMIUM]: sub({ refundedAt: '2026-12-13T00:00:00Z' }) },
+      subscriptions: { [PREMIUM]: sub({ refundedAt: at('2026-12-13T00:00:00Z') }) },
       purchases: {},
     });
     const refund = await stored({ type: 'REFUND', ...base, transaction_id: `r-${user}` });
@@ -410,7 +419,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
       VALUES (${paid!.id}::uuid, 250, 'service_issue', 'pending', 'system', ${`guided-${user}`},
               'revoke_now', true)`;
     provider.set(user, {
-      subscriptions: { [PREMIUM]: sub({ refundedAt: '2026-12-13T00:00:00Z' }) },
+      subscriptions: { [PREMIUM]: sub({ refundedAt: at('2026-12-13T00:00:00Z') }) },
       purchases: {},
     });
     const refund = await stored({ type: 'REFUND', ...base, transaction_id: `g-${user}` });
@@ -484,7 +493,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
         [BADGE]: [
           {
             storeTransactionId: `bb-${badgeBuyer}`,
-            purchasedAt: '2026-12-14T10:00:00Z',
+            purchasedAt: at('2026-12-14T10:00:00Z'),
             store: 'app_store',
             sandbox: true,
           },
@@ -516,7 +525,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
         [BADGE]: [
           {
             storeTransactionId: `bb-${user}`,
-            purchasedAt: '2026-12-14T10:00:00Z',
+            purchasedAt: at('2026-12-14T10:00:00Z'),
             store: 'app_store',
             sandbox: true,
           },
@@ -566,7 +575,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
 
     // A subscription bought now: the terms accepted before it.
     const subscriber = await member();
-    const accepted = await terms(subscriber, '2026-12-01T00:00:00Z');
+    const accepted = await terms(subscriber, at('2026-12-01T00:00:00Z'));
     provider.set(subscriber, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
     await run([
       await stored({
@@ -581,15 +590,15 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
 
     // A Black Badge bought on 14 Dec: the terms of 1 Dec, not those of 20 Dec.
     const buyer = await member();
-    const before = await terms(buyer, '2026-12-01T00:00:00Z');
-    await terms(buyer, '2026-12-20T00:00:00Z');
+    const before = await terms(buyer, at('2026-12-01T00:00:00Z'));
+    await terms(buyer, at('2026-12-20T00:00:00Z'));
     provider.set(buyer, {
       subscriptions: {},
       purchases: {
         [BADGE]: [
           {
             storeTransactionId: `evb-${buyer}`,
-            purchasedAt: '2026-12-14T10:00:00Z',
+            purchasedAt: at('2026-12-14T10:00:00Z'),
             store: 'app_store',
             sandbox: true,
           },
@@ -658,7 +667,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
         [PREMIUM]: [
           {
             storeTransactionId: `nr-${user}`,
-            purchasedAt: '2026-12-14T10:00:00Z',
+            purchasedAt: at('2026-12-14T10:00:00Z'),
             store: 'app_store',
             sandbox: true,
           },
@@ -666,7 +675,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
         [BADGE]: [
           {
             storeTransactionId: `other-${user}`,
-            purchasedAt: '2026-12-14T10:00:00Z',
+            purchasedAt: at('2026-12-14T10:00:00Z'),
             store: 'app_store',
             sandbox: true,
           },
@@ -771,7 +780,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     const base = { app_user_id: user, product_id: PREMIUM, original_transaction_id: `otx-${user}` };
     // The store already says refunded: access follows it at once.
     provider.set(user, {
-      subscriptions: { [PREMIUM]: sub({ refundedAt: '2026-12-13T00:00:00Z' }) },
+      subscriptions: { [PREMIUM]: sub({ refundedAt: at('2026-12-13T00:00:00Z') }) },
       purchases: {},
     });
     const refund = await stored({ type: 'REFUND', ...base, transaction_id: `rb-${user}` });
@@ -822,7 +831,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
     await run([await stored({ type: 'INITIAL_PURCHASE', ...base, transaction_id: `rr-${user}` })]);
     provider.set(user, {
-      subscriptions: { [PREMIUM]: sub({ refundedAt: '2026-12-13T00:00:00Z' }) },
+      subscriptions: { [PREMIUM]: sub({ refundedAt: at('2026-12-13T00:00:00Z') }) },
       purchases: {},
     });
     await run([await stored({ type: 'REFUND', ...base, transaction_id: `rr-${user}` })]);
@@ -840,7 +849,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     await run([await stored({ type: 'INITIAL_PURCHASE', ...base, transaction_id: `p-${user}` })]);
     // While the record says paused, the pause applies and access stops.
     provider.set(user, {
-      subscriptions: { [PREMIUM]: sub({ autoResumeAt: '2027-01-20T00:00:00Z' }) },
+      subscriptions: { [PREMIUM]: sub({ autoResumeAt: at('2027-01-20T00:00:00Z') }) },
       purchases: {},
     });
     const paused = await stored({ type: 'SUBSCRIPTION_PAUSED', ...base });
@@ -923,7 +932,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     const user = await member();
     const base = { app_user_id: user, product_id: PREMIUM, original_transaction_id: `otx-${user}` };
     provider.set(user, {
-      subscriptions: { [PREMIUM]: sub({ expiresAt: '2026-12-10T00:00:00Z' }) },
+      subscriptions: { [PREMIUM]: sub({ expiresAt: at('2026-12-10T00:00:00Z') }) },
       purchases: {},
     });
     await run([await stored({ type: 'EXPIRATION', ...base })]);
@@ -948,7 +957,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     const user = await member();
     const base = { app_user_id: user, product_id: PREMIUM, original_transaction_id: `otx-${user}` };
     provider.set(user, {
-      subscriptions: { [PREMIUM]: sub({ expiresAt: '2026-12-10T00:00:00Z', sandbox: true }) },
+      subscriptions: { [PREMIUM]: sub({ expiresAt: at('2026-12-10T00:00:00Z'), sandbox: true }) },
       purchases: {},
     });
     await run([await stored({ type: 'EXPIRATION', ...base })], revenueCat, 'production');
@@ -978,7 +987,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     const play = (extra: Partial<ProviderSubscription> = {}) =>
       sub({ store: 'play_store', ...extra });
     provider.set(user, {
-      subscriptions: { [PLAY]: play({ expiresAt: '2026-12-10T00:00:00Z' }) },
+      subscriptions: { [PLAY]: play({ expiresAt: at('2026-12-10T00:00:00Z') }) },
       purchases: {},
     });
     await run([
@@ -1009,7 +1018,9 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     const before = await state(user);
     // RevenueCat names the App Store product under Google Play: we hold no Play row for it.
     provider.set(user, {
-      subscriptions: { [PREMIUM]: sub({ store: 'play_store', expiresAt: '2026-12-10T00:00:00Z' }) },
+      subscriptions: {
+        [PREMIUM]: sub({ store: 'play_store', expiresAt: at('2026-12-10T00:00:00Z') }),
+      },
       purchases: {},
     });
     const id = await restoreRow(user);
@@ -1022,7 +1033,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     const user = await member();
     const other = await member();
     provider.set(user, {
-      subscriptions: { [PREMIUM]: sub({ expiresAt: '2026-12-10T00:00:00Z' }) },
+      subscriptions: { [PREMIUM]: sub({ expiresAt: at('2026-12-10T00:00:00Z') }) },
       purchases: {},
     });
     await run([
@@ -1066,7 +1077,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     const user = await member();
     const badge = {
       storeTransactionId: `rbb-${user}`,
-      purchasedAt: '2026-12-14T10:00:00Z',
+      purchasedAt: at('2026-12-14T10:00:00Z'),
       store: 'app_store',
       sandbox: true,
     };
@@ -1074,7 +1085,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     const missed = {
       ...badge,
       storeTransactionId: `rbb2-${user}`,
-      purchasedAt: '2026-12-14T11:00:00Z',
+      purchasedAt: at('2026-12-14T11:00:00Z'),
     };
     provider.set(user, { subscriptions: {}, purchases: { [BADGE]: [badge, missed] } });
     // The first badge's own webhook, then two restores: one row per store transaction.
@@ -1202,7 +1213,9 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     const user = await member();
     const waiting = await credit(user, 4);
     provider.set(user, {
-      subscriptions: { [PREMIUM]: sub({ periodType: 'trial', expiresAt: '2026-12-17T00:00:00Z' }) },
+      subscriptions: {
+        [PREMIUM]: sub({ periodType: 'trial', expiresAt: at('2026-12-17T00:00:00Z') }),
+      },
       purchases: {},
     });
     await run([await stored(purchaseOf(user))]);

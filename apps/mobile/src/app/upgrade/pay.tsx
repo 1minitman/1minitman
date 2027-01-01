@@ -7,14 +7,23 @@ import { Platform, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
-import { storeNameKey } from '@/lib/billing';
+import { billingCalls, storeNameKey, TRIAL_KEY } from '@/lib/billing';
 import { useCaptureProtection } from '@/lib/capture-protection';
 import { fillMessage } from '@/lib/format';
 import { messageOr, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { PLANS_KEY, plansCalls } from '@/lib/plans';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
-import { storeBuy, storePackageFor, storeProviderFor, type BuyOutcome } from '@/lib/store';
+import {
+  storeAvailable,
+  storeBuy,
+  storePackageFor,
+  storeProviderFor,
+  storeTrialDays,
+  storeTrialEligible,
+  useStoreMember,
+  type BuyOutcome,
+} from '@/lib/store';
 import { flowOf } from '@/lib/upgrade-flow';
 
 /** How often the plan is read again after paying, and when the screen stops waiting (P-1341). */
@@ -55,10 +64,34 @@ export default function Pay() {
   const store = t(storeNameKey(storeProviderFor(Platform.OS) ?? 'app_store'));
 
   const plans = useQuery({ queryKey: PLANS_KEY, queryFn: plansCalls.list });
+  // P-1341 part 3 (GAP-MOD10-38): Premium's trial is offered only when the API says this member
+  // is eligible; a failed read offers no trial (the plain price), never a trial by mistake.
+  const trialOffer = plan === 'premium';
+  const eligibility = useQuery({
+    queryKey: TRIAL_KEY,
+    queryFn: billingCalls.trial,
+    enabled: trialOffer,
+  });
+  const trialKnown = !trialOffer || !eligibility.isPending;
+  // Wait for the store to be signed in as the member (a cold-start link renders before that).
+  const buyer = useStoreMember((state) => state.id);
   const pack = useQuery({
-    queryKey: ['store', 'package', plan],
-    queryFn: () => storePackageFor(plan, plans.data!),
-    enabled: plans.data !== undefined,
+    queryKey: ['store', 'package', plan, buyer, eligibility.data?.eligible === true],
+    queryFn: async () => {
+      // The trial is shown only when the API and the store agree (reviewer, #1285): the member is
+      // eligible by the API, the trial product exists, the store itself gives a free trial on it,
+      // and this store account can still have it. Its length is the store's, which is what runs.
+      if (trialOffer && eligibility.data?.eligible) {
+        const trial = await storePackageFor(plan, plans.data!, Platform.OS, true);
+        const days = trial ? storeTrialDays(trial.product) : null;
+        if (trial && days && (await storeTrialEligible(trial.product))) {
+          return { pack: trial, trialDays: days };
+        }
+      }
+      const plain = await storePackageFor(plan, plans.data!);
+      return plain ? { pack: plain, trialDays: null } : null;
+    },
+    enabled: plans.data !== undefined && trialKnown && buyer !== null,
   });
   const entry = plans.data?.plans.find((item) => item.code === plan);
   const name = entry ? messageOr(t, entry.name_key, 'billing.pay.planFallback') : '';
@@ -99,7 +132,7 @@ export default function Pay() {
   const buy = async () => {
     if (!pack.data) return;
     setPhase({ kind: 'sheet' });
-    const outcome = await storeBuy(pack.data);
+    const outcome = await storeBuy(pack.data.pack);
     if (outcome.kind === 'paid') setPhase({ kind: 'confirming' });
     else if (outcome.kind === 'cancelled') setPhase({ kind: 'ready' });
     else if (outcome.kind === 'pending') setPhase({ kind: 'pending' });
@@ -107,10 +140,15 @@ export default function Pay() {
   };
 
   const body = () => {
-    if (plans.isPending || (plans.data && pack.isPending)) {
+    // A link to P5 in a build with no store purchase: unavailable at once, nothing to wait for.
+    const noStore = !storeAvailable();
+    if (
+      !noStore &&
+      (plans.isPending || !trialKnown || buyer === null || (plans.data && pack.isPending))
+    ) {
       return <Skeleton className="h-24 w-full rounded" />;
     }
-    if (!pack.data) {
+    if (noStore || !pack.data) {
       return (
         <Text muted testID="pay.unavailable">
           {t('billing.purchase.unavailable')}
@@ -121,7 +159,12 @@ export default function Pay() {
     return (
       <View className="gap-4">
         <Text variant="h3" testID="pay.price">
-          {fillMessage(t('billing.pay.price'), { price: pack.data.product.priceString })}
+          {pack.data.trialDays !== null
+            ? fillMessage(t('billing.pay.trial'), {
+                days: pack.data.trialDays,
+                price: pack.data.pack.product.priceString,
+              })
+            : fillMessage(t('billing.pay.price'), { price: pack.data.pack.product.priceString })}
         </Text>
         <Text muted testID="pay.renews">
           {fillMessage(t('billing.pay.renews'), { store })}
@@ -156,7 +199,13 @@ export default function Pay() {
         ) : waiting ? null : (
           <Button
             label={fillMessage(
-              t(phase.kind === 'declined' ? 'billing.pay.tryAgain' : 'billing.pay.buy'),
+              t(
+                phase.kind === 'declined'
+                  ? 'billing.pay.tryAgain'
+                  : pack.data.trialDays !== null
+                    ? 'billing.pay.startTrial'
+                    : 'billing.pay.buy',
+              ),
               { store },
             )}
             testID="pay.buy"

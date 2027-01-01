@@ -22,6 +22,7 @@ import {
   type TrustedDeps,
   type TrustedKind,
 } from './trusted-contacts';
+import type { MemberEvents, MemberFrame } from '../realtime/member-events';
 
 // MOD-13-WRK-03 (P-0582; rules 14–16, 28; TRX-367) as app_worker: the claim mints a fresh share
 // token and keeps only its hash; the send runs after the claim commits; failures retry with
@@ -635,6 +636,34 @@ describe.skipIf(!databaseTestsReady)('the trusted-contact sender', () => {
       SELECT admin_id::text AS admin_id FROM admin_notifications
        WHERE dedupe_key = ${`safety.contact_unreached:${id}`} AND admin_id = ANY(${ownAdmins()})`);
     expect(told.map((r) => r.admin_id)).toEqual([admin]);
+  });
+
+  test('P-1367: a 21610 opt-out tells each member whose contact it opted out, once, after the commit', async () => {
+    const [a, b] = [await user('Ada'), await user('Bola')];
+    const phone = '+2348030000515';
+    const mine = await contact(a, phone);
+    const theirs = await contact(b, phone);
+    const id = await message(mine, 'missed_checkin', await meetup(a));
+    const frames: MemberFrame[] = [];
+    const events: MemberEvents = {
+      publish: (batch) => {
+        frames.push(...batch);
+        return Promise.resolve(0);
+      },
+      close: () => {},
+    };
+    const sender: SmsSender = {
+      provider: 'twilio',
+      send: () =>
+        Promise.reject(new SenderError('twilio', 'rejected', { status: 400, vendorCode: 21610 })),
+    };
+    await deliverTrustedOne(tx, deps(sender, { onlyIds: [id], events }), []);
+    expect(frames).toEqual(
+      [
+        { userId: a, type: 'trusted_contact.updated', data: { id: mine, status: 'opted_out' } },
+        { userId: b, type: 'trusted_contact.updated', data: { id: theirs, status: 'opted_out' } },
+      ].sort((x, y) => (x.data.id < y.data.id ? -1 : 1)),
+    );
   });
 
   test('another vendor refusal still retries: only 21610 is final', async () => {

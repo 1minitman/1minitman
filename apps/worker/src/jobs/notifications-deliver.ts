@@ -17,6 +17,7 @@ import {
 } from '../notifications/trusted-contacts';
 import { trustedContactsPass } from '../notifications/trusted-replies';
 import { defineJob } from '../platform/job';
+import type { MemberEvents } from '../realtime/member-events';
 
 /** How long one run keeps polling for new rows; the next run starts on the minute (migration 0024). */
 export const RUN_MS = 50_000;
@@ -56,6 +57,11 @@ export interface DeliverJobDeps {
   };
   /** Tests only: the Resend event step (P-0828), to prove a failure there stops no mail. */
   resendEvents?: typeof processResendEvents;
+  /**
+   * P-1367: the member channel for `trusted_contact.updated`, opened for the run. Absent (tests),
+   * no frame goes.
+   */
+  events?: () => MemberEvents | null;
 }
 
 /** No template is seeded yet (GAP-MOD13-05): every trusted-contact text waits. */
@@ -97,6 +103,7 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
       };
       const now = deps.now ?? Date.now;
       const end = now() + (deps.runMs ?? RUN_MS);
+      const events = deps.events?.() ?? null;
       const skip: string[] = [];
       const counts: Record<Outcome['kind'], number> = {
         sent: 0,
@@ -140,6 +147,7 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
             ...(deps.trusted?.templates ? { templates: deps.trusted.templates } : {}),
             ...(settings.clock ? { now: settings.clock } : {}),
             retry,
+            events,
           },
           () => Boolean(signal?.aborted) || now() >= end,
         );
@@ -220,6 +228,7 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
         }
       } finally {
         settings.inbox?.close();
+        events?.close();
       }
       if (receipts?.skipped) logger.warn('push receipts not read', { reason: receipts.skipped });
       if (receipts && receipts.checked + receipts.expired > 0) {
