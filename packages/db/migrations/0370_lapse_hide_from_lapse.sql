@@ -17,8 +17,9 @@
 --     an admin value above 90 cannot fail a lapse. The key is seeded at 90.
 --   * Missing key: unchanged (a choice keeps its own end; without one the extras are hidden with
 --     no end and a warning).
--- The end is computed in one place, `lapse_hide_end(from)`: `from` + LEAST(key, 90) days, null
--- while the key is missing. apply_plan_lapse() calls it with now(), the lapse; the member API's
+-- The end is computed in one place, `lapse_hide_end(from)`: `from` + the key's days, held to 1 to
+-- 90 (GREATEST(LEAST(key, 90), 1): a 0 or negative value would end the hide at once and let
+-- lapse.purge delete the extras; review of #1312), null while the key is missing. apply_plan_lapse() calls it with now(), the lapse; the member API's
 -- BL6 read calls it with the period end, so the date a member sees before the lapse is the one
 -- the lapse sets (coordinator, 31 Dec 2026; P-1380). SECURITY DEFINER with search_path pinned,
 -- PUBLIC revoked, EXECUTE for app_api in roles.sql.
@@ -37,10 +38,10 @@ BEGIN
   IF p_from IS NULL OR v_days IS NULL OR jsonb_typeof(v_days) <> 'number' THEN
     RETURN NULL;
   END IF;
-  RETURN p_from + make_interval(days => LEAST((v_days #>> '{}')::int, 90));
+  RETURN p_from + make_interval(days => GREATEST(LEAST((v_days #>> '{}')::int, 90), 1));
 END $$;
 REVOKE ALL ON FUNCTION lapse_hide_end(timestamptz) FROM PUBLIC;
-COMMENT ON FUNCTION lapse_hide_end(timestamptz) IS 'P-1378 (TRX-1153): when a lapse''s hide ends, p_from + lapse.hide_extras_days (at most 90, the lapse_choices CHECK''s ceiling); null while the key is missing. Used by apply_plan_lapse() (from the lapse) and the member API''s BL6 read (from the period end).';
+COMMENT ON FUNCTION lapse_hide_end(timestamptz) IS 'P-1378 (TRX-1153): when a lapse''s hide ends, p_from + lapse.hide_extras_days held to 1..90 days (90: the lapse_choices CHECK''s ceiling; 1: never at once); null while the key is missing. Used by apply_plan_lapse() (from the lapse) and the member API''s BL6 read (from the period end).';
 
 CREATE OR REPLACE FUNCTION apply_plan_lapse(p_user uuid, p_from_plan plan_t, p_role member_role_t)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$

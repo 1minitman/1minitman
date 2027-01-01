@@ -173,7 +173,7 @@ describe.skipIf(!ready)('0370 · the lapse hide runs from the lapse', () => {
     expect(seen.media).toEqual([30]);
     expect(seen.choices).toEqual([]);
   });
-  test('lapse_hide_end is the one formula: from + LEAST(key, 90), null without the key; app_api may call it', async () => {
+  test('lapse_hide_end is the one formula: from + the key held to 1..90 days, null without the key; app_api may call it', async () => {
     const seen = await rolledBack(async (tx) => {
       const at = '2027-01-10T00:00:00.000Z';
       const end = async () =>
@@ -183,16 +183,23 @@ describe.skipIf(!ready)('0370 · the lapse hide runs from the lapse', () => {
       const thirty = await end();
       await withKey(tx, 365);
       const capped = await end();
+      // Review of #1312: 0 or a negative value never ends the hide at once.
+      await withKey(tx, 0);
+      const zero = await end();
+      await withKey(tx, -5);
+      const negative = await end();
       await tx`DELETE FROM remote_config WHERE key = 'lapse.hide_extras_days'`;
       const missing = await end();
       const [grant] = await tx<{ api: boolean; definer: boolean }[]>`
         SELECT has_function_privilege('app_api', 'lapse_hide_end(timestamptz)', 'EXECUTE') AS api,
                (SELECT prosecdef FROM pg_proc WHERE oid = 'lapse_hide_end(timestamptz)'::regprocedure)
                  AS definer`;
-      return { thirty, capped, missing, ...grant! };
+      return { thirty, capped, zero, negative, missing, ...grant! };
     });
     expect(seen.thirty?.toISOString()).toBe('2027-02-09T00:00:00.000Z');
     expect(seen.capped?.toISOString()).toBe('2027-04-10T00:00:00.000Z');
+    expect(seen.zero?.toISOString()).toBe('2027-01-11T00:00:00.000Z');
+    expect(seen.negative?.toISOString()).toBe('2027-01-11T00:00:00.000Z');
     expect(seen.missing).toBeNull();
     expect([seen.api, seen.definer]).toEqual([true, true]);
   });
