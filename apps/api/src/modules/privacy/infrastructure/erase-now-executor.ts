@@ -1,7 +1,9 @@
 import { forgetEndedSessionsPushTokens, type Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { denyAfterCommit } from '../../../platform/auth/deny-after-commit';
 import { ProblemError, type ProblemDetails } from '../../../platform/errors';
+import type { Logger } from '../../../platform/logger';
 import type { ApprovalExecutor, ApprovalRegistry } from '../../admin-access';
 import type { DeletionSessions } from '../application/ports';
 import { DELETION_REVOKE_REASON } from '../domain/deletions';
@@ -111,31 +113,32 @@ const refusal = async (
 export interface EraseNowSessions {
   deny: DeletionSessions['deny'];
   revoke: RevokeSessions;
+  /** Where a deny-list write that fails after the commit is logged (P-1399). */
+  logger?: Pick<Logger, 'error'>;
 }
 
 /**
- * Rule 14's session step, in the caller's transaction: every live session is locked, deny-listed
- * and revoked as `deletion`, with its push tokens forgotten. Also used by a privacy request's
- * completion into a deletion (P-0703, rule 30).
+ * Rule 14's session step, in the caller's transaction: every live session is locked and revoked
+ * as `deletion`, with its push tokens forgotten. Also used by a privacy request's completion into
+ * a deletion (P-0703, rule 30). Answers the ended sessions; the caller puts them on the deny list
+ * after its commit (P-1399, TRX-1174), since the database revoke is what the member guard reads
+ * (P-1395).
  */
-export const endSessions = async (tx: Tx, memberId: string, sessions: EraseNowSessions) => {
+export const endSessions = async (
+  tx: Tx,
+  memberId: string,
+  sessions: EraseNowSessions,
+): Promise<string[]> => {
   const rows = (await tx.execute(sql`
     SELECT id::text AS id FROM sessions
      WHERE user_id = ${memberId}::uuid AND revoked_at IS NULL
      ORDER BY id
      FOR UPDATE`)) as unknown as { id: string }[];
   const ids = rows.map((row) => row.id);
-  if (ids.length === 0) return 0;
-  try {
-    await sessions.deny(ids);
-  } catch {
-    throw new ProblemError('dependency_unavailable', {
-      detail: 'The session deny list could not be written; nothing changed. Retry the approval.',
-    });
-  }
+  if (ids.length === 0) return ids;
   await forgetEndedSessionsPushTokens(tx, memberId, ids);
   await sessions.revoke(tx, { memberId, reason: DELETION_REVOKE_REASON, sessionIds: ids });
-  return ids.length;
+  return ids;
 };
 
 export const createEraseNowExecutor = (
@@ -219,7 +222,7 @@ export const createEraseNowExecutor = (
         deletion_source: 'admin_erase',
         reauth_method: null,
         scheduled_for: iso(after?.due ?? null),
-        sessions_revoked: ended,
+        sessions_revoked: ended.length,
       },
       plain: [
         'status',
@@ -230,6 +233,11 @@ export const createEraseNowExecutor = (
         'scheduled_for',
         'sessions_revoked',
       ],
+      // P-1399 (TRX-1174): the deny list after the approval commits, retried; the revoke above
+      // already refuses the sessions.
+      afterCommit: async () => {
+        await denyAfterCommit(sessions.deny, ended, sessions.logger, 'an erase-now approval');
+      },
     };
   },
 });

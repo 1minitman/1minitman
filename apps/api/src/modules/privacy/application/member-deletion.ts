@@ -1,4 +1,5 @@
 import type { MemberPrincipal } from '../../../platform/auth';
+import { denyAfterCommit } from '../../../platform/auth/deny-after-commit';
 import { ProblemError } from '../../../platform/errors';
 import { errorLabel, type Logger } from '../../../platform/logger';
 import { normalisedNote, normalisedReasons } from '../domain/deletions';
@@ -66,6 +67,7 @@ export const createMemberDeletion = (deps: MemberDeletionDeps) => {
     if (method === null || method === 'unknown') throw new ProblemError('reauth_required');
     const reauthMethod = method;
 
+    let ended: string[] = [];
     const scheduledFor = await deps.store.inTransaction(memberId, async (tx) => {
       const storeWarned = await tx.storeSubscriptionLive();
       const due = await tx.schedule({
@@ -76,20 +78,14 @@ export const createMemberDeletion = (deps: MemberDeletionDeps) => {
         storeWarned,
       });
       const ids = await tx.liveSessions();
-      if (ids.length > 0) {
-        try {
-          await deps.sessions.deny(ids);
-        } catch (error) {
-          deps.logger.error('session deny list not written, deletion refused', {
-            error: errorLabel(error),
-          });
-          throw new ProblemError('dependency_unavailable');
-        }
-        await tx.endSessions(ids);
-      }
+      if (ids.length > 0) await tx.endSessions(ids);
       await tx.queueNotice(due);
+      ended = ids;
       return due;
     });
+    // P-1399 (TRX-1174): the deny list after the commit, retried. The revoke above is what the
+    // member guard reads (P-1395), so a deny-list failure no longer refuses the request.
+    await denyAfterCommit(deps.sessions.deny, ended, deps.logger, 'a deletion request');
     await announce(memberId, 'deletion_pending');
     return scheduledFor;
   };

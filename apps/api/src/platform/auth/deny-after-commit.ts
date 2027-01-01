@@ -1,4 +1,4 @@
-import { errorLabel, type Logger } from '../../../platform/logger';
+import { errorLabel, type Logger } from '../logger';
 
 /** Attempts at the deny-list write after a revoke commits (P-1395). */
 export const DENY_ATTEMPTS = 3;
