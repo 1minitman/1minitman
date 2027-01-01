@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, enqueueNotification, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { databaseTestsReady, workerUrl } from '../platform/test-database';
+import type { MemberEvents, MemberFrame } from '../realtime/member-events';
 import {
   eventTime,
   GROUP_REMINDER_TEMPLATE,
@@ -209,13 +210,42 @@ describe.skipIf(!databaseTestsReady)('meetup.reminders', () => {
 
   test('one run: N08 to the going, active, unblocked members of E1 only; a date expires; one completes', async () => {
     const scope = ['E1', 'E2', 'E3', 'E4', 'E6', 'P1', 'C1', 'D1', 'D2'].map((tag) => ids[tag]!);
-    expect(await sendMeetupReminders(worker, { onlyMeetups: scope })).toEqual({
+    // P-1367: a publisher double recording the meetup.updated frames of the run.
+    const frames: MemberFrame[] = [];
+    const events: MemberEvents = {
+      publish: (batch) => {
+        frames.push(...batch);
+        return Promise.resolve(0);
+      },
+      close: () => {},
+    };
+    expect(await sendMeetupReminders(worker, { onlyMeetups: scope, events })).toEqual({
       eventsReminded: 1,
       membersNotified: 2, // host and goer; not the leaver, the blocker, the blocked, the invitee
       datesExpired: 1,
       completed: 1,
       cardsUnpinned: 0,
     });
+    // P-1367: one frame per member who can read each expired date and completed meet-up, its
+    // creator included, with the new status; nothing for the others in scope.
+    const changed = await worker.sql<{ id: string; status: string; creator: string }[]>`
+      SELECT id::text AS id, status::text AS status, created_by::text AS creator FROM meetups
+       WHERE id = ANY(${scope}::uuid[]) AND status IN ('expired', 'completed')`;
+    expect(changed).toHaveLength(2);
+    expect(
+      new Set(frames.map((f) => `${String(f.data.meetup_id)}:${String(f.data.status)}`)),
+    ).toEqual(new Set(changed.map((r) => `${r.id}:${r.status}`)));
+    for (const row of changed) {
+      expect(frames).toContainEqual({
+        userId: row.creator,
+        type: 'meetup.updated',
+        data: { meetup_id: row.id, status: row.status },
+      });
+    }
+    expect(frames.every((f) => f.type === 'meetup.updated')).toBe(true);
+    expect(new Set(frames.map((f) => `${f.userId}:${String(f.data.meetup_id)}`)).size).toBe(
+      frames.length,
+    );
 
     const rows = await queued(ids.E1!);
     const [starts] = await worker.sql<

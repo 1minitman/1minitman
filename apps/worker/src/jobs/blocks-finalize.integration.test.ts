@@ -203,6 +203,31 @@ describe.skipIf(!databaseTestsReady || !memberUrl)('blocks.finalize', () => {
     await db.db.execute(sql`DELETE FROM venues WHERE id = ${venue}::uuid`);
   });
 
+  test('P-1367: the cancelled date’s meetup.updated goes to its creator only, whichever side blocked', async () => {
+    for (const creatorBlocks of [true, false]) {
+      const p = await pair();
+      const { meetup, venue } = await dateOf(p, 24);
+      const id = creatorBlocks ? await block(p.a, p.b, -5) : await block(p.b, p.a, -5);
+      const recorded = recordingEvents();
+      await finalizeBlocks(db, {
+        logger: recordingLogger(),
+        now: await dbNow(),
+        events: recorded.events,
+        onlyIds: [id],
+      });
+      const meetupFrames = recorded.frames.filter((f) => f.type === 'meetup.updated');
+      expect({ creatorBlocks, frames: meetupFrames }).toEqual({
+        creatorBlocks,
+        frames: [
+          { userId: p.a, type: 'meetup.updated', data: { meetup_id: meetup, status: 'cancelled' } },
+        ],
+      });
+      expect(JSON.stringify(meetupFrames)).not.toContain(p.b);
+      await db.db.execute(sql`DELETE FROM meetups WHERE id = ${meetup}::uuid`);
+      await db.db.execute(sql`DELETE FROM venues WHERE id = ${venue}::uuid`);
+    }
+  });
+
   test('an Undo in time is never finalized', async () => {
     const p = await pair();
     const id = await block(p.a, p.b, 30);

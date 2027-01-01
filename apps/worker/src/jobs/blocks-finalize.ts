@@ -8,6 +8,7 @@ import {
   type MemberEvents,
   type MemberFrame,
 } from '../realtime/member-events';
+import { pairCancelledFrames } from '../realtime/meetup-frames';
 
 /** Blocks finalized per transaction. */
 export const BLOCKS_FINALIZE_BATCH_SIZE = 100;
@@ -68,6 +69,9 @@ export const finalizeBlocks = async (
             ),
           );
         }
+        // P-1367: the pair's dates the finalize cancelled, to whoever can still read each (its
+        // creator; never the other member of the blocked pair).
+        frames.push(...(await pairCancelledFrames(tx, done.blockerId, done.blockedId)));
       }
       return rows.length;
     });
