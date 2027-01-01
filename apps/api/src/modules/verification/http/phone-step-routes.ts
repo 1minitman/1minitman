@@ -23,6 +23,13 @@ export const mountPhoneStepRoutes = (router: Router, deps: PhoneStepRoutesDeps):
     rateLimit(deps.rateLimits, 'verify_phone.account'),
     rateLimit(deps.rateLimits, 'verify_phone.ip'),
   );
+  // P-1446 (TRX-1221, migration 0381): the confirm is capped per member too; the code's own tries
+  // are counted per code (otp.verify.sms) in the code service.
+  router.on(
+    'POST',
+    '/verification/phone/confirm',
+    rateLimit(deps.rateLimits, 'verify_phone.confirm.account'),
+  );
   const phone = () => {
     if (!deps.phone) throw new ProblemError('dependency_unavailable');
     return deps.phone;

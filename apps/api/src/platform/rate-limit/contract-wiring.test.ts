@@ -292,6 +292,7 @@ const COUNTED_SCOPES: Readonly<Record<string, string>> = {
   'support.messages': 'account',
   'trusted_contacts.add': 'account',
   'verify_phone.account': 'account',
+  'verify_phone.confirm.account': 'account',
   'verify_phone.ip': 'ip',
   'webhooks.inbound': 'ip',
 };

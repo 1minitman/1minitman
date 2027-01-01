@@ -65,11 +65,17 @@ export interface CredentialStore {
   createChallenge(input: NewOtpChallenge): Promise<OtpChallenge>;
   /** A new code on the same challenge: `sends + 1`, `last_sent_at = now()`, a fresh expiry. */
   resend(id: string, codeHash: string, ttlMinutes: number): Promise<OtpChallenge>;
-  /** `attempts + 1`, capped at `max_attempts`; returns the new count. */
-  recordWrongCode(id: string): Promise<number>;
+  /**
+   * Claims one try before a code is checked: `attempts + 1` in one statement, only while a try is
+   * left and the challenge is unused. Returns the new count, or null when none is left (P-1446).
+   */
+  claimTry(id: string): Promise<number | null>;
   /** Locks the challenge until `until` (`locked_until`). */
   lockChallenge(id: string, until: Date): Promise<void>;
-  /** Marks it used; false when it was already used (two verifies racing): only one wins. */
+  /**
+   * Marks it used, giving back the try the right code claimed (a right code is not counted);
+   * false when it was already used (two verifies racing): only one wins.
+   */
   consume(id: string): Promise<boolean>;
   /** Writes an `account_lockouts` row (DD §14: a lock is in Redis and in this table). */
   recordLockout(lock: LockoutRecord): Promise<void>;
