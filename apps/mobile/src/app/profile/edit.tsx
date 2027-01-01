@@ -321,6 +321,7 @@ const Row = ({
   );
   const frame = 'min-h-14 justify-center border-b border-border py-2';
   return onPress ? (
+    // eslint-disable-next-line 1minitman-a11y/pressable-role-and-label -- `body` above is the row's Text (label, value, note), read as the button's name.
     <Pressable accessibilityRole="button" onPress={onPress} className={frame} testID={testID}>
       {body}
     </Pressable>

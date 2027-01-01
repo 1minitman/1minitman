@@ -1,6 +1,7 @@
 import js from '@eslint/js';
 import prettier from 'eslint-config-prettier';
 import reactHooks from 'eslint-plugin-react-hooks';
+import nativeA11y from './apps/mobile/scripts/eslint-native-a11y.mjs';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
@@ -236,6 +237,21 @@ export default tseslint.config(
     name: '1minitman/design-tokens-only/app-config',
     files: ['apps/mobile/app.config.ts'],
     rules: { 'no-restricted-syntax': ['error', ...noStringBuiltSql] },
+  },
+  {
+    // Accessibility for React Native (P-1383, GAP-STD04-02, 1MM-STD-04 section 13): a pressable has
+    // a role and a label, an image is described or hidden, a text field has a label. Errors, never
+    // warnings; an exception is an inline disable that says why. Tests render fixtures and are not
+    // checked. The rules and their tests are in apps/mobile/scripts.
+    name: '1minitman/native-a11y',
+    files: ['apps/mobile/src/**/*.tsx', 'packages/ui-native/src/**/*.tsx'],
+    ignores: ['**/*.test.tsx'],
+    plugins: { '1minitman-a11y': nativeA11y },
+    rules: {
+      '1minitman-a11y/pressable-role-and-label': 'error',
+      '1minitman-a11y/image-label-or-hidden': 'error',
+      '1minitman-a11y/text-input-label': 'error',
+    },
   },
   prettier,
 );

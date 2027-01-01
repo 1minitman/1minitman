@@ -196,7 +196,14 @@ export const BirthdayScreen = ({ now = () => new Date() }: { now?: () => Date })
             ]}
             testID="birthday.scrim"
           />
-          <Pressable accessibilityRole="none" className="flex-1" onPress={() => setSheet(false)} />
+          {/* The scrim closes the sheet on a tap; a screen reader closes it with the sheet's own
+              buttons, so the scrim is not a stop (P-1383). */}
+          <Pressable
+            accessible={false}
+            importantForAccessibility="no"
+            className="flex-1"
+            onPress={() => setSheet(false)}
+          />
           <SafeAreaView
             edges={['bottom']}
             accessibilityViewIsModal

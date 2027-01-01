@@ -108,6 +108,7 @@ const MessageRowView = ({
   const reactions = reactionCounts(message.reactions, me);
   const label = [senderName, time, text, seen ? t('chat.seen') : null].filter(Boolean).join(', ');
   const summary = {
+    accessibilityRole: 'text' as const,
     accessibilityLabel: label,
     accessibilityHint: message.deleted_at ? undefined : t('chat.actionsHint'),
     accessibilityActions: message.deleted_at
