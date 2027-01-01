@@ -1,0 +1,42 @@
+# P-1387 (TRX-1162; GAP-STD04-02, 1MM-STD-04 section 13): the signed-out screens by their
+# accessible names. Every control is found by its label (Maestro matches the accessibility label
+# as well as the text), never by testID, so a control a screen reader cannot name fails here. The
+# runner runs it at the normal text size and again at the largest (Android font scale 2.0, iOS
+# accessibility XXXL): each control is scrolled to, and must still be on the screen and named.
+# English catalogue words (packages/i18n locales/en).
+appId: ${APP_ID}
+name: Accessibility · welcome and sign-in by their labels (${SCALE})
+tags:
+  - signed-out
+  - a11y
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - clearKeychain
+- launchApp:
+    clearState: true
+# Welcome: both calls to action, by their names.
+- extendedWaitUntil:
+    visible: 'Get started'
+    timeout: 90000
+- scrollUntilVisible:
+    element: 'I already have an account'
+    direction: DOWN
+    timeout: 10000
+- takeScreenshot: a11y-welcome-${SCALE}
+- tapOn: 'I already have an account'
+# L1: the two fields by their labels (a placeholder is not a label), and the button.
+- extendedWaitUntil:
+    visible: 'Email'
+    timeout: 15000
+- scrollUntilVisible:
+    element: 'Password'
+    direction: DOWN
+    timeout: 10000
+- scrollUntilVisible:
+    element: 'Sign in'
+    direction: DOWN
+    timeout: 10000
+- takeScreenshot: a11y-sign-in-${SCALE}

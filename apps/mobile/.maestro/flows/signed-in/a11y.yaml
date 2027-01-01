@@ -1,0 +1,98 @@
+# P-1387 (TRX-1162; GAP-STD04-02, 1MM-STD-04 section 13): the core signed-in screens by their
+# accessible names. Every control is found and tapped by its label (Maestro matches the
+# accessibility label as well as the text), never by testID; a screen's id is asserted only to know
+# where the flow is. The runner runs it at the normal text size and again at the largest (Android
+# font scale 2.0, iOS accessibility XXXL): each control is scrolled to, and must still be on the
+# screen and named. CONVERSATION_ID and MATCH_ID come from the runner's fixtures (--intro).
+# English catalogue words (packages/i18n locales/en).
+appId: ${APP_ID}
+name: Accessibility · D1, the tabs, D17, D9, D6 and P5 by their labels (${SCALE})
+tags:
+  - signed-in
+  - a11y
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- takeScreenshot: a11y-d1-${SCALE}
+# The tab bar: each tab by its name (with "<tab>, <n> new" when it has news).
+- tapOn: 'Likes(, \d+ new)?'
+- assertVisible:
+    id: 'screen.D7'
+- tapOn: 'Chats(, \d+ new)?'
+- assertVisible:
+    id: 'screen.D8'
+- tapOn: 'Groups(, \d+ new)?'
+- assertVisible:
+    id: 'screen.D12'
+- tapOn: 'Profile(, \d+ new)?'
+- assertVisible:
+    id: 'screen.D14'
+# D14's icon-only Settings button, by its label; D17's title.
+- tapOn: 'Settings'
+- extendedWaitUntil:
+    visible:
+      id: 'settings'
+    timeout: 15000
+- assertVisible: 'Settings'
+- takeScreenshot: a11y-d17-${SCALE}
+# D17 is stacked over the tabs: leave it by its labelled Back button, then the My Specs tab.
+- tapOn: 'Back'
+- assertVisible:
+    id: 'screen.D14'
+- tapOn: 'My Specs(, \d+ new)?'
+- assertVisible:
+    id: 'screen.D1'
+# D9: the message field by its label, and Send.
+- openLink: oneminitman://chat/${CONVERSATION_ID}
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D9'
+    timeout: 20000
+- scrollUntilVisible:
+    element: 'Message'
+    direction: DOWN
+    timeout: 10000
+- tapOn: 'Message'
+- inputText: 'Hi'
+- hideKeyboard
+- scrollUntilVisible:
+    element: 'Send'
+    direction: DOWN
+    timeout: 10000
+- takeScreenshot: a11y-d9-${SCALE}
+# D6: the intro's title and its Start button (not pressed: the fixture's intro stays unstarted).
+- openLink: oneminitman://intro/${MATCH_ID}
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D6'
+    timeout: 20000
+- scrollUntilVisible:
+    element: 'Start the intro'
+    direction: DOWN
+    timeout: 10000
+- takeScreenshot: a11y-d6-${SCALE}
+# P5: either the price and "Pay with <store>", or the words saying the store cannot sell here (a
+# development build without store keys shows only these).
+- openLink: 'oneminitman://upgrade/pay?plan=premium'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.P5'
+    timeout: 20000
+- extendedWaitUntil:
+    visible:
+      id: 'pay\.(price|unavailable)'
+    timeout: 20000
+- runFlow:
+    when:
+      notVisible:
+        id: 'pay.unavailable'
+    commands:
+      - scrollUntilVisible:
+          element: 'Pay with .*'
+          direction: DOWN
+          timeout: 10000
+# No screenshot of P5: billing screens block screen capture (src/lib/capture-protection.ts), so it
+# would be black. The checks above read the labels, which capture protection does not hide.

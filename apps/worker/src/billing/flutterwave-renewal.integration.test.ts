@@ -206,11 +206,40 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web renewal
     )[0]!;
   const stops = (provider: string) =>
     owner`SELECT 1 FROM webhook_events WHERE provider = 'flutterwave' AND event_id = ${`stop:${provider}`}`;
+  // PostgreSQL's `+ interval '1 month'` in UTC (the worker's sessions): the same day next month,
+  // clamped to that month's last day. A bare setUTCMonth() runs over instead (31 Jan → 3 Mar),
+  // so F1 failed on the 29th to 31st of a month followed by a shorter one (P-1381).
   const plusMonth = (at: Date) => {
     const next = new Date(at);
+    const day = next.getUTCDate();
+    next.setUTCDate(1);
     next.setUTCMonth(next.getUTCMonth() + 1);
+    const last = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate();
+    next.setUTCDate(Math.min(day, last));
     return next;
   };
+
+  test('plusMonth is the database month on every month end, leap day and year end (P-1381)', async () => {
+    const days = [
+      '2026-12-31T23:59:00.000Z',
+      '2027-01-29T08:00:00.000Z',
+      '2027-01-31T12:00:00.000Z',
+      '2028-01-31T12:00:00.000Z',
+      '2028-02-29T12:00:00.000Z',
+      '2027-03-31T12:00:00.000Z',
+      '2027-05-31T00:00:00.000Z',
+      '2027-08-31T23:59:59.999Z',
+      '2027-06-15T09:30:00.000Z',
+    ];
+    for (const at of days) {
+      const [row] = await owner<{ next: Date }[]>`
+        SELECT ((${at}::timestamptz AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE 'UTC' AS next`;
+      expect({ at, next: plusMonth(new Date(at)).toISOString() }).toEqual({
+        at,
+        next: row!.next.toISOString(),
+      });
+    }
+  });
 
   test('F1 (documented charge: its own reference, no meta): renewed once, from the later of the period end and the charge', async () => {
     const user = await member();
