@@ -72,6 +72,12 @@ export interface TrustedContactsDeps {
   smsGate?: SmsGate;
   /** The Privacy Policy version served in a locale, or null when none is published. */
   privacyVersion: (locale: string) => Promise<string | null>;
+  /**
+   * P-1365 (GAP-MOD13-11): `trusted_contact.updated` to the member after an add or a remove that
+   * changed the contact's status has committed. Absent, no frame goes; a failure never fails the
+   * request.
+   */
+  updated?: (memberId: string, contactId: string, status: string) => Promise<void>;
 }
 
 export const createTrustedContacts = (deps: TrustedContactsDeps) => {
@@ -112,13 +118,27 @@ export const createTrustedContacts = (deps: TrustedContactsDeps) => {
     if (!written.ok) throw problemFor(written.refusal);
     const row = await deps.store.read(memberId, written.value);
     if (!row) throw new ProblemError('not_found');
+    try {
+      await deps.updated?.(memberId, row.id, row.status);
+    } catch {
+      // Best effort (P-1365): a frame never fails the request.
+    }
     return contactView(row);
   };
 
   /** DELETE /v1/me/trusted-contacts/{id} (TRX-037): safe to repeat; live shares revoked. */
   const remove = async (memberId: string, contactId: string, origin: ConsentOrigin) => {
+    // P-1365: a remove that finds the contact already removed changes nothing and tells nobody.
+    const before = deps.updated ? await deps.store.read(memberId, contactId) : null;
     const written = await deps.store.remove(memberId, contactId, origin);
     if (!written.ok) throw problemFor(written.refusal);
+    if (before && before.status !== 'removed') {
+      try {
+        await deps.updated?.(memberId, contactId, 'removed');
+      } catch {
+        // Best effort (P-1365): a frame never fails the request.
+      }
+    }
   };
 
   return { list, add, remove };

@@ -191,6 +191,8 @@ describe("the face template of a pass, inside AWS's window (P-1362)", () => {
           MaxFaces: 1,
           QualityFilter: 'AUTO',
           DetectionAttributes: [],
+          // P-1368: the index time only (`t<epoch seconds>`), never member data.
+          ExternalImageId: expect.stringMatching(/^t\d{10}$/),
         },
       },
     ]);

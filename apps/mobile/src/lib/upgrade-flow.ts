@@ -5,6 +5,7 @@ import { Linking } from 'react-native';
 import { usePurchaseLinkOut } from './billing';
 import { toAppError } from './errors';
 import { ENTITLEMENTS_KEY, profileCalls } from './profile';
+import { storeAvailable } from './store';
 import { upgradeCalls, upgradeKey, type UpgradeView } from './upgrade';
 
 /**
@@ -19,7 +20,10 @@ export type FlowStep = UpgradeView['steps'][number]['step'];
 
 const RANK = { free: 0, premium: 1, gold: 2 } as const;
 
-/** Where a step's screen is; null for payment, which is the billing web app's. */
+/** P5 or GD5, the in-app store's pay step (P-1341), for a build that has the store purchase. */
+export const payHref = (plan: UpgradePlan) => `/upgrade/pay?plan=${plan}`;
+
+/** Where a step's screen is; null for payment, which is P5/GD5's or the billing web app's. */
 export const stepHref = (plan: UpgradePlan, step: FlowStep): string | null => {
   switch (step) {
     case 'lifestyle':
@@ -88,9 +92,13 @@ export const useUpgradeFlow = (current: FlowStep) => {
     else void view.refetch();
   };
   const next = inFlow ? followingStep(view.data, current) : null;
-  const pay = inFlow && next === 'pay' ? webApp : null;
+  // P-1341: inside the app every plan is bought through the store (MOD-10 rule 2), so P5/GD5
+  // comes first; the web checkout only where this build has no store purchase (P-1110).
+  const store = storeAvailable();
+  const inAppPay = inFlow && next === 'pay' && store && flow ? payHref(flow) : null;
+  const pay = inFlow && next === 'pay' && !store ? webApp : null;
   /** The flow has reached payment, but there is no way to pay in this app (P-1110). */
-  const payUnavailable = inFlow && next === 'pay' && webApp === null;
+  const payUnavailable = inFlow && next === 'pay' && !store && webApp === null;
 
   const goOn = async () => {
     if (failed) return;
@@ -104,6 +112,7 @@ export const useUpgradeFlow = (current: FlowStep) => {
     const after = followingStep(fresh ?? view.data, current);
     const href = after ? stepHref(flow, after) : null;
     if (href) router.replace(href as Href);
+    else if (after === 'pay' && storeAvailable()) router.replace(payHref(flow) as Href);
     else if (after === 'pay' && webApp) void Linking.openURL(webApp).catch(() => undefined);
     else router.back();
   };
@@ -115,6 +124,7 @@ export const useUpgradeFlow = (current: FlowStep) => {
     limits: view.data?.media_limits ?? null,
     next,
     pay,
+    inAppPay,
     payUnavailable,
     goOn,
     failed,

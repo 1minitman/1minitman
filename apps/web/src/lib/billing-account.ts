@@ -4,7 +4,7 @@
 // and the history rows, so this file only words and formats them. Both are shown whatever
 // `payments.flutterwave_web` says: the flag gates payment actions only (coordinator, 23 Dec 2026).
 
-import { formatMediumDate, formattingLocale, formatUsd, type Locale } from '@1minitman/i18n';
+import { formatCharged, formatMediumDate, formatUsd, type Locale } from '@1minitman/i18n';
 import type { MessageKey } from './i18n';
 import { activeLocale } from './locale';
 
@@ -66,25 +66,13 @@ export const dayOf = (iso: string, timeZone?: string, locale: Locale = activeLoc
 export const usd = (cents: number) => formatUsd(Math.round(cents));
 
 /**
- * What the card was charged in its own currency, when that is not USD: "NGN 3,750.00" from
- * minor units, with that currency's own number of decimals, in the active locale's formatting
- * locale (en-NG for English and Naijá). Null when there is nothing to add
- * or the currency is not one Intl knows.
+ * What the card was charged in its own currency, when that is not USD: the shared
+ * `formatCharged` (P-1373, TRX-1148), so it reads as the API's `charged_display` and the console
+ * do: the amount by the currency's own decimals, the whole part grouped, then the code
+ * ("3,750.00 NGN", "500 JPY"). Null when there is nothing to add or the code is not a currency.
  */
-export const charged = (minor: number | null, currency: string | null): string | null => {
-  if (minor === null || !currency || currency.toUpperCase() === 'USD') return null;
-  try {
-    const format = new Intl.NumberFormat(formattingLocale(activeLocale()), {
-      style: 'currency',
-      currency: currency.toUpperCase(),
-      currencyDisplay: 'code',
-    });
-    const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
-    return format.format(minor / 10 ** digits);
-  } catch {
-    return null;
-  }
-};
+export const charged = (minor: number | null, currency: string | null): string | null =>
+  !currency || currency.toUpperCase() === 'USD' ? null : formatCharged(minor, currency);
 
 /** BL1's banner line: the catalogue key, its tone and the date it names. Null for `none`. */
 export interface BannerLine {

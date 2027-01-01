@@ -86,7 +86,7 @@ const signedIn = (page: Page, extra: Record<string, Handler>, webPayments = true
   });
 const sent = (seen: Seen[], route: string) =>
   seen.filter(({ method, path }) => `${method} ${path}` === route);
-// Intl writes a no-break space between a currency code and its amount.
+// Any no-break space is read as a space.
 const text = async (page: Page, testId: string) =>
   ((await page.getByTestId(testId).textContent()) ?? '').replace(/\u00a0/g, ' ');
 
@@ -243,7 +243,7 @@ test('BL2: newest first in pages, USD with two decimals, the charged amount, kin
   await expect(page.getByTestId(`payments.row.${A}`)).toContainText('Gold');
   await expect(page.getByTestId(`payments.amount.${A}`)).toHaveText('$9.75');
   await expect(page.getByTestId(`payments.row.${A}`)).toContainText('20 Dec 2026 · Upgrade · Paid');
-  expect(await text(page, `payments.charged.${A}`)).toBe('Your card was charged NGN 14,625.00.');
+  expect(await text(page, `payments.charged.${A}`)).toBe('Your card was charged 14,625.00 NGN.');
   await expect(page.getByTestId(`payments.row.${B}`)).toHaveCount(0);
 
   await page.getByTestId('payments.more').click();

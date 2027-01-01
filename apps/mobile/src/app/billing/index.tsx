@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
 import { LapseLink } from '@/components/billing/lapse-link';
+import { RestorePurchases } from '@/components/billing/restore-purchases';
 import {
   BILLING_KEY,
   BILLING_WEB_APP_KEY,
@@ -43,7 +44,8 @@ type Notice = { text: string; action: string | null; onPress: (() => void) | nul
  * where it is billed, and a web plan's saved card (brand, last four and expiry only, rule 19) with
  * "Change card" on the billing web app (hidden while its address is not set). Then Billing history
  * (BL2), the trial (BL7) when it can be offered or runs, and Cancel plan (BL3) while it can be.
- * Restore purchases waits for the store SDK. From D17's Plan row; read again on focus.
+ * Then "Restore purchases" where the store purchase exists (P-1341). From D17's Plan row; read
+ * again on focus.
  */
 export default function PlanAndBilling() {
   // Payment screen: no screenshots, no app-switcher snapshot (P-1044, STD-12 section 3.4).
@@ -206,6 +208,8 @@ export default function PlanAndBilling() {
             onPress={go('/billing/trial')}
           />
         ) : null}
+        {/* P-1341: the store's purchases on this device, re-read by the API. */}
+        <RestorePurchases />
         {canCancel(subscription) && manageUrl(data, webApp) ? (
           <Button
             label={t('billing.cancel.row')}

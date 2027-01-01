@@ -20,9 +20,9 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
     );
 
   // 0164 (TRX-352) seeds `web_uploads.scan` ON CONFLICT DO NOTHING: 0138 (TRX-322) already has it.
-  test('registry and manifest equal the catalogue (95 rows: 66 baseline + 4 TRX-049 + 1 TRX-127 + 1 TRX-123 + 2 TRX-131 + 1 TRX-198 + 1 TRX-225 + 1 TRX-226 + 1 TRX-286 + 1 TRX-293 + 1 TRX-294 + 1 TRX-308 + 1 TRX-322 + 2 TRX-058 + 1 TRX-424 + 1 TRX-432 + 1 TRX-460 + 1 TRX-536 + 1 TRX-813 + 1 TRX-839 + 1 TRX-862 + 2 TRX-865 + 1 TRX-1059 + 1 TRX-1066)', async () => {
+  test('registry and manifest equal the catalogue (96 rows: 66 baseline + 4 TRX-049 + 1 TRX-127 + 1 TRX-123 + 2 TRX-131 + 1 TRX-198 + 1 TRX-225 + 1 TRX-226 + 1 TRX-286 + 1 TRX-293 + 1 TRX-294 + 1 TRX-308 + 1 TRX-322 + 2 TRX-058 + 1 TRX-424 + 1 TRX-432 + 1 TRX-460 + 1 TRX-536 + 1 TRX-813 + 1 TRX-839 + 1 TRX-862 + 2 TRX-865 + 1 TRX-1059 + 1 TRX-1066 + 1 TRX-1143)', async () => {
     const rows = await catalogued();
-    expect(rows).toHaveLength(95);
+    expect(rows).toHaveLength(96);
     const report = compareCatalogue(
       jobs.map((job) => job.name),
       pendingJobs,
@@ -87,6 +87,18 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
       isActive: true,
       runNowAllowed: true,
       isDestructive: false,
+      retryLimit: 2,
+      retryDelaySeconds: 1,
+    });
+  });
+
+  test('faces.reconcile runs daily at 05:10 UTC, destructive, never on demand (migration 0368, TRX-1143)', async () => {
+    expect(await postgresCatalogue(database).get('faces.reconcile')).toEqual({
+      name: 'faces.reconcile',
+      cron: '10 5 * * *',
+      isActive: true,
+      runNowAllowed: false,
+      isDestructive: true,
       retryLimit: 2,
       retryDelaySeconds: 1,
     });
