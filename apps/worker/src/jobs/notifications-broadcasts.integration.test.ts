@@ -18,6 +18,7 @@ import {
   settleBroadcasts,
   STATS_STATUSES,
 } from '../notifications/broadcasts';
+import { sql } from 'drizzle-orm';
 import { deliverOne, type DeliveryDeps, type RunTx } from '../notifications/deliver';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
@@ -566,6 +567,19 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
         // No Pidgin copy: English.
         [pcm]: { ...common, params: { title: 'Hello', body: 'In English' } },
       });
+      // P-1420 (rule 14's mark): the French member got French; the pidgin speaker got the English
+      // fallback, marked `en`, on e-mail and in the inbox alike (P-1416 delivers in-app content).
+      const marks = (await inTx((tx) =>
+        tx.execute(sql`
+          SELECT channel::text AS channel, locale::text AS locale, copy_locale::text AS copy_locale
+            FROM notifications WHERE broadcast_id = ${id}::uuid ORDER BY channel, locale`),
+      )) as unknown as { channel: string; locale: string; copy_locale: string | null }[];
+      expect(marks.map((row) => ({ ...row }))).toEqual([
+        { channel: 'email', locale: 'fr', copy_locale: 'fr' },
+        { channel: 'email', locale: 'pcm', copy_locale: 'en' },
+        { channel: 'in_app', locale: 'fr', copy_locale: 'fr' },
+        { channel: 'in_app', locale: 'pcm', copy_locale: 'en' },
+      ]);
       // Every row is done, so the broadcast is sent (GAP-MOD11-49).
       await inTx(settleBroadcasts);
       expect((await campaign(id)).status).toBe('sent');

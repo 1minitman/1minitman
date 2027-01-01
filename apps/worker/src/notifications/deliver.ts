@@ -1134,13 +1134,17 @@ const deliverInAppBroadcast = async (
   content: Content,
 ) => {
   const byLocale = content?.in_app as Record<string, { title: string; body: string }> | undefined;
-  const copy = byLocale?.[row.locale] ?? byLocale?.[FALLBACK_LOCALE];
+  const own = byLocale?.[row.locale];
+  const copy = own ?? byLocale?.[FALLBACK_LOCALE];
   if (!copy) return done({ kind: 'waiting', reason: 'copy_missing' });
   await tx.execute(sql`
     INSERT INTO inbox_items (user_id, broadcast_id, params, deep_link)
     VALUES (${row.user_id}, ${row.broadcast_id}::uuid,
             ${JSON.stringify({ title: copy.title, body: copy.body })}::jsonb,
             ${screenCodeOrEmpty(row.deep_link)})`);
+  // P-1420 (rule 14's mark): the inbox row carries the version written for the member's locale,
+  // else English, so the delivered row records which.
+  await markCopyLocale(tx, row, own ? row.locale : FALLBACK_LOCALE);
   await finish(tx, row, { status: 'sent', error: null, sent: { provider: null, id: null } });
   return done({ kind: 'sent' }, row.user_id);
 };
