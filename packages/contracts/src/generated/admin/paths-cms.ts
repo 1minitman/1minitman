@@ -5614,7 +5614,7 @@ export interface paths {
         get?: never;
         /**
          * Change a site setting
-         * @description The whole value, checked against the key's schema. `maintenance` and `emergency_numbers` go to a second admin (202); an emergency number needs `verified_by` and `verified_at` (rule 14). A key with no defined shape (GAP-MOD15-20) is 422.
+         * @description The whole value, checked against the key's schema. `maintenance` and `emergency_numbers` go to a second admin (202); `emergency_numbers` entries hold the website's text only (`country`, `service`, `notes`), and a `number` or its verification is 422: `countries` holds the number (rule 14, TRX-1204). A key with no defined shape (GAP-MOD15-20) is 422.
          */
         put: {
             parameters: {
