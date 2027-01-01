@@ -189,16 +189,16 @@ broadcast rate ceiling is `notifications.broadcast_rate_per_minute` [SQL].
 
 ### 5.2 The `data` object
 
-| Key               | Type             | Meaning                                                                                                     |
-| ----------------- | ---------------- | ----------------------------------------------------------------------------------------------------------- |
-| `v`               | integer          | Payload version. Starts at 1                                                                                |
-| `template`        | string           | Template code (`N06`); absent on a broadcast                                                                |
-| `broadcast_id`    | uuid             | `broadcast_campaigns.id` on a broadcast, which has no template code; exactly one of the two is present      |
-| `notification_id` | uuid             | `notifications.id`, for receipts and dedupe on the device                                                   |
-| `deep_link`       | string           | The template's screen code (`D9-Chat`), exactly as stored in `notification_templates.deep_link` [SQL]       |
-| `target`          | object           | Ids the route needs, by name (`conversation_id`, `match_id`, `group_id`, `meetup_id`, `intro_id`). Ids only |
-| `collapse_key`    | string, optional | As stored                                                                                                   |
-| `silent`          | boolean          | True for quiet-hours delivery                                                                               |
+| Key               | Type             | Meaning                                                                                                                                                                                                               |
+| ----------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `v`               | integer          | Payload version. Starts at 1                                                                                                                                                                                          |
+| `template`        | string           | Template code (`N06`); absent on a broadcast                                                                                                                                                                          |
+| `broadcast_id`    | uuid             | `broadcast_campaigns.id` on a broadcast, which has no template code; exactly one of the two is present. A broadcast sent in-app too has a D16 row with the same `broadcast_id` (P-1416), so the app can match the two |
+| `notification_id` | uuid             | `notifications.id`, for receipts and dedupe on the device                                                                                                                                                             |
+| `deep_link`       | string           | The template's screen code (`D9-Chat`), exactly as stored in `notification_templates.deep_link` [SQL]                                                                                                                 |
+| `target`          | object           | Ids the route needs, by name (`conversation_id`, `match_id`, `group_id`, `meetup_id`, `intro_id`). Ids only                                                                                                           |
+| `collapse_key`    | string, optional | As stored                                                                                                                                                                                                             |
+| `silent`          | boolean          | True for quiet-hours delivery                                                                                                                                                                                         |
 
 Rules:
 

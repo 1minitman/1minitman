@@ -1,5 +1,6 @@
 import { createDatabase } from '@1minitman/db';
 import { afterAll, describe, expect, test } from 'bun:test';
+import { ActivityPageSchema } from '@1minitman/contracts';
 import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { ProblemError } from '../../platform/errors';
@@ -24,6 +25,7 @@ const database = ready
 const preferences = database ? createMemberPreferences(database) : null;
 const activity = database ? createMemberActivity(database) : null;
 const users: string[] = [];
+const broadcasts: string[] = [];
 
 afterAll(async () => {
   if (!owner) return;
@@ -35,6 +37,10 @@ afterAll(async () => {
       await tx`DELETE FROM consent_records WHERE user_id = ANY(${users}::uuid[])`;
     });
     await owner`DELETE FROM users WHERE id = ANY(${users}::uuid[])`;
+  }
+  // P-1416: after the members, whose inbox rows (which name the broadcasts) went with them.
+  if (broadcasts.length > 0) {
+    await owner`DELETE FROM broadcast_campaigns WHERE id = ANY(${broadcasts}::uuid[])`;
   }
   await owner.end();
   await database?.close();
@@ -258,6 +264,7 @@ describe.skipIf(!ready)('D16 activity on PostgreSQL (app_api)', () => {
     expect(first.has_more).toBe(true);
     expect(first.unread_count).toBe(30);
     expect(first.items[0]).toEqual({
+      kind: 'template',
       id: expect.any(String),
       template_code: 'N03',
       title_key: 'n03.title',
@@ -276,6 +283,47 @@ describe.skipIf(!ready)('D16 activity on PostgreSQL (app_api)', () => {
     expect(new Set(all.map((i) => i.id)).size).toBe(32);
     const times = all.map((i) => Date.parse(i.created_at));
     expect([...times].sort((a, b) => b - a)).toEqual(times);
+  });
+
+  // P-1416 (TRX-1191, migration 0377; GAP-MOD11-53): a broadcast's in-app content reads as a
+  // `broadcast` item with the copy sent, beside the template items, and counts as unread.
+  test('P-1416: a broadcast row reads as kind broadcast with its copy and broadcast_id; both kinds count and are marked read; another member’s stay out', async () => {
+    const userId = await member();
+    const other = await member();
+    const [campaign] = await owner!<{ id: string }[]>`
+      INSERT INTO broadcast_campaigns (name, category_key, channels, audience, content)
+      SELECT 'p1416 read', c.key, '{in_app}', '{}'::jsonb,
+             ${owner!.json({ in_app: { en: { title: 'Hello', body: 'Body' } } })}
+        FROM notification_categories c ORDER BY c.key LIMIT 1
+      RETURNING id::text AS id`;
+    broadcasts.push(campaign!.id);
+    const broadcastRow = (to: string, title: string) => owner!`
+      INSERT INTO inbox_items (user_id, broadcast_id, params, deep_link, created_at)
+      VALUES (${to}, ${campaign!.id}::uuid, ${owner!.json({ title, body: 'Body' })}, 'D16',
+              now() + interval '1 minute')`;
+    await inbox(userId, 1);
+    await broadcastRow(userId, 'Hello');
+    await broadcastRow(other, 'Not yours');
+    const page = await activity!.list(userId, { limit: 25 });
+    expect(page.unread_count).toBe(2);
+    expect(page.items).toHaveLength(2);
+    expect(page.items[0]).toEqual({
+      kind: 'broadcast',
+      id: expect.any(String),
+      broadcast_id: campaign!.id,
+      title: 'Hello',
+      body: 'Body',
+      deep_link: 'D16',
+      group_key: null,
+      read_at: null,
+      created_at: expect.stringMatching(/Z$/),
+      actor: null,
+    });
+    expect(page.items[1]).toMatchObject({ kind: 'template', template_code: 'N03' });
+    expect(ActivityPageSchema.parse(page)).toEqual(page);
+    expect(await activity!.readAll(userId)).toBe(2);
+    expect(await unreadOf(userId)).toBe(0);
+    expect(await unreadOf(other)).toBe(1);
   });
 
   test("read-all marks the caller's rows only; another member's stay unread", async () => {

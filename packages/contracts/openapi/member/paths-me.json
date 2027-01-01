@@ -12915,8 +12915,31 @@
         ]
       },
       "ActivityItem": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ActivityTemplateItem"
+          },
+          {
+            "$ref": "#/components/schemas/ActivityBroadcastItem"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "template": "#/components/schemas/ActivityTemplateItem",
+            "broadcast": "#/components/schemas/ActivityBroadcastItem"
+          }
+        }
+      },
+      "ActivityTemplateItem": {
         "type": "object",
         "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "template"
+            ]
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -12960,11 +12983,73 @@
           }
         },
         "required": [
+          "kind",
           "id",
           "template_code",
           "title_key",
           "body_key",
           "params",
+          "deep_link",
+          "group_key",
+          "read_at",
+          "created_at",
+          "actor"
+        ]
+      },
+      "ActivityBroadcastItem": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "broadcast"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "broadcast_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "deep_link": {
+            "type": "string"
+          },
+          "group_key": {
+            "type": "null"
+          },
+          "read_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "broadcast_id",
+          "title",
+          "body",
           "deep_link",
           "group_key",
           "read_at",

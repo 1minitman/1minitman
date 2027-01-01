@@ -68,6 +68,7 @@ const PREFERENCES: NotificationPreferences = {
 const PAGE: ActivityPage = {
   items: [
     {
+      kind: 'template',
       id: '01936f8e-0000-7000-8000-0000000000c1',
       template_code: 'N03',
       title_key: 'n03.title',
