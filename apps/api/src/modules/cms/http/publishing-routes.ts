@@ -112,6 +112,8 @@ export interface CmsPublishingAdminDeps {
   idempotency: IdempotencyStore;
   /** CMS_PREVIEW_SECRET; empty or absent: creating a link answers 503. */
   previewSecret?: string;
+  /** CMS_PREVIEW_ORIGIN (P-1442, TRX-1217); empty or absent: a link has no `url`. */
+  previewOrigin?: string;
   /** Absent (documents, tests of other modules): every route refuses with 503. */
   store?: PublishingStore;
   /**
@@ -181,6 +183,7 @@ export const mountCmsPublishingAdminRoutes = (router: Router, deps: CmsPublishin
       {
         token,
         path: `/public/v1/preview/${token}`,
+        ...(deps.previewOrigin ? { url: `${deps.previewOrigin}/preview/${token}` } : {}),
         expires_at: new Date(expiresAt * 1000).toISOString(),
       } as never,
       201,

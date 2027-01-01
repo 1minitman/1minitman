@@ -24,6 +24,19 @@ export { createDeliveryLogs, logWindow, type DeliveryLogs } from './infrastructu
 // MOD-11-API-04a: the admin templates.
 export { mountTemplateAdminRoutes, type TemplateAdminDeps } from './http/template-admin-routes';
 export {
+  mountTestDestinationRoutes,
+  TEST_SEND_POLICY,
+  type TestDestinationDeps,
+} from './http/test-destination-routes';
+export {
+  adminTestCodeText,
+  createTestDestinationStore,
+  redisPendingTestCodes,
+  type PendingTestCodes,
+  type TestCodeRedis,
+  type TestDestinationStore,
+} from './infrastructure/test-destinations';
+export {
   REQUIRED_CHANNELS_ACTION,
   registerTemplateExecutors,
 } from './infrastructure/template-executors';
@@ -107,8 +120,9 @@ export interface Notifications {
   /** `await notifications.outbox.enqueue(tx, { templateCode, recipient, params })`. */
   outbox: NotificationOutbox;
   /**
-   * Direct senders, for the one-time codes of MOD-03 only: every other message goes through
-   * `outbox`. Never log what is passed to them (MOD-11 rule 23).
+   * Direct senders, for the one-time codes of MOD-03 and an admin's own A25 test sends and
+   * test-number code (TRX-164, P-1423): every other message goes through `outbox`. Never log what
+   * is passed to them (MOD-11 rule 23).
    */
   email: EmailSender;
   sms: SmsSender;

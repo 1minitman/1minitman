@@ -159,6 +159,8 @@ import {
   mountPreferenceMemberRoutes,
   mountEmailUnsubscribeRoutes,
   mountTemplateAdminRoutes,
+  mountTestDestinationRoutes,
+  type TestDestinationDeps,
   type DeliveryLogs,
   type Notifications,
   type BroadcastRepository,
@@ -642,7 +644,12 @@ export interface SurfaceDeps {
   /** MOD-16-API-03: A36 Exports (`/admin/v1/privacy/exports`, …); absent, they answer 503. */
   privacyExports?: AdminExportStore;
   /** MOD-11 admin templates; absent, the routes answer 503. */
-  notificationTemplates?: { repository?: TemplateRepository; preview?: TemplatePreview };
+  notificationTemplates?: {
+    repository?: TemplateRepository;
+    preview?: TemplatePreview;
+    /** P-1423 (TRX-1198): the admin's own push and SMS test destinations. */
+    testDestinations?: Omit<TestDestinationDeps, 'guards' | 'idempotency' | 'rateLimits'>;
+  };
   /** MOD-11-API-06: the A26 logs and e-mail suppressions; absent, the routes answer 503. */
   notificationLogs?: DeliveryLogs;
   notificationBroadcasts?: {
@@ -686,6 +693,8 @@ export interface SurfaceDeps {
     publishing?: PublishingStore;
     /** CMS_PREVIEW_SECRET; empty or absent: creating a preview link answers 503. */
     previewSecret?: string;
+    /** CMS_PREVIEW_ORIGIN (P-1442); empty or absent: a preview link has no `url`. */
+    previewOrigin?: string;
     /**
      * P-1426 (TRX-1201): whether the worker's site deployer is the real one, read from its
      * heartbeat at each request; absent, the runs list says not configured.
@@ -1386,6 +1395,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.cms?.publishing ? { store: deps.cms.publishing } : {}),
       ...(deps.cms?.previewSecret ? { previewSecret: deps.cms.previewSecret } : {}),
+      ...(deps.cms?.previewOrigin ? { previewOrigin: deps.cms.previewOrigin } : {}),
       ...(deps.cms?.deployerConfigured ? { deployerConfigured: deps.cms.deployerConfigured } : {}),
     });
     // MOD-15-API-09 part a (P-0859, TRX-633): A29's applications and CV access.
@@ -1476,6 +1486,14 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
         ? { preview: deps.notificationTemplates.preview }
         : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+      rateLimits: deps.rateLimits,
+    });
+    // P-1423 (TRX-1198; GAP-MOD11-02): the admin's own test destinations, under the same permission.
+    mountTestDestinationRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      rateLimits: deps.rateLimits,
+      ...(deps.notificationTemplates?.testDestinations ?? {}),
     });
     // MOD-16-API-01 (P-0575): A30 legal documents; publishing through the approval engine.
     mountLegalAdminRoutes(router, {

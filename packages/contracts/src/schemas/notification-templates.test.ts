@@ -5,6 +5,9 @@ import {
   AdminTemplatePatchSchema,
   AdminTemplatePreviewRequestSchema,
   AdminTemplateTestSendRequestSchema,
+  AdminTestPushDestinationSchema,
+  AdminTestSmsDestinationSchema,
+  AdminTestSmsVerifySchema,
   NEW_TEMPLATE_CODE_PATTERN,
 } from './notification-templates';
 
@@ -95,10 +98,33 @@ describe('template preview and test-send schemas', () => {
       locale: 'en',
       params: {},
       recipient_kind: 'member',
+      channel: 'email',
       reason,
     });
     expect(send({ locale: 'en' }).success).toBe(false);
     expect(send({ reason }).success).toBe(false);
     expect(send({ locale: 'en', reason, to: 'x@example.test' }).success).toBe(false);
+    // P-1423: push and SMS too; never a destination in the body.
+    expect(send({ locale: 'en', reason, channel: 'sms' }).data?.channel).toBe('sms');
+    expect(send({ locale: 'en', reason, channel: 'whatsapp' }).success).toBe(false);
+    expect(send({ locale: 'en', reason, channel: 'sms', number: '+2348000000000' }).success).toBe(
+      false,
+    );
+  });
+
+  test('P-1423: test destinations: an Expo token; an E.164 number; a six-digit code', () => {
+    expect(
+      AdminTestPushDestinationSchema.safeParse({ token: 'ExponentPushToken[abc-123]', reason })
+        .success,
+    ).toBe(true);
+    expect(AdminTestPushDestinationSchema.safeParse({ token: 'abc', reason }).success).toBe(false);
+    expect(
+      AdminTestSmsDestinationSchema.safeParse({ number: '+2348012345678', reason }).success,
+    ).toBe(true);
+    expect(AdminTestSmsDestinationSchema.safeParse({ number: '08012345678', reason }).success).toBe(
+      false,
+    );
+    expect(AdminTestSmsVerifySchema.safeParse({ code: '123456', reason }).success).toBe(true);
+    expect(AdminTestSmsVerifySchema.safeParse({ code: '12345', reason }).success).toBe(false);
   });
 });

@@ -86,7 +86,7 @@ export const adminCmsPreviewLinkCreateRoute = createRoute({
   path: '/cms/preview-links',
   summary: 'Create a preview link',
   description:
-    "A signed link to one item's working copy, for `cms.preview_link_days` days (7). Stateless: it cannot be revoked before it expires; the draft it shows is the item's at the time it is opened. Only an item of the export's types that exists in that locale and is not archived (else 404); never an investor document. Audited `cms.preview_link.create`.",
+    "A signed link to one item's working copy, for `cms.preview_link_days` days (7). Stateless: it cannot be revoked before it expires; the draft it shows is the item's at the time it is opened. `url` is the preview project's page for the link (TRX-1217), absent while `CMS_PREVIEW_ORIGIN` is not set. Only an item of the export's types that exists in that locale and is not archived (else 404); never an investor document. Audited `cms.preview_link.create`.",
   [ADMIN_PERMISSION_EXTENSION]: 'content.manage',
   request: { headers: IdempotencyHeadersSchema, body: json(AdminCmsPreviewLinkCreateSchema) },
   responses: {

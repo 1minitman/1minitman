@@ -136,6 +136,17 @@ const EnvSchema = z
         message: 'CMS_PREVIEW_SECRET needs at least 32 characters when set',
       }),
     /**
+     * The preview project's origin (`https://<preview host>`, TRX-1203): a preview link's `url` is
+     * `<origin>/preview/{token}` (P-1442, TRX-1217). Empty: the link has no `url`, only its
+     * `path`. Not a secret; the token is the only credential.
+     */
+    CMS_PREVIEW_ORIGIN: z
+      .string()
+      .default('')
+      .refine((v) => v === '' || /^https?:\/\/[^/]+$/.test(v), {
+        message: 'must be an origin such as https://preview.example.com, with no path',
+      }),
+    /**
      * Cloudflare R2, the storage port (MOD-00 plan section 4.1 behaviour 14). Optional until the
      * first caller wires the port in (MOD-04); `r2ConfigFromEnv()` names what is missing then.
      */
@@ -190,6 +201,11 @@ const EnvSchema = z
      * the steps.
      */
     RESEND_API_KEY: z.string().default(''),
+    /**
+     * P-1423 (TRX-1198): Expo's access token for an admin's push test send (enhanced push security),
+     * as the worker reads it; unset, Expo still takes the send.
+     */
+    EXPO_PUSH_ACCESS_TOKEN: z.string().default(''),
     /** `Name <address@domain>`, on the domain verified at Resend. */
     EMAIL_FROM: z.string().default(''),
     /** Signing secret of the Resend webhook endpoint (`whsec_…`). */
@@ -348,6 +364,14 @@ const EnvSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['ADMIN_CONSOLE_ORIGIN'],
+        message: 'must be https outside local',
+      });
+    }
+    // P-1442: the preview project is behind Access; never a plain-http link outside local.
+    if (env.APP_ENV !== 'local' && env.CMS_PREVIEW_ORIGIN.startsWith('http:')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CMS_PREVIEW_ORIGIN'],
         message: 'must be https outside local',
       });
     }
