@@ -1365,7 +1365,8 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     executes: 'template.required_channels.update',
     proof: "MOD-11's gate",
   },
-  // MOD-11-API-04b (TRX-164): a preview writes nothing (plan §4); a test send writes one row.
+  // MOD-11-API-04b (TRX-164): a preview writes nothing (plan §4); a test send writes one row, and
+  // P-1394 (TRX-1169): a send the vendor refuses after it adds `template.test_send_failed`.
   'POST /admin/v1/templates/{code}/preview': {
     module: 'MOD-11',
     writes: [[]],
@@ -1373,7 +1374,7 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   },
   'POST /admin/v1/templates/{code}/test-send': {
     module: 'MOD-11',
-    writes: [['template.test_send']],
+    writes: [['template.test_send'], ['template.test_send', 'template.test_send_failed']],
     proof: "MOD-11's gate",
   },
   // MOD-00 console (MOD-00-API-followup-notifications-saved-views, GAP-MOD00-07): the admin's own

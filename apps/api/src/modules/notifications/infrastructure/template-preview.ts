@@ -1,5 +1,5 @@
 import { maskEmail } from '@1minitman/contracts';
-import { allowIdle, vendorIdleMs, type Database, type Tx } from '@1minitman/db';
+import type { Database, Tx } from '@1minitman/db';
 import { SenderError, type EmailSender } from '@1minitman/messaging';
 import { sql } from 'drizzle-orm';
 import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
@@ -134,7 +134,7 @@ export const createTemplatePreview = (deps: {
 
     async testSend(context, adminId, code, request) {
       try {
-        const value = await withAuditedAdminTx(deps.database, context, async (tx, audit) => {
+        const ready = await withAuditedAdminTx(deps.database, context, async (tx, audit) => {
           const found = await template(tx, code);
           if (!found) throw new Stop({ ok: false, code: 'not_found' });
           if (!found.channels.includes('email')) {
@@ -168,22 +168,29 @@ export const createTemplatePreview = (deps: {
             after: { locale: request.locale, channel: 'email', sent_to: sentTo },
             plain: ['locale', 'channel', 'sent_to'],
           });
-          // Sent last: a refused audit sends nothing; a failed send rolls the audit back.
-          // P-1390: the e-mail vendor call runs inside this transaction; P-1394 moves it out.
-          await allowIdle(tx, vendorIdleMs('vendors.default.timeout_ms'), 'test e-mail send');
-          try {
-            await deps.email.send({
-              to: admin.email,
-              subject: message.subject,
-              text: message.text,
-            });
-          } catch (error) {
-            // The vendor's failure carries no address or body (1MM-STD-16 section 6).
-            if (error instanceof SenderError) throw new Stop({ ok: false, code: 'provider_error' });
-            throw error;
-          }
-          return { sent_to: sentTo, subject: message.subject };
+          return { to: admin.email, sentTo, subject: message.subject, text: message.text };
         });
+        // P-1394 (TRX-1169, amending TRX-164 (5); coordinator, 1 Jan 2027): the audit commits
+        // first, so a refused audit still sends nothing; the vendor call then runs with no
+        // transaction open. A failed send is recorded by a second row, not erased with the first.
+        try {
+          await deps.email.send({ to: ready.to, subject: ready.subject, text: ready.text });
+        } catch (error) {
+          // The vendor's failure carries no address or body (1MM-STD-16 section 6).
+          if (!(error instanceof SenderError)) throw error;
+          await withAuditedAdminTx(deps.database, context, (_tx, audit) =>
+            audit({
+              action: 'template.test_send_failed',
+              targetType: 'notification_templates',
+              targetId: code,
+              before: null,
+              after: { locale: request.locale, channel: 'email', sent_to: ready.sentTo },
+              plain: ['locale', 'channel', 'sent_to'],
+            }),
+          );
+          return { ok: false, code: 'provider_error' } as const;
+        }
+        const value = { sent_to: ready.sentTo, subject: ready.subject };
         return { ok: true, value };
       } catch (error) {
         if (error instanceof Stop) return error.refusal;
