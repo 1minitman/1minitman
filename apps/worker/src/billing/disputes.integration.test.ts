@@ -18,6 +18,9 @@ import {
   WINDOW_DAYS,
 } from './disputes-sync';
 import { syncRevenueCatEvents } from './revenuecat-sync';
+import { eventLockForTests } from './event-lock-test-support';
+
+const eventLock = eventLockForTests();
 
 // MOD-10-API-08b (P-0520; ADM A20; rule 23; TRX-308) on PostgreSQL: Flutterwave's chargebacks are
 // copied into `disputes` hourly, their status only moving forward; an admin's decision is applied
@@ -75,6 +78,7 @@ describe.skipIf(!databaseTestsReady)('billing.disputes_sync and dispute decision
   });
 
   afterAll(async () => {
+    await eventLock.close();
     await owner`DELETE FROM admin_notifications WHERE admin_id = ${admin}::uuid`;
     await owner`DELETE FROM admin_user_roles WHERE admin_id = ${admin}::uuid`;
     await owner`DELETE FROM admin_users WHERE id = ${admin}::uuid`;
@@ -442,6 +446,7 @@ describe.skipIf(!databaseTestsReady)('billing.disputes_sync and dispute decision
     syncRevenueCatEvents(
       {
         database: worker,
+        eventLock,
         revenueCat: { subscriber: () => Promise.resolve(null) },
         chargebacks: withClient ? chargebacks : null,
         logger,

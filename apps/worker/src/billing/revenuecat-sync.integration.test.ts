@@ -18,6 +18,9 @@ import {
   revenueCatFromProcess,
   signalRedisFromProcess,
 } from '../jobs/billing-sync';
+import { eventLockForTests } from './event-lock-test-support';
+
+const eventLock = eventLockForTests();
 
 // MOD-10-API-03 (P-0508; rules 1, 3, 4, 7, 9, 13; TRX-296; GAP-MOD10-26..29) on PostgreSQL with
 // 0115's grant functions: each RevenueCat event, re-read from a mocked RevenueCat, applied once.
@@ -55,6 +58,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     owner = postgres(migrationUrl!, { max: 1, onnotice: () => {} });
   });
   afterAll(async () => {
+    await eventLock.close();
     if (members.length > 0) {
       const ids = members;
       await owner`DELETE FROM refunds WHERE transaction_id IN
@@ -125,6 +129,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     syncRevenueCatEvents(
       {
         database: worker,
+        eventLock,
         revenueCat: client,
         deployment,
         logger,
@@ -299,7 +304,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     provider.set(user, { subscriptions: { [PREMIUM]: sub(period) }, purchases: {} });
     const bought = await stored({ type: 'INITIAL_PURCHASE', ...base, transaction_id: `g-${user}` });
     await syncRevenueCatEvents(
-      { database: worker, revenueCat, logger, notify: () => Promise.resolve() },
+      { database: worker, eventLock, revenueCat, logger, notify: () => Promise.resolve() },
       { onlyEvents: [bought], now: () => new Date(real - 2 * 86_400_000) },
     );
     // Now the store reports a billing issue with grace for six more days: same purchase date.
@@ -318,7 +323,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     const before = await historyOf();
     const issue = await stored({ type: 'BILLING_ISSUE', ...base });
     await syncRevenueCatEvents(
-      { database: worker, revenueCat, logger, notify: () => Promise.resolve() },
+      { database: worker, eventLock, revenueCat, logger, notify: () => Promise.resolve() },
       { onlyEvents: [issue], now: () => new Date(real) },
     );
     const now = await state(user);
@@ -880,6 +885,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
       return syncRevenueCatEvents(
         {
           database: worker,
+          eventLock,
           revenueCat,
           logger: lines,
           notify: (m) => {
@@ -1237,6 +1243,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
       syncRevenueCatEvents(
         {
           database: worker,
+          eventLock,
           revenueCat,
           deployment: 'sandbox',
           logger,
@@ -1320,6 +1327,104 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     } finally {
       if (saved === undefined) delete process.env.REDIS_URL;
       else process.env.REDIS_URL = saved;
+    }
+  });
+
+  // P-1405 (TRX-1180): the vendor is asked with no transaction open; the event's session lock keeps
+  // other runs off it meanwhile, and the replay re-reads the database before anything is written.
+  test('P-1405: a slow re-query holds no transaction: the event row is free while RevenueCat answers; applied once', async () => {
+    const user = await member();
+    provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    const bought = await stored({
+      type: 'INITIAL_PURCHASE',
+      app_user_id: user,
+      product_id: PREMIUM,
+      transaction_id: `tx-${user}-1`,
+      original_transaction_id: `otx-${user}`,
+    });
+    let calls = 0;
+    const seen: { locked: boolean; idleInTransaction: number }[] = [];
+    const slow: RevenueCatClient = {
+      subscriber: async (id) => {
+        calls += 1;
+        // From another connection: the row takes a lock at once, so no transaction holds it.
+        const locked = await owner
+          .begin(async (tx) => {
+            await tx`SELECT id FROM webhook_events WHERE id = ${bought}::uuid FOR UPDATE NOWAIT`;
+            return false;
+          })
+          .catch((error: { code?: string }) => {
+            if (error.code === '55P03') return true;
+            throw error;
+          });
+        const [idle] = await owner<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+           WHERE datname = current_database() AND state LIKE 'idle in transaction%'
+             AND query ILIKE '%webhook_events%' AND pid <> pg_backend_pid()`;
+        seen.push({ locked, idleInTransaction: idle!.n });
+        await Bun.sleep(2_000);
+        return provider.get(id) ?? null;
+      },
+    };
+    expect(await run([bought], slow)).toMatchObject({ processed: 1, failed: 0 });
+    expect(calls).toBe(1);
+    expect(seen).toEqual([{ locked: false, idleInTransaction: 0 }]);
+    expect(await eventRow(bought)).toMatchObject({ status: 'processed', attempts: 1 });
+    expect((await state(user)).grants).toEqual([
+      { plan: 'premium', source: 'subscription', live: true },
+    ]);
+  });
+
+  test('P-1405: a change made while RevenueCat answers is seen by the replay: the event taken meanwhile is left as it is', async () => {
+    const user = await member();
+    provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    const bought = await stored({
+      type: 'INITIAL_PURCHASE',
+      app_user_id: user,
+      product_id: PREMIUM,
+      transaction_id: `tx-${user}-1`,
+      original_transaction_id: `otx-${user}`,
+    });
+    const meanwhile: RevenueCatClient = {
+      subscriber: async (id) => {
+        // Between the attempts, as an admin's or another path's change would be.
+        await owner`UPDATE webhook_events SET status = 'ignored' WHERE id = ${bought}::uuid`;
+        return provider.get(id) ?? null;
+      },
+    };
+    expect(await run([bought], meanwhile)).toMatchObject({ processed: 0, failed: 0 });
+    expect(await eventRow(bought)).toMatchObject({ status: 'ignored', attempts: 0 });
+    expect((await state(user)).sub).toBeNull();
+  });
+
+  test('P-1405: an event another run holds is left to it, untouched and not counted; applied once it is free', async () => {
+    const user = await member();
+    provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    const bought = await stored({
+      type: 'INITIAL_PURCHASE',
+      app_user_id: user,
+      product_id: PREMIUM,
+      transaction_id: `tx-${user}-1`,
+      original_transaction_id: `otx-${user}`,
+    });
+    let calls = 0;
+    const counting: RevenueCatClient = {
+      subscriber: (id) => {
+        calls += 1;
+        return Promise.resolve(provider.get(id) ?? null);
+      },
+    };
+    const other = eventLockForTests();
+    try {
+      expect(await other.take(bought)).toBe(true);
+      expect(await run([bought], counting)).toMatchObject({ processed: 0, failed: 0 });
+      expect(calls).toBe(0);
+      expect(await eventRow(bought)).toMatchObject({ status: 'received', attempts: 0 });
+      await other.release(bought);
+      expect(await run([bought], counting)).toMatchObject({ processed: 1, failed: 0 });
+      expect(calls).toBe(1);
+    } finally {
+      await other.close();
     }
   });
 });

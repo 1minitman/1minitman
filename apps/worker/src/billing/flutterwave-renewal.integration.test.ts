@@ -9,6 +9,9 @@ import type { FailureNotifier, JobFailure } from '../platform/failure-notifier';
 import { runBillingGrace } from './grace';
 import { RENEWAL_WATCH_BATCH, runRenewalWatch } from './renewal-watch';
 import { syncRevenueCatEvents } from './revenuecat-sync';
+import { eventLockForTests } from './event-lock-test-support';
+
+const eventLock = eventLockForTests();
 
 // P-1292 (TRX-1066; GAP-MOD10-124; rules 3, 4, 9) on PostgreSQL with 0115's grant functions:
 // Flutterwave's own recurring charges on a web plan, through billing.sync and billing.renewal_watch.
@@ -69,6 +72,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web renewal
     premium = row!;
   });
   afterAll(async () => {
+    await eventLock.close();
     if (members.length > 0) {
       const ids = members;
       await owner`DELETE FROM payment_methods WHERE user_id = ANY(${ids}::uuid[])`;
@@ -155,6 +159,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web renewal
     syncRevenueCatEvents(
       {
         database: worker,
+        eventLock,
         revenueCat: { subscriber: () => Promise.resolve(null) },
         flutterwave,
         deployment,

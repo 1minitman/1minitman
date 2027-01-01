@@ -12,6 +12,17 @@ import {
   type RefundDeps,
 } from './refund-sync';
 import { applyWaitingCredits } from './credits';
+import type { BillingEventLock } from './billing-event-lock';
+import {
+  memoChargebacks,
+  memoFlutterwave,
+  memoFlutterwaveRefunds,
+  memoRevenueCat,
+  memoRevenueCatRefunds,
+  memoSubscriptionControl,
+  NeedVendorRead,
+  VendorReads,
+} from './vendor-reads';
 import { applyTrialStart, isTrialStart } from './trial-sync';
 import { BillingSyncRefusal, memberOf, termsAcceptedAt } from './sync-common';
 import {
@@ -57,6 +68,11 @@ export interface BillingSyncDeps {
   refunds?: Omit<RefundDeps, 'flutterwave' | 'database'>;
   /** Flutterwave's chargebacks, for an admin's dispute decision (P-0520); null without the key. */
   chargebacks?: FlutterwaveChargebacks | null;
+  /**
+   * P-1405 (TRX-1180): the run's event locks, on a direct connection, held while an event's vendor
+   * reads are made outside its transaction.
+   */
+  eventLock: BillingEventLock;
   logger: Logger;
   /** After the commit: clears `ent:{member}` and publishes `entitlements.changed`. */
   notify(memberId: string): Promise<void>;
@@ -623,8 +639,48 @@ const alertRefund = async (deps: BillingSyncDeps, refundId: unknown, eventId: st
   }
 };
 
-/** One event in its own transaction; true when processed, false when failed. */
 type Provider = 'revenuecat' | 'flutterwave';
+
+/** The vendor clients of one attempt: reads from its memo, writes live. */
+interface Vendors {
+  revenueCat: RevenueCatClient;
+  flutterwave: FlutterwaveClient | null;
+  subscriptionControl: FlutterwaveSubscriptionControl | null;
+  flutterwaveRefunds: RefundDeps['flutterwaveRefunds'];
+  revenueCatRefunds: RefundDeps['revenueCatRefunds'];
+  chargebacks: FlutterwaveChargebacks | null;
+}
+
+const vendorsOf = (deps: BillingSyncDeps, reads: VendorReads): Vendors => {
+  const { flutterwaveRefunds = null, revenueCatRefunds = null } = deps.refunds ?? {};
+  return {
+    revenueCat: memoRevenueCat(deps.revenueCat, reads),
+    flutterwave: deps.flutterwave ? memoFlutterwave(deps.flutterwave, reads) : null,
+    subscriptionControl: deps.subscriptionControl
+      ? memoSubscriptionControl(deps.subscriptionControl, reads)
+      : null,
+    flutterwaveRefunds: flutterwaveRefunds
+      ? memoFlutterwaveRefunds(flutterwaveRefunds, reads)
+      : null,
+    revenueCatRefunds: revenueCatRefunds ? memoRevenueCatRefunds(revenueCatRefunds, reads) : null,
+    chargebacks: deps.chargebacks ? memoChargebacks(deps.chargebacks, reads) : null,
+  };
+};
+
+/** Another run holds the event claimed: this run leaves it and claims the next one. */
+class EventBusy extends Error {
+  override readonly name = 'EventBusy';
+  constructor(readonly eventId: string) {
+    super('another billing.sync run holds this event');
+  }
+}
+
+/**
+ * One event. P-1405 (TRX-1180): applied in a short transaction against memoised vendor reads; a
+ * read not yet made rolls the attempt back, is made with no transaction open, and the event is
+ * applied again from the start (`vendor-reads.ts`). The event's session lock keeps other runs off it
+ * between attempts; each attempt still claims its row `FOR UPDATE` while `received`.
+ */
 
 const processOne = async (
   deps: BillingSyncDeps,
@@ -633,13 +689,62 @@ const processOne = async (
   providers: readonly Provider[],
   /** P-1039 (TRX-815): called when the entitlement signal still failed after its retry. */
   onNotifyFailed: () => void,
-): Promise<'done' | 'empty' | 'failed' | 'deferred' | { waiting: Provider }> => {
+  /** Events another run holds, skipped for the rest of this run. */
+  busy: Set<string>,
+): Promise<'done' | 'empty' | 'failed' | 'deferred' | 'skipped' | { waiting: Provider }> => {
   let member: string | null = null;
   let claimedId: string | null = null;
   let refundId: unknown = null;
   let creditsFailed: string | null = null;
+  /** The event this call holds the lock of, once claimed. */
+  let locked: string | null = null;
+  let reads = new VendorReads();
   try {
-    const result = await deps.database.sql.begin(async (tx) => {
+    let result: 'done' | 'empty' | 'deferred' | 'skipped' = 'empty';
+    for (;;) {
+      member = null;
+      refundId = null;
+      creditsFailed = null;
+      reads.begin();
+      const vendors = vendorsOf(deps, reads);
+      try {
+        result = await applyAttempt(vendors, locked);
+        break;
+      } catch (error) {
+        if (error instanceof EventBusy) {
+          busy.add(error.eventId);
+          claimedId = null;
+          reads = new VendorReads();
+          continue;
+        }
+        if (!(error instanceof NeedVendorRead)) throw error;
+        // No transaction is open here: the read waits on the vendor alone.
+        await reads.fetch(error);
+        // The lock's session died: another run may have the event now. It stays `received`.
+        if (!(await deps.eventLock.held(locked as unknown as string))) return 'skipped';
+      }
+    }
+    return await afterCommit(result);
+  } catch (error) {
+    if (error instanceof RevenueCatUnavailableError) return { waiting: 'revenuecat' };
+    if (error instanceof FlutterwaveUnavailableError) return { waiting: 'flutterwave' };
+    const code =
+      error instanceof BillingSyncRefusal
+        ? error.code
+        : ((error as { code?: string }).code ?? (error as Error).name ?? 'error');
+    deps.logger.error('billing.sync could not process an event', { event: claimedId, error: code });
+    if (claimedId) {
+      await markFailed(deps.database, claimedId, code, error instanceof BillingSyncRefusal);
+    }
+    return 'failed';
+  } finally {
+    const held = locked as string | null;
+    if (held) await deps.eventLock.release(held);
+  }
+
+  /** One attempt: the event applied in one transaction, or rolled back for a vendor read. */
+  async function applyAttempt(vendors: Vendors, held: string | null) {
+    return deps.database.sql.begin(async (tx) => {
       const handled = await (async () => {
         const [claimed] = await tx<(Claimed & { provider: Provider })[]>`
         SELECT id::text AS id, event_id, provider, payload FROM webhook_events
@@ -647,11 +752,17 @@ const processOne = async (
            -- A deferred event (a refund asked about again later, P-0519) waits for its time.
            AND received_at <= now()
            ${scope ? tx`AND id = ANY(${[...scope]}::uuid[])` : tx``}
+           ${held ? tx`AND id = ${held}::uuid` : busy.size > 0 ? tx`AND NOT (id = ANY(${[...busy]}::uuid[]))` : tx``}
          ORDER BY received_at, id
          LIMIT 1
          FOR UPDATE SKIP LOCKED`;
-        if (!claimed) return 'empty' as const;
+        // The held event was applied or changed by another run after this one's lock was lost.
+        if (!claimed) return held ? ('skipped' as const) : ('empty' as const);
         claimedId = claimed.id;
+        if (!held) {
+          if (!(await deps.eventLock.take(claimed.id))) throw new EventBusy(claimed.id);
+          locked = claimed.id;
+        }
         // P-1036 (TRX-812): a hand-off (`payload.source`) acts only from a row we wrote, whose id takes
         // one of our prefixes; the webhook intake refuses those ids from outside. A signed vendor body
         // that names a source is refused for good and changes nothing.
@@ -665,9 +776,9 @@ const processOne = async (
             tx,
             {
               database: deps.database,
-              flutterwave: deps.flutterwave ?? null,
-              flutterwaveRefunds: deps.refunds?.flutterwaveRefunds ?? null,
-              revenueCatRefunds: deps.refunds?.revenueCatRefunds ?? null,
+              flutterwave: vendors.flutterwave,
+              flutterwaveRefunds: vendors.flutterwaveRefunds,
+              revenueCatRefunds: vendors.revenueCatRefunds,
             },
             claimed.payload,
           );
@@ -678,7 +789,7 @@ const processOne = async (
           return 'done' as const;
         }
         if (isDisputeEvent(claimed.payload)) {
-          member = await applyDisputeDecision(tx, deps.chargebacks ?? null, claimed.payload);
+          member = await applyDisputeDecision(tx, vendors.chargebacks, claimed.payload);
           await tx`
           UPDATE webhook_events SET status = 'processed', processed_at = now(),
                  attempts = attempts + 1
@@ -695,15 +806,15 @@ const processOne = async (
           return 'done' as const;
         }
         if (claimed.provider === 'flutterwave') {
-          if (!deps.flutterwave) throw new FlutterwaveUnavailableError('not configured');
+          if (!vendors.flutterwave) throw new FlutterwaveUnavailableError('not configured');
           const parked: { code: string | null } = { code: null };
           member = await applyFlutterwave(
             tx,
-            deps.flutterwave,
+            vendors.flutterwave,
             deps.deployment ?? 'sandbox',
             claimed.payload as StoredFlutterwaveEvent,
             now(),
-            deps.subscriptionControl ?? null,
+            vendors.subscriptionControl,
             (code) => {
               parked.code = code;
             },
@@ -733,7 +844,7 @@ const processOne = async (
             throw new BillingSyncRefusal('unreadable_event');
           }
           member = await memberOf(tx, event.app_user_id);
-          const subscriber = await deps.revenueCat.subscriber(member);
+          const subscriber = await vendors.revenueCat.subscriber(member);
           const restore = subscriber
             ? await restoreFromProvider(
                 tx,
@@ -762,7 +873,7 @@ const processOne = async (
         const provider = STORES[event.store ?? ''];
         if (!provider) throw new BillingSyncRefusal('unsupported_store');
         // Rule 3: the provider is re-queried before anything changes.
-        const subscriber = await deps.revenueCat.subscriber(event.app_user_id!);
+        const subscriber = await vendors.revenueCat.subscriber(event.app_user_id!);
         if (!subscriber) throw new BillingSyncRefusal('not_in_provider_state');
         let applied: 'applied' | 'charge_not_recorded' = 'applied';
         if (event.type === 'NON_RENEWING_PURCHASE') {
@@ -815,6 +926,10 @@ const processOne = async (
       }
       return handled;
     });
+  }
+
+  /** After the commit: the credits alert, the entitlement signal and the refund notice. */
+  async function afterCommit(result: 'done' | 'empty' | 'deferred' | 'skipped') {
     const failedMember = member as string | null;
     if (creditsFailed && failedMember) {
       deps.logger.error('billing.sync could not apply waiting credits; they wait', {
@@ -838,18 +953,6 @@ const processOne = async (
     }
     if (result === 'done' && refundId !== null) await alertRefund(deps, refundId, claimedId);
     return result;
-  } catch (error) {
-    if (error instanceof RevenueCatUnavailableError) return { waiting: 'revenuecat' };
-    if (error instanceof FlutterwaveUnavailableError) return { waiting: 'flutterwave' };
-    const code =
-      error instanceof BillingSyncRefusal
-        ? error.code
-        : ((error as { code?: string }).code ?? (error as Error).name ?? 'error');
-    deps.logger.error('billing.sync could not process an event', { event: claimedId, error: code });
-    if (claimedId) {
-      await markFailed(deps.database, claimedId, code, error instanceof BillingSyncRefusal);
-    }
-    return 'failed';
   }
 };
 
@@ -873,12 +976,22 @@ export const syncRevenueCatEvents = async (
   const outcome: BillingSyncOutcome = { processed: 0, failed: 0, waiting: false };
   // A provider that is not configured waits; the other's events are still processed.
   let providers: Provider[] = ['revenuecat', 'flutterwave'];
+  const busy = new Set<string>();
   for (let i = 0; i < BILLING_SYNC_BATCH; i += 1) {
     if (signal?.aborted || providers.length === 0) break;
-    const result = await processOne(deps, onlyEvents ?? null, now, providers, () => {
-      outcome.notifyFailed = (outcome.notifyFailed ?? 0) + 1;
-    });
+    const result = await processOne(
+      deps,
+      onlyEvents ?? null,
+      now,
+      providers,
+      () => {
+        outcome.notifyFailed = (outcome.notifyFailed ?? 0) + 1;
+      },
+      busy,
+    );
     if (result === 'empty') break;
+    // P-1405: left for the run that holds it, or for the next run; not counted.
+    if (result === 'skipped') continue;
     if (typeof result === 'object') {
       outcome.waiting = true;
       providers = providers.filter((p) => p !== result.waiting);

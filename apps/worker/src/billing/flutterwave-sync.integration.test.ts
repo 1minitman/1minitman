@@ -13,6 +13,9 @@ import { expiryOf } from './flutterwave-sync';
 import { runBillingPeriodEnd } from './period-end';
 import { retryFailedWebhooks } from './webhooks-retry';
 import { syncRevenueCatEvents } from './revenuecat-sync';
+import { eventLockForTests } from './event-lock-test-support';
+
+const eventLock = eventLockForTests();
 
 // MOD-10-API-04a (P-0512; rules 1, 3, 4, 19; TRX-302; GAP-MOD10-48) on PostgreSQL with 0115's
 // grant functions: a Flutterwave payment, asked about again through a fake client, applied once
@@ -68,6 +71,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
     prices = Object.fromEntries(rows.map((r) => [r.code, r.id]));
   });
   afterAll(async () => {
+    await eventLock.close();
     if (members.length > 0) {
       const ids = members;
       await owner`DELETE FROM payment_methods WHERE user_id = ANY(${ids}::uuid[])`;
@@ -145,6 +149,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
     syncRevenueCatEvents(
       {
         database: worker,
+        eventLock,
         revenueCat,
         flutterwave: over.client === undefined ? flutterwave : over.client,
         deployment: over.deployment ?? 'sandbox',

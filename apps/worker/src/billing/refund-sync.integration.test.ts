@@ -17,6 +17,9 @@ import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-da
 import { recordingLogger } from '../platform/test-support';
 import { createWorkerSystemRefunds } from './refund-request';
 import { syncRevenueCatEvents } from './revenuecat-sync';
+import { eventLockForTests } from './event-lock-test-support';
+
+const eventLock = eventLockForTests();
 
 // MOD-10-API-08a (P-0519; rules 4, 13–15; TRX-308) on PostgreSQL: `billing.sync` applies a refund
 // request once. A web payment is verified with Flutterwave again before money moves back; the
@@ -95,6 +98,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for refunds'
     prices = Object.fromEntries(rows.map((r) => [r.code, r.id]));
   });
   afterAll(async () => {
+    await eventLock.close();
     if (members.length > 0) {
       const ids = members;
       await owner`DELETE FROM webhook_events WHERE payload->'data'->>'refund_id' IN
@@ -121,6 +125,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for refunds'
     syncRevenueCatEvents(
       {
         database: worker,
+        eventLock,
         revenueCat: { subscriber: () => Promise.resolve(null) },
         flutterwave,
         deployment: 'sandbox',
