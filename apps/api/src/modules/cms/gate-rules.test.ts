@@ -20,6 +20,11 @@ import { describe, expect, test } from 'bun:test';
  * not start with `placeholder-` (the in-memory placeholder's ids, apps/worker/src/site/
  * placeholders.ts, which answers only in local, dev and test and refuses in staging and
  * production). This file checks test titles, not run records: the reviewer checks that row.
+ *
+ * P-1427 (TRX-1202; coordinator, 1 Jan 2027), as P-1422 did for MOD-11: those two items are in
+ * GATE_ITEMS as pending, each naming what closes it, so this file says the gate waits while they
+ * are open (GATE_WAITS). No test in the repository can prove them: they are the owner's settings
+ * and a run on staging. Each entry goes when its evidence is recorded.
  */
 interface Row {
   proof: string[];
@@ -191,6 +196,35 @@ const GATE_RULES: Record<number, Row> = {
 /** What waits, and on which task: the rules' half of the gate is claimed when this is empty. */
 const PENDING: Record<number, string> = {};
 
+/**
+ * Plan §8's items beyond the rules (P-1427): each names the tests that prove it, or the task it
+ * waits on. Tasks 1–13, the contract tests of §4.1, `pnpm contracts:generate` and `pnpm check` are
+ * CI's and the entries' (P-1424 survey); these two are not provable by a test here.
+ */
+const GATE_ITEMS: Record<string, { proof: string[]; pending?: string }> = {
+  'task 15 (MOD-15-OPS-01) merged': {
+    proof: [],
+    pending:
+      "MOD-15-OPS-01: the owner's hosted settings and tokens for website publishing (its code is P-1128 and P-1129)",
+  },
+  'a page published through the API, its cms_publish_runs row succeeded on staging': {
+    proof: [],
+    pending:
+      'MOD-15-OPS-01: a staging publish run succeeded within 5 minutes with a deployment_id not starting placeholder- (ruling of 27 Dec 2026)',
+  },
+};
+
+/**
+ * What the gate still waits on, by the task that closes it (P-1427): the rules' PENDING and plan
+ * §8's items that name a task. The gate is claimed only when this is empty.
+ */
+const GATE_WAITS = [
+  ...Object.entries(PENDING).map(([rule, task]) => `rule ${rule}: ${task}`),
+  ...Object.entries(GATE_ITEMS)
+    .filter(([, row]) => row.pending !== undefined)
+    .map(([item, row]) => `${item}: ${row.pending}`),
+];
+
 const ROOT = new URL('../../../../../', import.meta.url);
 
 /** The titles of a file's plain `test(...)` calls (as in MOD-12's gate rules). */
@@ -239,6 +273,29 @@ describe("MOD-15's API gate: rules 1–23", () => {
     expect(waiting).toEqual(
       Object.fromEntries(Object.entries(PENDING).map(([rule, task]) => [rule, task])),
     );
+  });
+
+  test('the gate is not claimed while anything waits: today MOD-15-OPS-01 and the staging publish run', () => {
+    // When the owner's settings and the staging run are recorded, their GATE_ITEMS entries go and
+    // this list is empty: the gate can then be claimed (plan §8).
+    expect(GATE_WAITS).toEqual([
+      "task 15 (MOD-15-OPS-01) merged: MOD-15-OPS-01: the owner's hosted settings and tokens for website publishing (its code is P-1128 and P-1129)",
+      'a page published through the API, its cms_publish_runs row succeeded on staging: MOD-15-OPS-01: a staging publish run succeeded within 5 minutes with a deployment_id not starting placeholder- (ruling of 27 Dec 2026)',
+    ]);
+  });
+
+  test("plan §8's items: each is proved by plain tests, or names the task it waits on", async () => {
+    const problems: string[] = [];
+    for (const [item, row] of Object.entries(GATE_ITEMS)) {
+      if (row.proof.length === 0 && row.pending === undefined) problems.push(`${item}: no proof`);
+      for (const proof of row.proof) {
+        const [path, title] = proof.split(' › ');
+        if (!path || !title || !(await testTitles(path)).has(title)) {
+          problems.push(`${item}: ${proof}`);
+        }
+      }
+    }
+    expect(problems).toEqual([]);
   });
 
   test('each proof is a plain, non-skipped test in the named file, and names its rule', async () => {

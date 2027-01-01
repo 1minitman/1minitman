@@ -119,7 +119,7 @@
     "plan": "execution/1MM-EXE-MOD-15-CMS-AND-PUBLIC-WEBSITE.md",
     "state": "API in progress",
     "since": "16 Dec 2026",
-    "openGaps": 5,
+    "openGaps": 6,
     "lastEntryBefore": "P-0005"
   },
   "MOD-16": {
