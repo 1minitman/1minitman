@@ -1,12 +1,5 @@
 import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
-import {
-  allowIdle,
-  enqueueNotification,
-  idleAllowanceMs,
-  STATEMENT_TIMEOUT_MS,
-  type Database,
-  type Tx,
-} from '@1minitman/db';
+import { enqueueNotification, type Database, type Tx } from '@1minitman/db';
 import { moderationCases } from '@1minitman/db/schema';
 import { sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
@@ -702,7 +695,10 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
      * Claims the case for `adminId`, who must be active and hold `cases.claim` with a scope that
      * covers it (422 otherwise), and tells them on the bell (`case.assigned`).
      */
-    assign(actor: CaseActor, caseId: string, adminId: string): Promise<CaseOutcome> {
+    async assign(actor: CaseActor, caseId: string, adminId: string): Promise<CaseOutcome> {
+      // P-1396 (TRX-1171): the target's scopes are read on the pool before the transaction opens,
+      // never while it holds the case; the transaction still decides by the target's status.
+      const targetScopes = await deps.scopesOf(adminId, 'cases.claim');
       return withAuditedAdminTx(database, actor.context, async (tx, audit) => {
         const row = await caseInScope(tx, actor, caseId, { lock: true });
         if (row.status !== 'queued' && row.status !== 'claimed') {
@@ -710,11 +706,7 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
         }
         const [target] = await tx.execute<{ status: string }>(sql`
           SELECT status::text AS status FROM admin_users WHERE id = ${adminId}::uuid`);
-        // P-1390: the scopes are read on another connection of the admin pool while this
-        // transaction waits; P-1396 reads them before it opens.
-        await allowIdle(tx, idleAllowanceMs(STATEMENT_TIMEOUT_MS.admin), 'scopes read on the pool');
-        const scopes =
-          target?.status === 'active' ? await deps.scopesOf(adminId, 'cases.claim') : [];
+        const scopes = target?.status === 'active' ? targetScopes : [];
         const covered = caseVisible(
           scopes,
           { kind: row.kind, status: 'claimed', country: row.country, claimedBy: adminId },

@@ -18,7 +18,8 @@ import { sql } from 'drizzle-orm';
 // has passed without the upgrade: what fits the member's role now comes back, the rest goes.
 // Another hide (moderation, the member's own) is never touched.
 // Then `lapse_choices` rows are deleted 90 days after their `hide_until` (MOD-10 plan §3.1:
-// "90 days after `hide_until`", [DD §10]), under the same hold check.
+// "90 days after `hide_until`", [DD §10]), under the same hold check, except the one choice a
+// coming lapse would still use (P-1398): the lapse re-stamps it, which restarts its clock.
 
 /** Members handled per pass. */
 export let PURGE_BATCH = 100;
@@ -155,6 +156,24 @@ export const runLapsePurge = async (
     DELETE FROM lapse_choices c
      WHERE c.hide_until + make_interval(days => ${CHOICE_RETENTION_DAYS}) <= ${at}::timestamptz
        AND NOT has_legal_hold('user', c.user_id) ${scoped}
+       -- P-1398 (TRX-1173; GAP-MOD10-127): the one choice apply_plan_lapse() would still use
+       -- waits for its lapse, however early it was saved: the latest saved for a subscription not
+       -- yet lapsed, in its current period, the member's latest on that plan. Older choices of
+       -- the same subscription (earlier periods, superseded saves) keep the normal clock.
+       AND NOT EXISTS (
+         SELECT 1 FROM subscriptions s
+          WHERE s.id = c.subscription_id AND s.lapsed_at IS NULL
+            AND s.status NOT IN ('lapsed', 'refunded', 'revoked')
+            AND c.saved_at IS NOT NULL AND c.saved_at >= s.current_period_start
+            AND NOT EXISTS (
+              SELECT 1 FROM lapse_choices n
+               WHERE n.user_id = c.user_id AND n.subscription_id = c.subscription_id
+                 AND n.from_plan = c.from_plan AND n.saved_at IS NOT NULL
+                 AND (n.saved_at, n.id) > (c.saved_at, c.id))
+            AND NOT EXISTS (
+              SELECT 1 FROM subscriptions l
+               WHERE l.user_id = s.user_id AND l.plan_code = c.from_plan
+                 AND (l.current_period_end, l.id) > (s.current_period_end, s.id)))
     RETURNING c.id::text AS id`;
   outcome.choicesDeleted = choices.length;
   return outcome;

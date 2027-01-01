@@ -175,6 +175,25 @@ describe.skipIf(!memberUrl || !ownerUrl)('the newsletter on PostgreSQL', () => {
     expect(await codeOf(store().unsubscribe('x'.repeat(43)))).toBe('not_found');
   });
 
+  test('P-1396: confirm reads its settings before the transaction opens, never inside it', async () => {
+    await signup(40);
+    const { token } = await mails(40);
+    const [login] = await database.sql<{ name: string }[]>`SELECT current_user AS name`;
+    let openDuring = -1;
+    const spied = store({
+      settings: async () => {
+        const [row] = await owner<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+           WHERE datname = current_database() AND usename = ${login!.name}
+             AND xact_start IS NOT NULL`;
+        openDuring = row!.n;
+        return { resendHours: 24, confirmDays: 7 };
+      },
+    });
+    expect(await spied.confirm(token!)).toMatchObject({ status: 'confirmed' });
+    expect(openDuring).toBe(0);
+  });
+
   test('the same address twice: one e-mail in 24 h, another after; confirmed and suppressed get none', async () => {
     await signup(2);
     await signup(2);

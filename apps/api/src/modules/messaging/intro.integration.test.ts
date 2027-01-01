@@ -75,9 +75,12 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
   };
   /** What the abuse rules were asked to read, in order (P-0804). */
   const checked: { surface: string; text: string }[] = [];
+  /** P-1396: run while the abuse check runs, to see what is open then and to race it. */
+  let duringCheck: (() => Promise<void>) | undefined;
   const abuse: AbuseRuleEvaluator = {
-    evaluate: (check) => {
+    evaluate: async (check) => {
       checked.push({ surface: check.surface, text: check.text });
+      if (duringCheck) await duringCheck();
       return Promise.resolve(
         verdict === 'clean'
           ? { matches: [], blocked: false }
@@ -486,6 +489,43 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
       expect(row!.verdict).toBe('warned');
     } finally {
       verdict = 'clean';
+    }
+  });
+
+  test('P-1396: the abuse check runs with no transaction open; a block landing during it refuses the send', async () => {
+    double = presenceDouble();
+    const [login] = await database.sql<{ name: string }[]>`SELECT current_user AS name`;
+    // While the check runs, no member-login session of this database sits in a transaction.
+    const i = await live();
+    let openDuring = -1;
+    duringCheck = async () => {
+      const [row] = await admin.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM pg_stat_activity
+         WHERE datname = current_database() AND usename = ${login!.name}
+           AND xact_start IS NOT NULL`);
+      openDuring = row!.n;
+    };
+    try {
+      await service().message(i.a, i.id, { kind: 'text', body: 'Hello' }, 'en');
+      expect(openDuring).toBe(0);
+      // A block between the check and the send: the second transaction checks again and refuses,
+      // and nothing is sent, as when the block came first.
+      const raced = await live();
+      duringCheck = async () => {
+        await admin.db.execute(sql`
+          INSERT INTO blocks (blocker_id, blocked_id, surface)
+          VALUES (${raced.b}::uuid, ${raced.a}::uuid, 'chat_actions')`);
+      };
+      const before = checked.length;
+      expect(
+        await refusal(service().message(raced.a, raced.id, { kind: 'text', body: 'Hi' }, 'en')),
+      ).toBe('conversation_not_live');
+      expect(checked.length).toBe(before + 1);
+      const [none] = await admin.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM intro_messages WHERE intro_session_id = ${raced.id}::uuid`);
+      expect(none!.n).toBe(0);
+    } finally {
+      duringCheck = undefined;
     }
   });
 

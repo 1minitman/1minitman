@@ -312,6 +312,7 @@ import {
   postgresPreferencesStore,
   postgresProfileStore,
   createVariantSigner,
+  VARIANT_URL_SETTINGS,
 } from './modules/member-profile';
 import {
   createMemberPlanChoices,
@@ -548,6 +549,7 @@ const listSetting = liveSettings.register({
   ...BLOCKED_BY_MANY_SETTINGS,
 });
 const redisSetting = liveSettings.register(REDIS_SETTINGS);
+const variantUrlSetting = liveSettings.register(VARIANT_URL_SETTINGS);
 // P-1006 (TRX-782): the request-path Redis commands' timeout, read at each command (the Redis
 // adapters below are all built after this line). The seen-events, deck and pending-phone stores
 // keep their own larger values as floors.
@@ -1164,7 +1166,8 @@ const profilePreferences = createPreferencesService({
 const variantSigner = exportsStorage
   ? createVariantSigner({
       storage: exportsStorage,
-      ttlSeconds: () => platformConfig.remoteConfig.getOr('media.variant_url_ttl_seconds', 300),
+      // P-1396: from the live snapshot, so a signature inside a transaction does no I/O.
+      ttlSeconds: () => Promise.resolve(variantUrlSetting['media.variant_url_ttl_seconds']()),
     })
   : undefined;
 // MOD-12-API-02/03: the Groups reads, shared by the create path's answer.
