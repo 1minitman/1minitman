@@ -19,7 +19,7 @@ import {
   storeBuy,
   storePackageFor,
   storeProviderFor,
-  storeTrialDays,
+  storeTrialPeriod,
   storeTrialEligible,
   useStoreMember,
   type BuyOutcome,
@@ -83,13 +83,13 @@ export default function Pay() {
       // and this store account can still have it. Its length is the store's, which is what runs.
       if (trialOffer && eligibility.data?.eligible) {
         const trial = await storePackageFor(plan, plans.data!, Platform.OS, true);
-        const days = trial ? storeTrialDays(trial.product) : null;
-        if (trial && days && (await storeTrialEligible(trial.product))) {
-          return { pack: trial, trialDays: days };
+        const period = trial ? storeTrialPeriod(trial.product) : null;
+        if (trial && period && (await storeTrialEligible(trial.product))) {
+          return { pack: trial, trial: period };
         }
       }
       const plain = await storePackageFor(plan, plans.data!);
-      return plain ? { pack: plain, trialDays: null } : null;
+      return plain ? { pack: plain, trial: null } : null;
     },
     enabled: plans.data !== undefined && trialKnown && buyer !== null,
   });
@@ -159,9 +159,10 @@ export default function Pay() {
     return (
       <View className="gap-4">
         <Text variant="h3" testID="pay.price">
-          {pack.data.trialDays !== null
+          {pack.data.trial !== null
             ? fillMessage(t('billing.pay.trial'), {
-                days: pack.data.trialDays,
+                unit: pack.data.trial.unit,
+                count: pack.data.trial.count,
                 price: pack.data.pack.product.priceString,
               })
             : fillMessage(t('billing.pay.price'), { price: pack.data.pack.product.priceString })}
@@ -202,7 +203,7 @@ export default function Pay() {
               t(
                 phase.kind === 'declined'
                   ? 'billing.pay.tryAgain'
-                  : pack.data.trialDays !== null
+                  : pack.data.trial !== null
                     ? 'billing.pay.startTrial'
                     : 'billing.pay.buy',
               ),
