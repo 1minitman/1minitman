@@ -3095,6 +3095,8 @@ export interface components {
         AdminCmsPreviewLink: {
             token: string;
             path: string;
+            /** Format: uri */
+            url?: string;
             /** Format: date-time */
             expires_at: string;
         };
