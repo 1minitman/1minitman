@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import PartnerPreferences from '@/app/upgrade/preferences';
+import { useConfigStore } from '@/lib/config';
 import { filterCalls, type Preferences } from '@/lib/filters';
 import { useNetworkStore } from '@/lib/network';
 import { profileCalls } from '@/lib/profile';
@@ -103,6 +104,28 @@ test('a small pool suggests relaxing a filter (few, under 10)', async () => {
   await show();
   expect(await screen.findByTestId('p3.meter.count')).toHaveTextContent('Fewer than 5 specs match');
   expect(screen.getByTestId('p3.meter.relax')).toHaveTextContent(/relaxing a filter/);
+});
+
+describe('the relax line from preferences.pool_low_threshold (P-1408, GAP-MOD04-05)', () => {
+  afterEach(() => useConfigStore.setState({ config: null }));
+
+  test('follows the key: "About 40" is under a threshold of 50', async () => {
+    useConfigStore.setState({
+      config: { config: { 'preferences.pool_low_threshold': 50 } } as never,
+    });
+    await show();
+    expect(await screen.findByTestId('p3.meter.count')).toHaveTextContent('About 40 specs match');
+    expect(screen.getByTestId('p3.meter.relax')).toBeOnTheScreen();
+  });
+
+  test('an invalid value (0) reads as 10: "About 40" suggests nothing', async () => {
+    useConfigStore.setState({
+      config: { config: { 'preferences.pool_low_threshold': 0 } } as never,
+    });
+    await show();
+    expect(await screen.findByTestId('p3.meter.count')).toHaveTextContent('About 40 specs match');
+    expect(screen.queryByTestId('p3.meter.relax')).toBeNull();
+  });
 });
 
 test('an invalid range turns Save off and says why; offline, Save is off', async () => {

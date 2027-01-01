@@ -9,7 +9,7 @@ import {
   PreferencesSchema,
 } from '@1minitman/contracts';
 import { useEffect, useRef, useState } from 'react';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { api, parseResponse } from './api';
 import { toAppError, waitEndsAt } from './errors';
 
@@ -76,13 +76,16 @@ const LANGUAGE_PAGES_MAX = 10;
 export { PREFERENCE_LANGUAGES_MAX };
 
 /**
- * P3's meter suggests relaxing a filter below this many matches. No config key holds it
- * (GAP-MOD04-05), so it is the plan's 10 here. With the rounded count, that is `few`, 0 or 5.
+ * P3's meter suggests relaxing a filter below this many matches: the public remote-config key
+ * `preferences.pool_low_threshold` (P-1408, TRX-1183; GAP-MOD04-05), with the plan's 10 when it
+ * is not set or not a whole number from 1 to 100. With the rounded count, 10 means `few`, 0 or 5.
  */
+export const POOL_LOW_THRESHOLD_KEY = 'preferences.pool_low_threshold';
 export const POOL_RELAX_BELOW = 10;
+export const PoolLowThresholdSchema = z.number().int().min(1).max(100);
 
-export const relaxSuggested = (answer: DiscoveryCount) =>
-  !answer.more && (answer.few || answer.count < POOL_RELAX_BELOW);
+export const relaxSuggested = (answer: DiscoveryCount, below: number = POOL_RELAX_BELOW) =>
+  !answer.more && (answer.few || answer.count < below);
 
 export const createFilterCalls = (client: FiltersClient): FilterCalls => ({
   read: async () => parseResponse(PreferencesSchema, (await client.GET('/v1/me/preferences')).data),

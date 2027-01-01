@@ -2033,6 +2033,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 600,
     group: 'platform',
   },
+  'preferences.pool_low_threshold': {
+    valueType: 'int',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: 'matches',
+    min: 1,
+    max: 100,
+    group: 'discovery',
+  },
   'presence.auto_away_minutes': {
     valueType: 'int',
     isPublic: true,
@@ -2157,6 +2166,15 @@ export const REMOTE_CONFIG_KEYS = {
     unit: 'events',
     min: 10,
     max: 1000,
+    group: 'realtime',
+  },
+  'realtime.poll_seconds': {
+    valueType: 'int',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: 'seconds',
+    min: 5,
+    max: 120,
     group: 'realtime',
   },
   'realtime.socket_frames_per_minute': {
