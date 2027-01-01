@@ -28,6 +28,7 @@ import {
   startPollLoop,
 } from './platform/run-requests';
 import { beat } from './platform/heartbeat';
+import { siteDeployerState } from './site/placeholders';
 import { publishTimeoutMs, refreshPublishTimeout } from './platform/redis-timeouts';
 import { startRunner } from './platform/runner';
 import { createExclusiveLock } from './platform/exclusive-lock';
@@ -158,7 +159,13 @@ const heartbeat = redis
       name: 'worker_heartbeat',
       intervalMs: WORKER_HEARTBEAT_INTERVAL_MS,
       logger,
-      pass: () => beat(redis, { version: env.APP_VERSION, timeoutMs: publishTimeoutMs }),
+      pass: () =>
+        beat(redis, {
+          version: env.APP_VERSION,
+          timeoutMs: publishTimeoutMs,
+          // P-1426 (TRX-1201): what site.publish would get, as A29 shows it.
+          siteDeployer: () => siteDeployerState(database),
+        }),
     })
   : null;
 const alerts = redis

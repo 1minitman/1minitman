@@ -44,6 +44,38 @@ describe('the worker heartbeat (P-1087)', () => {
     expect(stored.version).toHaveLength(64);
   });
 
+  // P-1426 (TRX-1201): the beat says what site.publish's deployer is; a check that fails or hangs
+  // leaves it out, and the beat is still written.
+  test('P-1426: site_deployer is carried when the check answers, left out when it fails or hangs', async () => {
+    const at = Date.parse('2027-01-01T12:00:00.000Z');
+    const configured = recording();
+    expect(
+      await beat(configured.redis, {
+        version: '1',
+        timeoutMs: 1000,
+        now: () => at,
+        siteDeployer: () => Promise.resolve('configured'),
+      }),
+    ).toEqual({ at: '2027-01-01T12:00:00.000Z', version: '1', site_deployer: 'configured' });
+    expect(WorkerHeartbeatSchema.parse(JSON.parse(configured.calls[0]![1][1]!))).toMatchObject({
+      site_deployer: 'configured',
+    });
+    for (const check of [
+      () => Promise.reject(new Error('database down')),
+      () => new Promise<never>(() => {}),
+    ]) {
+      const { calls, redis } = recording();
+      const value = await beat(redis, {
+        version: '1',
+        timeoutMs: 20,
+        now: () => at,
+        siteDeployer: check as never,
+      });
+      expect(value).toEqual({ at: '2027-01-01T12:00:00.000Z', version: '1' });
+      expect(calls).toHaveLength(1);
+    }
+  });
+
   test('a Redis that does not answer fails the beat within the timeout', async () => {
     const { redis } = recording(() => new Promise(() => {}));
     await expect(beat(redis, { version: 'test', timeoutMs: 20 })).rejects.toThrow(

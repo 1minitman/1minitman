@@ -4,7 +4,11 @@ import { workerHealthRoute } from '@1minitman/contracts/routes';
 import { createApp } from '../../app';
 import { testAppDeps } from '../../platform/observability/test-support';
 import { createCheckReadiness } from './application/check-readiness';
-import { createCheckWorker, workerProbe } from './application/check-worker';
+import {
+  createCheckWorker,
+  createSiteDeployerCheck,
+  workerProbe,
+} from './application/check-worker';
 import type { DependencyProbe } from './domain/dependency-probe';
 
 // P-1087 (TRX-863): the worker's heartbeat on `GET /health/worker` (fresh, stale, missing,
@@ -141,5 +145,38 @@ describe('/ready with the worker and the migrations (P-1087)', () => {
         },
       },
     });
+  });
+});
+
+// P-1426 (TRX-1201): the website deployer state A29's runs list shows, from the worker's heartbeat.
+describe('the site deployer from the heartbeat (P-1426)', () => {
+  const check = (raw: string | null | Error) =>
+    createSiteDeployerCheck(
+      () => (raw instanceof Error ? Promise.reject(raw) : Promise.resolve(raw)),
+      () => NOW,
+    )();
+  const withDeployer = (secondsAgo: number, state?: string) =>
+    JSON.stringify({
+      ...JSON.parse(beat(secondsAgo)),
+      ...(state ? { site_deployer: state } : {}),
+    });
+
+  test('configured only on a fresh heartbeat that says so', async () => {
+    expect(await check(withDeployer(10, 'configured'))).toBe(true);
+    expect(await check(withDeployer(WORKER_HEARTBEAT_STALE_SECONDS, 'configured'))).toBe(true);
+  });
+
+  test('not configured: the placeholder, a stale or missing heartbeat, one that does not say, an unreadable one, Redis failing', async () => {
+    expect(
+      await Promise.all([
+        check(withDeployer(10, 'placeholder')),
+        check(withDeployer(WORKER_HEARTBEAT_STALE_SECONDS + 1, 'configured')),
+        check(null),
+        check(withDeployer(10)),
+        check('not json'),
+        check(withDeployer(10, 'sometimes')),
+        check(new Error('redis down')),
+      ]),
+    ).toEqual([false, false, false, false, false, false, false]);
   });
 });

@@ -1,4 +1,5 @@
 import type { Database } from '@1minitman/db';
+import type { SiteDeployerState } from '@1minitman/contracts';
 import { cloudflarePagesDeployer, type Fetch } from './cloudflare-pages';
 import {
   SiteDeployPlaceholderError,
@@ -89,6 +90,31 @@ export interface SiteDeployerSourceOptions {
   zoneId?: (database: Database) => Promise<string | null>;
 }
 
+type Env = Record<string, string | undefined>;
+
+/** Every SITE_DEPLOYER_ENV value, trimmed, or null while any is missing. */
+const deployerSettings = (env: Env): Record<(typeof SITE_DEPLOYER_ENV)[number], string> | null => {
+  const value = (name: string) => env[name]?.trim() || undefined;
+  const settings = Object.fromEntries(SITE_DEPLOYER_ENV.map((name) => [name, value(name)]));
+  return SITE_DEPLOYER_ENV.every((name) => settings[name] !== undefined)
+    ? (settings as Record<(typeof SITE_DEPLOYER_ENV)[number], string>)
+    : null;
+};
+
+/**
+ * P-1426 (TRX-1201): what `createSiteDeployerSource` would give a run now: `configured` when every
+ * SITE_DEPLOYER_ENV name and the zone id are set, else `placeholder`. The worker's heartbeat
+ * carries it, so A29's runs list says what the worker actually has; the same test the source
+ * makes, so the two never disagree.
+ */
+export const siteDeployerState = async (
+  database: Database,
+  options: Pick<SiteDeployerSourceOptions, 'env' | 'zoneId'> = {},
+): Promise<SiteDeployerState> => {
+  if (!deployerSettings(options.env ?? process.env)) return 'placeholder';
+  return (await (options.zoneId ?? readCloudflareZoneId)(database)) ? 'configured' : 'placeholder';
+};
+
 /**
  * The deployer for each run, read when it starts: the real Cloudflare Pages adapter when every
  * SITE_DEPLOYER_ENV name and the zone id are set, else the placeholder (one per APP_ENV).
@@ -101,8 +127,8 @@ export const createSiteDeployerSource = (
     const env = options.env ?? process.env;
     const appEnv = env.APP_ENV?.trim() || 'local';
     const value = (name: string) => env[name]?.trim() || undefined;
-    const settings = Object.fromEntries(SITE_DEPLOYER_ENV.map((name) => [name, value(name)]));
-    if (SITE_DEPLOYER_ENV.every((name) => settings[name] !== undefined)) {
+    const settings = deployerSettings(env);
+    if (settings) {
       const zoneId = await (options.zoneId ?? readCloudflareZoneId)(database);
       if (zoneId) {
         const accessClientId = value('CF_ACCESS_CLIENT_ID');

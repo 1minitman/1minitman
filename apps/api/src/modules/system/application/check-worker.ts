@@ -42,6 +42,34 @@ export const createCheckWorker =
 
 export type CheckWorker = ReturnType<typeof createCheckWorker>;
 
+/**
+ * P-1426 (TRX-1201): whether the worker's `site.publish` has the real website deployer, as its
+ * newest heartbeat says (`site_deployer`). Only a fresh heartbeat that says `configured` counts: a
+ * stale, missing or unreadable one, or one from a worker that does not say, is not configured. A29's
+ * runs list shows it. Never throws: Redis failing reads as not configured.
+ */
+export const createSiteDeployerCheck =
+  (read: () => Promise<string | null>, now: () => number = Date.now) =>
+  async (): Promise<boolean> => {
+    let raw: string | null;
+    try {
+      raw = await read();
+    } catch {
+      return false;
+    }
+    if (raw === null) return false;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return false;
+    }
+    const beat = WorkerHeartbeatSchema.safeParse(parsed);
+    if (!beat.success) return false;
+    const ageSeconds = Math.max(0, Math.floor((now() - Date.parse(beat.data.at)) / 1000));
+    return ageSeconds <= WORKER_HEARTBEAT_STALE_SECONDS && beat.data.site_deployer === 'configured';
+  };
+
 /** The heartbeat as a readiness probe: shown in `/ready` for information only. */
 export const workerProbe = (checkWorker: CheckWorker): DependencyProbe => ({
   name: 'worker',

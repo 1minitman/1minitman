@@ -1,7 +1,11 @@
 // Public face of the module: other code imports from here, never from inner folders.
 export { createCheckReadiness } from './application/check-readiness';
 export type { CheckReadiness } from './application/check-readiness';
-export { createCheckWorker, workerProbe } from './application/check-worker';
+export {
+  createCheckWorker,
+  createSiteDeployerCheck,
+  workerProbe,
+} from './application/check-worker';
 export type { CheckWorker } from './application/check-worker';
 export {
   migrationsProbe,
