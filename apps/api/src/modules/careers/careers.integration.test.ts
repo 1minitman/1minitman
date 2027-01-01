@@ -10,6 +10,7 @@ import { startLocalS3 } from '@1minitman/storage/testing';
 import type { AuditContext } from '../admin-access';
 import { postgresApplicationsStore, postgresApplyStore } from '.';
 import { NAME_PARAM_COLUMN, RECIPIENT_COLUMN } from './infrastructure/apply-store';
+import { sql } from 'drizzle-orm';
 
 // MOD-15-API-09 part a (P-0859; TRX-633; MOD-15 rule 20) on PostgreSQL. The apply store runs as
 // the member and public API login through 0260's definer: a live, open job takes an application
@@ -35,6 +36,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)('careers on PostgreSQL (P-
   const signed: unknown[] = [];
   /** What the fake store holds in quarantine, by key: P-1053 checks it before a CV opens. */
   const stored = new Map<string, { bytes: number; sha256: string }>();
+  const hooks: { duringDigest?: () => Promise<void> } = {};
   const storage = {
     presignDownload: (ref: unknown, options: unknown) => {
       signed.push({ ref, options });
@@ -46,7 +48,9 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)('careers on PostgreSQL (P-
         object ? { bytes: object.bytes, contentType: 'application/pdf', etag: '"e"' } : null,
       );
     },
-    digest: (ref: { key: string }) => {
+    digest: async (ref: { key: string }) => {
+      // P-1394: run while the object is hashed, to see what is open then or to change things.
+      if (hooks.duringDigest) await hooks.duringDigest();
       const object = stored.get(ref.key);
       return Promise.resolve(
         object
@@ -329,6 +333,46 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)('careers on PostgreSQL (P-
     expect(
       await refusal(postgresApplicationsStore(admin, null).openCv(context('no storage'), app!.id)),
     ).toBe('dependency_unavailable:');
+  });
+
+  test('P-1394: the CV is hashed with no transaction open; a scan record changed meanwhile keeps it closed', async () => {
+    const jobId = await job();
+    const cvId = await cv();
+    const { reference } = await applyStore().apply(
+      input(jobId, cvId, `p1394.${run}@example.test`),
+      quiet,
+    );
+    const [app] = await owner<{ id: string }[]>`
+      SELECT id::text AS id FROM job_applications WHERE reference = ${reference}`;
+    const store = postgresApplicationsStore(admin, storage);
+    const open: number[] = [];
+    hooks.duringDigest = async () => {
+      const [row] = (await admin.db.execute(sql`
+        SELECT count(*)::int AS n FROM pg_stat_activity
+         WHERE datname = current_database() AND usename = current_user
+           AND xact_start IS NOT NULL AND pid <> pg_backend_pid()`)) as unknown as { n: number }[];
+      open.push(row!.n);
+    };
+    try {
+      await store.openCv(context('reviewing the CV'), app!.id);
+      expect(open).toEqual([0]);
+      // The upload's recorded hash changes while the object is hashed: what was checked is not what
+      // would be signed, so the CV stays closed and nothing is audited for this open.
+      hooks.duringDigest = async () => {
+        await owner`UPDATE web_uploads SET sha256 = sha256(sha256) WHERE id = ${cvId}::uuid`;
+      };
+      signed.length = 0;
+      expect(await refusal(store.openCv(context('again'), app!.id))).toBe(
+        'media_not_ready:The stored CV is not the file that was scanned; it stays closed.',
+      );
+      expect(signed).toEqual([]);
+      const [audits] = await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM admin_audit_log
+         WHERE target_id = ${app!.id} AND action = 'cms.application.cv_open'`;
+      expect(audits!.n).toBe(1);
+    } finally {
+      hooks.duringDigest = undefined;
+    }
   });
 
   // P-1053 (TRX-829): the object is checked against the scan's record before each open, through

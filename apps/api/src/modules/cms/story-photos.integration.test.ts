@@ -45,24 +45,27 @@ const memoryStorage = () => {
   const objects = new Map<string, Uint8Array>();
   const name = (ref: ObjectRef) => `${ref.bucket}/${ref.key}`;
   const failCopy = new Set<string>();
+  /** P-1394: deletes of these keys fail. */
+  const failDelete = new Set<string>();
   const deleted: string[] = [];
+  /** P-1394: run inside each copy and delete, to see what is open then or to change things. */
+  const hooks: { onCall?: () => Promise<void> } = {};
   const storage = {
-    copy: (from: ObjectRef, to: ObjectRef) => {
-      if (failCopy.has(from.key)) {
-        return Promise.reject(new ProblemError('dependency_unavailable'));
-      }
+    copy: async (from: ObjectRef, to: ObjectRef) => {
+      if (hooks.onCall) await hooks.onCall();
+      if (failCopy.has(from.key)) throw new ProblemError('dependency_unavailable');
       const found = objects.get(name(from));
-      if (!found) return Promise.reject(new ProblemError('not_found'));
+      if (!found) throw new ProblemError('not_found');
       objects.set(name(to), found);
-      return Promise.resolve();
     },
-    delete: (ref: ObjectRef) => {
+    delete: async (ref: ObjectRef) => {
+      if (hooks.onCall) await hooks.onCall();
+      if (failDelete.has(ref.key)) throw new ProblemError('dependency_unavailable');
       deleted.push(name(ref));
       objects.delete(name(ref));
-      return Promise.resolve();
     },
   } as unknown as ObjectStorage;
-  return { storage, objects, failCopy, deleted };
+  return { storage, objects, failCopy, failDelete, deleted, hooks };
 };
 
 describe.skipIf(!url)('P-1187: a story share’s photos promoted into its story', () => {
@@ -674,6 +677,8 @@ describe.skipIf(!url)('P-1187: a story share’s photos promoted into its story'
     expect(await promotedFrom([a])).toEqual([]);
     expect(store.objects.has(`quarantine/${stored!.storage_key}`)).toBe(false);
     expect(store.objects.has(`variants/cms/${first}/w640.webp`)).toBe(false);
+    // P-1394: both objects went after the commit, so none is left for the worker's retry.
+    expect(await listedDeletions(first!)).toEqual([]);
     const rows = await audits(story.id, 'cms.story.photos_unpromote');
     expect(rows).toHaveLength(1);
     expect(rows[0]!.after).toMatchObject({ photo_ids: [second], upload_id: a });
@@ -684,6 +689,102 @@ describe.skipIf(!url)('P-1187: a story share’s photos promoted into its story'
     mediaIds.push(fresh);
     expect(fresh).not.toBe(first);
     expect((again.story as Json).photo_ids).toEqual([second, fresh]);
+  });
+
+  /** P-1394: the objects of library item `id` listed for the worker's retry, by bucket. */
+  const listedDeletions = async (id: string) =>
+    (
+      (await database.db.execute(sql`
+        SELECT bucket, attempts FROM media_object_deletions
+         WHERE storage_key LIKE ${`cms/${id}/%`} ORDER BY bucket`)) as unknown as {
+        bucket: string;
+        attempts: number;
+      }[]
+    ).map((row) => ({ ...row }));
+  /** How many admin-login sessions are inside a transaction now (this one excepted). */
+  const openAdminTx = async () => {
+    const [row] = (await database.db.execute(sql`
+      SELECT count(*)::int AS n FROM pg_stat_activity
+       WHERE datname = current_database() AND usename = current_user
+         AND xact_start IS NOT NULL AND pid <> pg_backend_pid()`)) as unknown as { n: number }[];
+    return row!.n;
+  };
+
+  test('P-1394: the copies run with no transaction open; a story changed while they run is refused, the copies discarded, nothing written', async () => {
+    const story = await newStory();
+    const submission = await share();
+    const [a, b] = [await photo(submission), await photo(submission)];
+    const open: number[] = [];
+    store.hooks.onCall = async () => {
+      open.push(await openAdminTx());
+    };
+    try {
+      const done = await ok(await promote(story.id, story.etag, [a]));
+      mediaIds.push(...(done.items as Json[]).map((i) => String(i.id)));
+      expect(open.length).toBeGreaterThanOrEqual(1);
+      expect(open.every((n) => n === 0)).toBe(true);
+      // While the next copy runs, the story is edited elsewhere: the writing transaction's checks
+      // refuse it, and the copy made for it is deleted again.
+      const etag = String((done.story as Json).etag);
+      store.hooks.onCall = async () => {
+        store.hooks.onCall = undefined;
+        await database.db.execute(sql`
+          UPDATE stories SET title = title || ' (edited)', version = version + 1, updated_at = now()
+           WHERE id = ${story.id}::uuid`);
+      };
+      const before = new Set(store.objects.keys());
+      const res = await promote(story.id, etag, [b]);
+      expect([409, 412]).toContain(res.status);
+      expect([...store.objects.keys()].filter((k) => !before.has(k))).toEqual([]);
+      expect(await promotedFrom([b])).toEqual([]);
+    } finally {
+      store.hooks.onCall = undefined;
+    }
+  });
+
+  test('P-1394: unpromote deletes the objects after its commit; one that fails stays listed for the worker', async () => {
+    const story = await newStory();
+    const submission = await share();
+    const [a] = [await photo(submission)];
+    const done = await ok(await promote(story.id, story.etag, [a]));
+    const id = String((done.items as Json[])[0]!.id);
+    mediaIds.push(id);
+    const variant = `cms/${id}/w640.webp`;
+    await database.db.execute(sql`
+      UPDATE media_library
+         SET processed_at = now(),
+             renditions = ${JSON.stringify([{ key: variant, mime: 'image/webp', bytes: 3 }])}::jsonb
+       WHERE id = ${id}::uuid`);
+    store.objects.set(`variants/${variant}`, JPEG);
+    store.failDelete.add(variant);
+    const open: number[] = [];
+    store.hooks.onCall = async () => {
+      open.push(await openAdminTx());
+    };
+    try {
+      const removed = await ok(
+        await call(
+          editor,
+          'DELETE',
+          `/cms/stories/${story.id}/photos/${id}`,
+          { reason },
+          String((done.story as Json).etag),
+        ),
+      );
+      expect(removed.photo_ids).toEqual([]);
+      // The row and audit committed; the deletes ran after, with no transaction open.
+      expect(open.every((n) => n === 0)).toBe(true);
+      expect(await promotedFrom([a])).toEqual([]);
+      expect(await audits(story.id, 'cms.story.photos_unpromote')).toHaveLength(1);
+      // The original went and its row with it; the failed variant stays, listed for the worker.
+      expect(store.objects.has(`variants/${variant}`)).toBe(true);
+      expect(await listedDeletions(id)).toEqual([{ bucket: 'variants', attempts: 0 }]);
+    } finally {
+      store.hooks.onCall = undefined;
+      store.failDelete.delete(variant);
+      await database.db.execute(sql`
+        DELETE FROM media_object_deletions WHERE storage_key LIKE ${`cms/${id}/%`}`);
+    }
   });
 
   test('rule b: PATCH refuses a photo not promoted for the story (another story’s, or a library image); a reorder of its own passes; publish refuses one set behind its back', async () => {

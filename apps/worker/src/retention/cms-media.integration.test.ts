@@ -177,6 +177,8 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge cms-media
     keptLive: 0,
     purgedAbandoned: 0,
     keptAttached: 0,
+    retriedDeleted: 0,
+    retryFailed: 0,
   };
 
   /**
@@ -357,6 +359,60 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge cms-media
     // With storage back, the next run purges it.
     expect(await purge([file.id])).toEqual({ ...ZERO, purgedWithdrawn: 1 });
     expect(await state(file)).toEqual(GONE);
+  });
+
+  test('P-1394 (0373): a listed object is deleted and its row goes; a failure counts an attempt and keeps the row', async () => {
+    const id = crypto.randomUUID();
+    const key = `cms/${id}/story-photo-1.jpg`;
+    const variant = `cms/${id}/w640.webp`;
+    s3.seed('media-quarantine', key, Uint8Array.from([1]), 'image/jpeg');
+    s3.seed('media-variants', variant, Uint8Array.from([2]), 'image/webp');
+    const listed = await owner<{ id: string }[]>`
+      INSERT INTO media_object_deletions (bucket, storage_key, source)
+      VALUES ('quarantine', ${key}, 'story_photo_unpromote'),
+             ('variants', ${variant}, 'story_photo_unpromote')
+      RETURNING id::text AS id`;
+    const ids = listed.map((row) => row.id);
+    const rows = async () =>
+      owner<{ attempts: number; tried: boolean }[]>`
+        SELECT attempts, last_attempt_at IS NOT NULL AS tried FROM media_object_deletions
+         WHERE id = ANY (${lit(ids)}::uuid[]) ORDER BY bucket`;
+    const retry = (over: MediaTargets = targets) =>
+      withRemoteConfigForTest(
+        { [STORY_WITHDRAWN_MEDIA_HOURS_KEY]: 24, [CMS_ARCHIVED_MEDIA_DAYS_KEY]: null },
+        () =>
+          purgeCmsMedia(worker, over, {
+            onlyMediaIds: [],
+            onlyDeletionIds: ids,
+            batchSize: 10,
+            deleteTimeoutMs: 1_000,
+          }),
+      );
+    try {
+      // Storage unreachable: each delete fails, is counted, and its row stays with one attempt.
+      const unreachable = { ...target('media-quarantine'), endpoint: 'http://127.0.0.1:9' };
+      const down = await retry({
+        quarantine: unreachable,
+        originals: unreachable,
+        variants: unreachable,
+      });
+      expect([down.retriedDeleted, down.retryFailed]).toEqual([0, 2]);
+      expect([...(await rows())]).toEqual([
+        { attempts: 1, tried: true },
+        { attempts: 1, tried: true },
+      ]);
+      expect(s3.objects.has(`media-quarantine/${key}`)).toBe(true);
+      // Storage back: both objects go, and so do their rows.
+      const up = await retry();
+      expect([up.retriedDeleted, up.retryFailed]).toEqual([2, 0]);
+      expect([...(await rows())]).toEqual([]);
+      expect(s3.objects.has(`media-quarantine/${key}`)).toBe(false);
+      expect(s3.objects.has(`media-variants/${variant}`)).toBe(false);
+      // A test scope without deletion ids retries none (the suites share the table).
+      expect((await purge([])).retriedDeleted).toBe(0);
+    } finally {
+      await owner`DELETE FROM media_object_deletions WHERE id = ANY (${lit(ids)}::uuid[])`;
+    }
   });
 
   test('GAP-MOD15-34: the website CDN copy is purged by the item prefix before the row; the placeholder skips it; an unavailable host keeps the row', async () => {
