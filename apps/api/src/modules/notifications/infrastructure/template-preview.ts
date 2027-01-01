@@ -1,5 +1,5 @@
 import { maskEmail } from '@1minitman/contracts';
-import type { Database, Tx } from '@1minitman/db';
+import { allowIdle, vendorIdleMs, type Database, type Tx } from '@1minitman/db';
 import { SenderError, type EmailSender } from '@1minitman/messaging';
 import { sql } from 'drizzle-orm';
 import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
@@ -169,6 +169,8 @@ export const createTemplatePreview = (deps: {
             plain: ['locale', 'channel', 'sent_to'],
           });
           // Sent last: a refused audit sends nothing; a failed send rolls the audit back.
+          // P-1390: the e-mail vendor call runs inside this transaction; P-1394 moves it out.
+          await allowIdle(tx, vendorIdleMs('vendors.default.timeout_ms'), 'test e-mail send');
           try {
             await deps.email.send({
               to: admin.email,

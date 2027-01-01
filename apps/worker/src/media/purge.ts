@@ -1,4 +1,4 @@
-import { withWorkerTx, type Database } from '@1minitman/db';
+import { allowIdle, withWorkerTx, type Database } from '@1minitman/db';
 import { deleteObject } from '@1minitman/storage';
 import { sql, type SQL } from 'drizzle-orm';
 import { readWholeSetting } from '../config/settings';
@@ -12,6 +12,13 @@ import {
   type MediaStorage,
   type MediaTargets,
 } from './settings';
+
+/**
+ * P-1390: the purges delete their objects from R2 inside the transaction that holds the row, and
+ * those deletes have no timeout of their own: only the job's expiry (pg-boss's default, 15 minutes)
+ * bounds them. P-1393 deletes the objects after the row's transaction instead.
+ */
+const PURGE_DELETES_IDLE_MS = 15 * 60_000;
 
 // The media part of `retention.purge` (MOD-04-WRK-02, TRX-207; MOD-04 plan §3.1, §4.2;
 // [TR §16.1]): soft-deleted media past `purge_after`, and prompt answers removed more than 30 days
@@ -171,6 +178,7 @@ const purgeAsset = async (
        FOR UPDATE SKIP LOCKED`)) as unknown as AssetRow[];
     if (!row) return false;
     const options = signal ? { signal } : {};
+    await allowIdle(tx, PURGE_DELETES_IDLE_MS, 'R2 deletes before the row goes');
     await deleteObject(targets.quarantine, row.storage_key, options);
     if (row.kind === 'evidence') {
       await deleteEvidenceObject(
@@ -273,6 +281,7 @@ const abandonUploads = async (
            WHERE m.id = ${id}::uuid AND ${due} AND ${notHeld}
            FOR UPDATE SKIP LOCKED`)) as unknown as { storage_key: string }[];
         if (!row) return false;
+        await allowIdle(tx, PURGE_DELETES_IDLE_MS, 'R2 delete before the row changes');
         await deleteObject(targets.quarantine, row.storage_key, signal ? { signal } : {});
         await tx.execute(sql`
           UPDATE media_assets

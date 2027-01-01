@@ -1,4 +1,4 @@
-import { enqueueNotification, type Database } from '@1minitman/db';
+import { allowIdle, enqueueNotification, vendorIdleMs, type Database } from '@1minitman/db';
 import type { AdminInvestorGrant, AppLocale, Environment } from '@1minitman/contracts';
 import { TEMPLATE_COPY } from '@1minitman/i18n';
 import { sql } from 'drizzle-orm';
@@ -167,6 +167,8 @@ export const postgresGrantsStore = (deps: {
                   ${bytes(tokenHash(token))}::sha256_hash)
           RETURNING id::text AS id`)) as unknown as { id: string }[];
         const id = made!.id;
+        // P-1390: the two seals below may each call KMS (a new data key) inside this transaction.
+        await allowIdle(tx, vendorIdleMs('vendors.aws.timeout_ms', 2), 'address and token seals');
         await enqueueNotification(tx, {
           templateCode: 'W09',
           recipient: {

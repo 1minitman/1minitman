@@ -3,12 +3,16 @@ import { sql } from 'drizzle-orm';
 import { createDatabase, STATEMENT_TIMEOUT_MS, type Database } from './client';
 import { databaseReady, withSharedTablesLock } from './test-env';
 import {
+  allowIdle,
+  IDLE_MARGIN_MS,
+  idleAllowanceMs,
   TransactionContextError,
+  type Tx,
   withAdminTx,
   withMemberTx,
   withWorkerTx,
-  type Tx,
 } from './transactions';
+import { VENDOR_TIMEOUTS, vendorIdleMs } from './vendor-timeouts';
 
 // Unit checks: no query is sent, so an unreachable URL is enough (postgres.js connects lazily).
 const offline = (surface: Database['surface']) =>
@@ -367,6 +371,163 @@ describe.skipIf(!ready)('row-level security context on PostgreSQL', () => {
         expect(code).toBe('57014');
       } finally {
         await member.close();
+      }
+    });
+  });
+
+  // P-1390 (TRX-1165; coordinator, 1 Jan 2027): a transaction the app leaves idle is ended by the
+  // server after the pool's limit, so the locks it holds are freed for whoever waits behind it. The
+  // control is the cascade a full api run hit on 31 Dec 2026: a transaction opened without the
+  // guard stalls in the app while holding a lock (here an advisory lock, as admin_audit_chain()
+  // takes, held to commit), and the next transaction that needs it waits until its own statement
+  // limit cancels it (57014) — for as long as the stalled one lives.
+  describe.skipIf(!ready)('idle transaction limit inside the transaction helpers (P-1390)', () => {
+    const LIMIT_MS = 400;
+    const pool = () =>
+      createDatabase({
+        url: urls.admin ?? '',
+        surface: 'admin',
+        appEnv: 'local',
+        max: 2,
+        statementTimeoutMs: LIMIT_MS,
+      });
+    const key = () => Math.floor(Math.random() * 2 ** 40);
+    const codeOf = (error: unknown) => {
+      let e: unknown = error;
+      while (e && typeof e === 'object' && !('code' in e) && 'cause' in e) e = e.cause;
+      return (e as { code?: unknown } | undefined)?.code;
+    };
+    const stall = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    /** Whether a second transaction on the same pool gets the lock within the pool's limit. */
+    const takes = async (database: Database, lock: number) => {
+      try {
+        await withAdminTx(database, (tx) => tx.execute(sql`SELECT pg_advisory_xact_lock(${lock})`));
+        return 'taken';
+      } catch (error) {
+        return codeOf(error);
+      }
+    };
+
+    test('each helper sets the limit for its own transaction only', async () => {
+      const database = pool();
+      try {
+        const value = await withAdminTx(
+          database,
+          async (tx) =>
+            (
+              await rows<{ v: string }>(
+                tx,
+                sql`SELECT current_setting('idle_in_transaction_session_timeout') AS v`,
+              )
+            )[0]?.v,
+        );
+        expect(value).toBe(`${LIMIT_MS}ms`);
+        const [after] =
+          await database.sql`SELECT current_setting('idle_in_transaction_session_timeout') AS v`;
+        expect(after?.v).not.toBe(`${LIMIT_MS}ms`);
+      } finally {
+        await database.close();
+      }
+    });
+
+    test('a helper transaction stalled in the app is ended and its lock freed; the next one proceeds', async () => {
+      const database = pool();
+      const lock = key();
+      try {
+        // The holder takes the lock, then waits on the app far past the limit.
+        const holder = withAdminTx(database, async (tx) => {
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(${lock})`);
+          await stall(LIMIT_MS * 4);
+          await tx.execute(sql`SELECT 1`);
+        });
+        const holderOutcome = holder.then(
+          () => 'committed',
+          (error: unknown) => codeOf(error) ?? 'ended',
+        );
+        await stall(LIMIT_MS * 2);
+        // The server has ended the idle holder: the lock is free.
+        expect(await takes(database, lock)).toBe('taken');
+        // And the holder learns it: its next statement fails; nothing it did committed.
+        expect(await holderOutcome).not.toBe('committed');
+      } finally {
+        await database.close();
+      }
+    });
+
+    test('allowIdle: one transaction may wait longer on named outside work; the next is back to the limit', async () => {
+      const database = pool();
+      try {
+        const lock = key();
+        // Allowed well past the stall: the holder commits, and keeps its lock until then.
+        const holder = withAdminTx(database, async (tx) => {
+          await allowIdle(tx, LIMIT_MS * 10, 'test: outside work');
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(${lock})`);
+          await stall(LIMIT_MS * 3);
+          await tx.execute(sql`SELECT 1`);
+          return 'committed';
+        });
+        expect(await holder).toBe('committed');
+        const value = await withAdminTx(
+          database,
+          async (tx) =>
+            (
+              await rows<{ v: string }>(
+                tx,
+                sql`SELECT current_setting('idle_in_transaction_session_timeout') AS v`,
+              )
+            )[0]?.v,
+        );
+        expect(value).toBe(`${LIMIT_MS}ms`);
+      } finally {
+        await database.close();
+      }
+    });
+
+    test('allowIdle refuses a missing reason or a bad number; the allowance adds its margin', async () => {
+      const database = pool();
+      try {
+        await withAdminTx(database, async (tx) => {
+          await expect(allowIdle(tx, 1000, '  ')).rejects.toBeInstanceOf(TransactionContextError);
+          await expect(allowIdle(tx, 0, 'why')).rejects.toBeInstanceOf(TransactionContextError);
+          await expect(allowIdle(tx, 1.5, 'why')).rejects.toBeInstanceOf(TransactionContextError);
+        });
+      } finally {
+        await database.close();
+      }
+      expect(idleAllowanceMs(1000)).toBe(1000 + IDLE_MARGIN_MS);
+      expect(idleAllowanceMs(1000, 3)).toBe(3000 + IDLE_MARGIN_MS);
+      expect(idleAllowanceMs(1000, 0)).toBe(1000 + IDLE_MARGIN_MS);
+      expect(vendorIdleMs('vendors.r2.timeout_ms', 2)).toBe(
+        VENDOR_TIMEOUTS['vendors.r2.timeout_ms'].max * 2 + IDLE_MARGIN_MS,
+      );
+    });
+
+    test('control: without the guard the stalled holder keeps the lock and the next one fails 57014', async () => {
+      const database = pool();
+      const lock = key();
+      let release = () => {};
+      const stalled = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      try {
+        // A raw transaction: no helper, so no idle limit (the connection's default is none).
+        const holder = database.db.transaction(async (tx) => {
+          await tx.execute(
+            sql`SELECT set_config('idle_in_transaction_session_timeout', '0', true)`,
+          );
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(${lock})`);
+          await stalled;
+        });
+        await stall(LIMIT_MS * 2);
+        // The waiter's own statement limit cancels it: the cascade's error.
+        expect(await takes(database, lock)).toBe('57014');
+        release();
+        await holder;
+        // Once the holder ends, the lock is free again.
+        expect(await takes(database, lock)).toBe('taken');
+      } finally {
+        release();
+        await database.close();
       }
     });
   });

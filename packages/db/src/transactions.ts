@@ -35,6 +35,43 @@ const statementTimeout = (database: Database) =>
   sql`set_config('statement_timeout', ${String(database.statementTimeoutMs)}, true)`;
 
 /**
+ * The same limit for a transaction left idle (P-1390, TRX-1165; coordinator, 1 Jan 2027): a
+ * transaction that waits on the app instead of the database (a stalled await, a request that timed
+ * out, a second pool connection it cannot get) is ended by the server once it has been idle this
+ * long, so it cannot keep its row and advisory locks while everything behind it waits.
+ * `statement_timeout` does not cover it: no statement is running. Transaction-local, as above.
+ */
+const idleTimeout = (database: Database) =>
+  sql`set_config('idle_in_transaction_session_timeout', ${String(database.statementTimeoutMs)}, true)`;
+
+/** The margin `idleAllowanceMs` adds over the outside work's own worst case. */
+export const IDLE_MARGIN_MS = 5_000;
+
+/**
+ * How long a transaction may stay idle while it waits on outside work inside it: `calls` calls of
+ * at most `perCallMs` each, one after another, plus a margin (P-1390).
+ */
+export const idleAllowanceMs = (perCallMs: number, calls = 1): number =>
+  perCallMs * Math.max(1, Math.ceil(calls)) + IDLE_MARGIN_MS;
+
+/**
+ * Lets this one transaction stay idle longer than its pool's limit, because it waits on named
+ * outside work (a vendor call, R2, Redis, KMS, another pool) before it commits (P-1390, TRX-1165;
+ * coordinator, 1 Jan 2027). Each use says why; moving that work out of the transaction is the
+ * better fix, and each site has a follow-up task for it. Transaction-local: it ends with the
+ * transaction.
+ */
+export const allowIdle = async (tx: Tx, ms: number, reason: string): Promise<void> => {
+  if (!Number.isInteger(ms) || ms < 1) {
+    throw new TransactionContextError('allowIdle needs a whole number of milliseconds');
+  }
+  if (reason.trim().length === 0) throw new TransactionContextError('allowIdle needs a reason');
+  await tx.execute(
+    sql`SELECT set_config('idle_in_transaction_session_timeout', ${String(ms)}, true)`,
+  );
+};
+
+/**
  * One member transaction on the `app_api` pool [TR §8.1], [1MM-DB-05 §4.1].
  *
  * The first statement is `SELECT set_config('app.user_id', $1, true)` (TRX-033): the id is a bound
@@ -54,7 +91,7 @@ export const withMemberTx = async <T>(
   }
   return database.db.transaction(async (tx) => {
     await tx.execute(
-      sql`SELECT set_config('app.user_id', ${memberId}, true), ${appEnvFallback(database)}, ${statementTimeout(database)}`,
+      sql`SELECT set_config('app.user_id', ${memberId}, true), ${appEnvFallback(database)}, ${statementTimeout(database)}, ${idleTimeout(database)}`,
     );
     return fn(tx);
   });
@@ -67,7 +104,7 @@ export const withMemberTx = async <T>(
 const withBypassTx = <T>(database: Database, fn: (tx: Tx) => Promise<T>): Promise<T> =>
   database.db.transaction(async (tx) => {
     await tx.execute(
-      sql`SELECT set_config('app.user_id', '', true), ${appEnvFallback(database)}, ${statementTimeout(database)}`,
+      sql`SELECT set_config('app.user_id', '', true), ${appEnvFallback(database)}, ${statementTimeout(database)}, ${idleTimeout(database)}`,
     );
     return fn(tx);
   });

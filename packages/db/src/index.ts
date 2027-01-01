@@ -7,7 +7,15 @@ export {
 } from './client';
 export type { Database, DatabaseOptions, DatabaseSurface, Db } from './client';
 export { listMigrations, migrate, migrationStatus } from './migrator';
-export { TransactionContextError, withAdminTx, withMemberTx, withWorkerTx } from './transactions';
+export {
+  allowIdle,
+  IDLE_MARGIN_MS,
+  idleAllowanceMs,
+  TransactionContextError,
+  withAdminTx,
+  withMemberTx,
+  withWorkerTx,
+} from './transactions';
 export type { Tx } from './transactions';
 export {
   isKeysetId,
@@ -475,6 +483,7 @@ export {
   readVendorTimeout,
   readVendorTimeoutSql,
   VENDOR_TIMEOUTS,
+  vendorIdleMs,
   vendorTimeoutFrom,
   type VendorTimeoutKey,
   type VendorTimeoutRule,

@@ -1,4 +1,5 @@
 import {
+  allowIdle,
   decideIntro,
   skipIntro,
   openIntro,
@@ -29,6 +30,14 @@ import {
   type IntroState,
 } from '../domain/intro';
 import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
+
+/**
+ * P-1390: the abuse check (`deps.abuse.evaluate`) reads its rules and writes its hits on other
+ * connections of the member pool, and counts velocity in Redis, while this transaction waits. Its
+ * number of steps follows the active rules, so it gets one fixed allowance; P-1396 runs the check
+ * before the transaction opens.
+ */
+const ABUSE_CHECK_IDLE_MS = 60_000;
 
 // `POST /v1/intros/{id}/open` and `/message` (MOD-08-API-03, P-0446, TRX-247; plan §4.3 rules 1–3,
 // 13). Each runs in the member's transaction under the participant policies of TRX-243. Message
@@ -414,6 +423,7 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
               ],
             });
           }
+          await allowIdle(tx, ABUSE_CHECK_IDLE_MS, 'abuse check on the pool');
           // GAP-MOD08-21: the intro message is checked as an early-chat message (rule 14).
           const check = await deps.abuse.evaluate({
             surface: messageSurface({ intro: true }),
@@ -475,6 +485,7 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
               ],
             });
           }
+          await allowIdle(tx, ABUSE_CHECK_IDLE_MS, 'abuse check on the pool');
           const check = await deps.abuse.evaluate({
             surface: messageSurface({ intro: true }),
             text: media.transcript,
