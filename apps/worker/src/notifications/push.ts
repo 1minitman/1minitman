@@ -110,6 +110,13 @@ export interface PushDataSource {
 }
 
 /**
+ * A deep link the app may open: a screen code (STD-18 §7.2), else empty, so a broadcast's free
+ * text never reaches a device as a link (P-1400 for the push; P-1416 for the inbox row).
+ */
+export const screenCodeOrEmpty = (deepLink: string): string =>
+  deepLink.length <= 64 && PUSH_DEEP_LINK_PATTERN.test(deepLink) ? deepLink : '';
+
+/**
  * The `data` of a push (1MM-STD-18 section 5.2; TRX-1175): ids and codes only. `target` takes
  * the ids named in `PUSH_TARGET_KEYS` from the row's params, and only values that are ids; no
  * other param ever leaves the server. A collapse key over the schema's bound stays on the server. A deep link that is not a screen code (a broadcast's free
@@ -126,8 +133,7 @@ export const pushDataOf = (row: PushDataSource, silent: boolean): PushData => {
     notification_id: row.id,
     ...(row.templateCode ? { template: row.templateCode } : {}),
     ...(row.templateCode || !row.broadcastId ? {} : { broadcast_id: row.broadcastId }),
-    deep_link:
-      row.deepLink.length <= 64 && PUSH_DEEP_LINK_PATTERN.test(row.deepLink) ? row.deepLink : '',
+    deep_link: screenCodeOrEmpty(row.deepLink),
     target,
     ...(row.collapseKey && row.collapseKey.length <= COLLAPSE_KEY_MAX
       ? { collapse_key: row.collapseKey }

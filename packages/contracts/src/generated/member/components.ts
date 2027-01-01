@@ -2507,7 +2507,13 @@ export interface components {
             count_estimate?: number;
             unread_count: number;
         };
-        ActivityItem: {
+        ActivityItem: components["schemas"]["ActivityTemplateItem"] | components["schemas"]["ActivityBroadcastItem"];
+        ActivityTemplateItem: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "template";
             /** Format: uuid */
             id: string;
             template_code: string;
@@ -2523,6 +2529,26 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             actor: components["schemas"]["ThreadOther"];
+        };
+        ActivityBroadcastItem: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "broadcast";
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            broadcast_id: string;
+            title: string;
+            body: string;
+            deep_link: string;
+            group_key: null;
+            /** Format: date-time */
+            read_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            actor: null;
         };
         MediaUpload: {
             /** Format: uuid */
