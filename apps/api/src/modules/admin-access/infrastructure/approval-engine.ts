@@ -782,9 +782,11 @@ export const createApprovalEngine = ({
 
   // `approvals.read` and `approvals.decide` are global-only permissions (no other allowed
   // scope in the catalogue), so holding one is holding it everywhere.
-  const holds = async (adminId: string, permission: string) =>
+  // P-1404 (TRX-1179): inside a transaction it reads on that transaction, never on a second
+  // connection of the same pool, which a full pool would never hand over.
+  const holds = async (adminId: string, permission: string, tx?: Tx) =>
     (
-      await database.db.execute(sql`
+      await (tx ?? database.db).execute(sql`
         SELECT 1 FROM v_admin_effective_permissions
         WHERE admin_id = ${adminId} AND permission_key = ${permission}
         LIMIT 1`)
@@ -927,7 +929,7 @@ export const createApprovalEngine = ({
             change !== null &&
             (await mayDecide(tx, adminId, row, executor, change)) === null;
       const shown =
-        row.requestedBy === adminId || decider || (await holds(adminId, READ_PERMISSION));
+        row.requestedBy === adminId || decider || (await holds(adminId, READ_PERMISSION, tx));
       return {
         visible: shown,
         current:

@@ -5,6 +5,7 @@ import {
   payloadOf,
   refusalOf,
   startPollLoop,
+  type Outcome,
   type RunRequest,
   type RunRequestQueue,
 } from './run-requests';
@@ -19,6 +20,7 @@ const run: RunRequest = {
   source_job_id: null,
   params: null,
   requested_by: '0190f0aa-0000-7000-8000-0000000000ad',
+  created_ms: Date.parse('2027-01-01T10:00:00Z'),
 };
 const retry: RunRequest = {
   ...run,
@@ -26,7 +28,7 @@ const retry: RunRequest = {
   source_job_id: '0190f0aa-0000-7000-8000-000000000002',
 };
 
-const queue = (over: Partial<Record<'send' | 'retry', unknown>> = {}) => {
+const queue = (over: Partial<Record<'send' | 'retry' | 'findJobs', unknown>> = {}) => {
   const calls: unknown[][] = [];
   const q = {
     send: (...args: unknown[]) => {
@@ -38,6 +40,12 @@ const queue = (over: Partial<Record<'send' | 'retry', unknown>> = {}) => {
       return 'retry' in over
         ? (over.retry as () => Promise<unknown>)()
         : Promise.resolve({ jobs: [], requested: 1, affected: 1 });
+    },
+    findJobs: (...args: unknown[]) => {
+      calls.push(['findJobs', ...args]);
+      return 'findJobs' in over
+        ? (over.findJobs as () => Promise<unknown>)()
+        : Promise.resolve([{ state: 'failed', startedOn: null }]);
     },
   } as unknown as RunRequestQueue;
   return { q, calls };
@@ -120,6 +128,37 @@ describe('carryOut', () => {
       sentJobId: null,
       detail: 'the job is no longer failed',
     });
+  });
+
+  // P-1404 (TRX-1179): the queue is a separate connection, so a pass whose transaction rolled back
+  // after its retry leaves the request pending and the job retried. The next pass's retry finds
+  // nothing failed; the job's state tells a retry since the request from a job that ran before it.
+  test('a retry that finds the job retried since the request records sent; otherwise refused', async () => {
+    const zero = () => Promise.resolve({ jobs: [], requested: 1, affected: 0 });
+    const since = new Date(retry.created_ms + 60_000);
+    const before = new Date(retry.created_ms - 60_000);
+    const sent: Outcome = { status: 'sent', sentJobId: retry.source_job_id ?? '', detail: null };
+    const refused: Outcome = {
+      status: 'refused',
+      sentJobId: null,
+      detail: 'the job is no longer failed',
+    };
+    const cases: [unknown[], Outcome][] = [
+      [[{ state: 'retry', startAfter: since, startedOn: before }], sent],
+      [[{ state: 'retry', startAfter: before, startedOn: before }], refused],
+      [[{ state: 'created', startAfter: since, startedOn: null }], refused],
+      [[{ state: 'active', startedOn: since }], sent],
+      [[{ state: 'completed', startedOn: since }], sent],
+      [[{ state: 'completed', startedOn: before }], refused],
+      [[{ state: 'active', startedOn: null }], refused],
+      [[{ state: 'cancelled', startedOn: since }], refused],
+      [[], refused],
+    ];
+    for (const [jobs, expected] of cases) {
+      const { q, calls } = queue({ retry: zero, findJobs: () => Promise.resolve(jobs) });
+      expect(await carryOut(retry, catalogue(), q)).toEqual(expected);
+      expect(calls[1]).toEqual(['findJobs', 'jobs.demo', { id: retry.source_job_id }]);
+    }
   });
 
   test('the catalogue refuses before the queue is called', async () => {

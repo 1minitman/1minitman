@@ -95,7 +95,7 @@ const runRequests = startPollLoop({
   name: 'job_run_requests',
   intervalMs: RUN_REQUEST_INTERVAL_MS,
   logger,
-  pass: () => processRunRequests({ database, catalogue: postgresCatalogue(database), queue: boss }),
+  pass: () => processRunRequests({ database, queue: boss }),
 });
 
 // The media pipeline's feed (MOD-04-WRK-01): assets the API marked `processing`.

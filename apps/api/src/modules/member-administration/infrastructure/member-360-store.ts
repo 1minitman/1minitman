@@ -2147,7 +2147,7 @@ const safetyTicketsInView = async (
 ): Promise<boolean> => {
   const [member] = await tx.execute<{ country: string | null }>(sql`
     SELECT country::text AS country FROM users WHERE id = ${memberId}::uuid`);
-  const caseScopes = await adminScopes(database, adminId, SAFETY_TICKET_PERMISSION);
+  const caseScopes = await adminScopes(database, adminId, SAFETY_TICKET_PERMISSION, tx);
   return safetyTicketVisible(caseScopes, {
     channel: SAFETY_CHANNEL,
     country: member?.country ?? null,

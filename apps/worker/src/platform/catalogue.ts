@@ -1,4 +1,4 @@
-import type { Database } from '@1minitman/db';
+import type { Database, QuerySql } from '@1minitman/db';
 
 /** One row of `worker_jobs` as the worker needs it. */
 export interface CatalogueRow {
@@ -107,3 +107,17 @@ export const compareCatalogue = (
     ].sort(),
   };
 };
+
+/**
+ * One catalogue row, read on `query`: a transaction's own connection when the caller has one open
+ * (P-1404, TRX-1179), never a second connection of the same pool.
+ */
+export const catalogueOn = (query: QuerySql): Pick<Catalogue, 'get'> => ({
+  async get(name) {
+    const [row] = await query<Row[]>`
+      SELECT name, cron, is_active, run_now_allowed, is_destructive, retry_limit,
+             retry_delay_seconds
+        FROM worker_jobs WHERE name = ${name}`;
+    return row ? toRow(row) : undefined;
+  },
+});
