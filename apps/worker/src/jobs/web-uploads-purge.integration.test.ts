@@ -12,6 +12,7 @@ import {
   insertUpload,
   legalHolds,
   listAttachments,
+  listedFor,
   madeRows,
   memoryWebUploadStore,
   removeRows,
@@ -75,6 +76,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('web_uploads.purge', () =>
       orphans: 2,
       infected: 0,
       rejectedType: 0,
+      objectsPending: 0,
     });
     expect([await exists(orphan.id), await exists(never.id)]).toEqual([false, false]);
     expect([await exists(fresh.id), await exists(attached.id)]).toEqual([true, true]);
@@ -190,6 +192,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('web_uploads.purge', () =>
       orphans: 1,
       infected: 0,
       rejected_type: 0,
+      objects_pending: 0,
     });
     const mark = await auditMark(worker, WEB_UPLOAD_PURGE_ACTION);
     const second = recordingLogger();
@@ -200,6 +203,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('web_uploads.purge', () =>
       orphans: 0,
       infected: 0,
       rejected_type: 0,
+      objects_pending: 0,
     });
     expect(await auditSince(worker, WEB_UPLOAD_PURGE_ACTION, mark)).toEqual([]);
     // Counts only: no id or key in the log.
@@ -212,30 +216,64 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('web_uploads.purge', () =>
     const seed = memoryWebUploadStore();
     const first = await insertUpload(worker, made, seed.objects, { bytes: bytes(), hoursAgo: 50 });
     const second = await insertUpload(worker, made, seed.objects, { bytes: bytes(), hoursAgo: 40 });
-    // The store fails on the second upload: the run stops there, as a crash would.
-    const failing = memoryWebUploadStore({ failOn: second.key });
-    for (const [key, body] of seed.objects) failing.objects.set(key, body);
+    // The run stops while the first upload's object is being deleted, as a crash would (P-1406:
+    // after its row's transaction committed; its object stays listed for the retry).
+    const stop = new AbortController();
+    const stopping = memoryWebUploadStore({
+      before: async (call, key) => {
+        if (call === 'delete' && key === first.key) stop.abort();
+      },
+    });
+    for (const [key, body] of seed.objects) stopping.objects.set(key, body);
     const mark = await auditMark(worker, WEB_UPLOAD_PURGE_ACTION);
-    await expect(
-      purgeWebUploads(worker, failing.store, { onlyIds: [first.id, second.id] }),
-    ).rejects.toThrow('503');
+    expect(
+      await purgeWebUploads(worker, stopping.store, {
+        onlyIds: [first.id, second.id],
+        signal: stop.signal,
+      }),
+    ).toMatchObject({ orphans: 1, objectsPending: 0 });
     expect([await exists(first.id), await exists(second.id)]).toEqual([false, true]);
     const audit = await auditSince(worker, WEB_UPLOAD_PURGE_ACTION, mark);
     expect(audit.map((row) => row.target_id)).toEqual([first.id]);
+    // Stopped, not failed: listed with no attempt counted.
+    expect(
+      (await listedFor(worker, [first.key])).map(({ source, attempts }) => ({ source, attempts })),
+    ).toEqual([{ source: 'web_uploads_purge', attempts: 0 }]);
     // The next run deletes the second and audits it.
     expect((await purgeWebUploads(worker, seed.store, { onlyIds: [second.id] })).orphans).toBe(1);
     const after = await auditSince(worker, WEB_UPLOAD_PURGE_ACTION, mark);
     expect(after.map((row) => row.target_id)).toEqual([first.id, second.id]);
   });
 
-  test('a failed object delete rolls the claim back: the row stays for the next run', async () => {
+  // P-1406 (TRX-1181): the object goes after the row's transaction commits; a failed delete lists
+  // it (web_uploads_purge) for the retry instead of keeping the row.
+  test('P-1406: the object goes only once the row is gone and committed; a failed delete lists it', async () => {
     const seed = memoryWebUploadStore();
     const orphan = await insertUpload(worker, made, seed.objects, { bytes: bytes(), hoursAgo: 30 });
-    const failing = memoryWebUploadStore({ failOn: orphan.key });
-    await expect(purgeWebUploads(worker, failing.store, { onlyIds: [orphan.id] })).rejects.toThrow(
-      '503',
-    );
-    expect(await exists(orphan.id)).toBe(true);
-    expect((await purgeWebUploads(worker, seed.store, { onlyIds: [orphan.id] })).orphans).toBe(1);
+    const seen: { row: boolean; listed: number }[] = [];
+    const broken = memoryWebUploadStore({
+      failOn: orphan.key,
+      before: async (call, key) => {
+        if (call !== 'delete' || key !== orphan.key) return;
+        seen.push({
+          row: await exists(orphan.id),
+          listed: (await listedFor(worker, [key])).length,
+        });
+      },
+    });
+    broken.objects.set(orphan.key, seed.objects.get(orphan.key)!);
+    expect(
+      await purgeWebUploads(worker, broken.store, { onlyIds: [orphan.id], deleteTimeoutMs: 1_000 }),
+    ).toMatchObject({ orphans: 1, objectsPending: 1 });
+    expect(seen).toEqual([{ row: false, listed: 1 }]);
+    expect(await exists(orphan.id)).toBe(false);
+    expect(broken.objects.has(orphan.key)).toBe(true);
+    expect(
+      (await listedFor(worker, [orphan.key])).map(({ bucket, source, attempts }) => ({
+        bucket,
+        source,
+        attempts,
+      })),
+    ).toEqual([{ bucket: 'quarantine', source: 'web_uploads_purge', attempts: 1 }]);
   });
 });

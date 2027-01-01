@@ -1,5 +1,11 @@
-import { allowIdleSql, type Database } from '@1minitman/db';
-import { defineJob, type RetentionOutput, DEFAULT_JOB_EXPIRY_MS } from '../platform/job';
+import { type Database } from '@1minitman/db';
+import {
+  deleteListedWith,
+  listObjectDeletionsSql,
+  r2DeleteTimeoutMs,
+} from '../media/object-deletions';
+import { defineJob, type RetentionOutput } from '../platform/job';
+import { quarantineObjects, storeRemover } from '../web-uploads/deletions';
 import {
   openWebUploadStore,
   uuidList,
@@ -14,9 +20,11 @@ import {
 //   (b) uploads marked `infected` or `rejected_type`, at once, attached or not.
 // An upload attached to a contact submission under a legal hold
 // (`has_legal_hold('contact_submission', …)`) is kept. Each upload is claimed in its own
-// transaction (FOR UPDATE SKIP LOCKED); its quarantine object goes first (a missing one is fine),
-// then the row, and its id leaves the submission's `attachment_ids`. A failed object delete rolls
-// the claim back and the next run retries. One audit row per deleted upload, written in the
+// transaction (FOR UPDATE SKIP LOCKED), which deletes the row, takes its id off the submission's
+// `attachment_ids` and lists its quarantine object in media_object_deletions
+// (`web_uploads_purge`). P-1406 (TRX-1181): the object is deleted once that commits, bounded by
+// `vendors.r2.timeout_ms` (a missing one is fine); one that fails stays listed for the retry in
+// `retention.purge` (counted in `objectsPending`). One audit row per deleted upload, written in the
 // transaction that deletes it (P-1024, TRX-800), so a crash mid-run never leaves a deletion
 // unaudited: its id, why it went and the orphan age, never its key or name. The log holds counts
 // only.
@@ -48,6 +56,8 @@ export interface WebUploadPurgeOutcome {
   orphans: number;
   infected: number;
   rejectedType: number;
+  /** P-1406: objects whose delete failed after commit; listed for the retry. */
+  objectsPending: number;
 }
 
 export interface WebUploadPurgeOptions {
@@ -55,6 +65,8 @@ export interface WebUploadPurgeOptions {
   signal?: AbortSignal;
   /** Tests only: consider these uploads and no others (the suites share a database). */
   onlyIds?: readonly string[];
+  /** Tests only: the bound on one storage delete; otherwise `vendors.r2.timeout_ms`. */
+  deleteTimeoutMs?: number;
 }
 
 interface ClaimedRow {
@@ -67,7 +79,12 @@ interface ClaimedRow {
 export const purgeWebUploads = async (
   database: Database,
   store: WebUploadObjectStore,
-  { batchSize = WEB_UPLOAD_PURGE_BATCH, signal, onlyIds }: WebUploadPurgeOptions = {},
+  {
+    batchSize = WEB_UPLOAD_PURGE_BATCH,
+    signal,
+    onlyIds,
+    deleteTimeoutMs,
+  }: WebUploadPurgeOptions = {},
 ): Promise<WebUploadPurgeOutcome> => {
   const [config] = await database.sql<{ value: unknown }[]>`
     SELECT value FROM remote_config WHERE key = ${ORPHAN_HOURS_KEY}`;
@@ -79,7 +96,9 @@ export const purgeWebUploads = async (
     orphans: 0,
     infected: 0,
     rejectedType: 0,
+    objectsPending: 0,
   };
+  const timeoutMs = await r2DeleteTimeoutMs(database, deleteTimeoutMs);
   const scope = uuidList(onlyIds);
   for (;;) {
     if (signal?.aborted) break;
@@ -96,13 +115,7 @@ export const purgeWebUploads = async (
     let deleted = 0;
     for (const { id } of due) {
       if (signal?.aborted) break;
-      const status = await database.sql.begin(async (tx) => {
-        // P-1397 (TRX-1172): the worker login's idle limit (120 s) would end a stalled R2 call.
-        await allowIdleSql(
-          tx,
-          DEFAULT_JOB_EXPIRY_MS,
-          'R2 delete inside the transaction, no per-call timeout yet (P-1406 moves it out)',
-        );
+      const claimed = await database.sql.begin(async (tx) => {
         // Still due and not held: another run, a submit or a new hold may have come between.
         const [row] = await tx<ClaimedRow[]>`
           SELECT w.storage_key, w.scan_status, w.attached_to_type, w.attached_to_id::text AS attached_to_id
@@ -114,7 +127,8 @@ export const purgeWebUploads = async (
                   OR NOT has_legal_hold('contact_submission', w.attached_to_id))
            FOR UPDATE SKIP LOCKED`;
         if (!row) return null;
-        await store.delete(row.storage_key, signal ? { signal } : {});
+        const listed = quarantineObjects([row.storage_key]);
+        await listObjectDeletionsSql(tx, 'web_uploads_purge', listed);
         await tx`DELETE FROM web_uploads WHERE id = ${id}::uuid`;
         if (row.attached_to_type === 'contact_submissions') {
           await tx`UPDATE contact_submissions SET attachment_ids = array_remove(attachment_ids, ${id}::uuid)
@@ -128,9 +142,18 @@ export const purgeWebUploads = async (
           INSERT INTO admin_audit_log (actor_kind, action, target_type, target_id, after)
           VALUES ('system', ${WEB_UPLOAD_PURGE_ACTION}, ${WEB_UPLOAD_PURGE_TARGET}, ${id},
                   jsonb_build_object('reason', ${reason}::text, 'orphan_hours', ${hours}::int))`;
-        return row.scan_status;
+        return { status: row.scan_status, listed };
       });
-      if (status === null) continue;
+      if (claimed === null) continue;
+      const { status } = claimed;
+      const done = await deleteListedWith(
+        database,
+        storeRemover(store),
+        claimed.listed,
+        timeoutMs,
+        signal,
+      );
+      outcome.objectsPending += done.failed;
       deleted += 1;
       if (status === 'infected') outcome.infected += 1;
       else if (status === 'rejected_type') outcome.rejectedType += 1;
@@ -170,6 +193,7 @@ export const createWebUploadsPurge = (deps: WebUploadsPurgeDeps) =>
         orphans: outcome.orphans,
         infected: outcome.infected,
         rejected_type: outcome.rejectedType,
+        objects_pending: outcome.objectsPending,
       });
       // P-1336 (GAP-MOD16-56): the uploads deleted, orphaned, infected and of a refused type.
       return {

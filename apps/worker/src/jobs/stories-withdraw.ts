@@ -1,6 +1,12 @@
-import { allowIdleSql, withWorkerTx, type Database } from '@1minitman/db';
+import { withWorkerTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import { defineJob, DEFAULT_JOB_EXPIRY_MS } from '../platform/job';
+import {
+  deleteListedWith,
+  listObjectDeletionsSql,
+  r2DeleteTimeoutMs,
+} from '../media/object-deletions';
+import { defineJob } from '../platform/job';
+import { quarantineObjects, storeRemover } from '../web-uploads/deletions';
 import {
   openWebUploadStore,
   uuidList,
@@ -34,9 +40,11 @@ import {
  * either partner has withdrawn or declined (`story_consents.withdrawn_at`), well within DN-18's
  * 24 h. Kept while a legal hold covers the submission, as `web_uploads.purge` and
  * `contact.retention` keep them. One upload per transaction (FOR UPDATE SKIP LOCKED, the
- * condition checked again); a failed object delete rolls it back for the next run. One audit row
- * per deleted upload, its id and why only. Runs after the stories, so a missing bucket setting
- * never holds a story online.
+ * condition checked again), which deletes the row and lists its object in media_object_deletions
+ * (`stories_withdraw`). P-1406 (TRX-1181): the object is deleted once that commits, bounded by
+ * `vendors.r2.timeout_ms`; one that fails stays listed for the retry in `retention.purge`. One
+ * audit row per deleted upload, its id and why only. Runs after the stories, so a missing bucket
+ * setting never holds a story online.
  */
 
 export const STORIES_WITHDRAW_JOB = 'stories.withdraw';
@@ -149,16 +157,31 @@ export interface StoryUploadPurgeOptions {
   signal?: AbortSignal;
   /** Tests only: consider these submissions and no others (the suites share a database). */
   onlySubmissions?: readonly string[];
+  /** Tests only: the bound on one storage delete; otherwise `vendors.r2.timeout_ms`. */
+  deleteTimeoutMs?: number;
+}
+
+export interface StoryUploadPurgeOutcome {
+  /** Uploads deleted (their rows). */
+  uploads: number;
+  /** P-1406: their objects whose delete failed after commit; listed for the retry. */
+  objectsPending: number;
 }
 
 /** Deletes the photos of withdrawn or declined story shares (P-1179); answers how many. */
 export const purgeWithdrawnStoryUploads = async (
   database: Database,
   store: WebUploadObjectStore,
-  { batchSize = STORY_UPLOAD_PURGE_BATCH, signal, onlySubmissions }: StoryUploadPurgeOptions = {},
-): Promise<number> => {
+  {
+    batchSize = STORY_UPLOAD_PURGE_BATCH,
+    signal,
+    onlySubmissions,
+    deleteTimeoutMs,
+  }: StoryUploadPurgeOptions = {},
+): Promise<StoryUploadPurgeOutcome> => {
   const scope = uuidList(onlySubmissions);
-  let purged = 0;
+  const timeoutMs = await r2DeleteTimeoutMs(database, deleteTimeoutMs);
+  const outcome: StoryUploadPurgeOutcome = { uploads: 0, objectsPending: 0 };
   for (;;) {
     if (signal?.aborted) break;
     // Due: attached to a story share a partner withdrew from or declined, and not under a legal
@@ -176,13 +199,7 @@ export const purgeWithdrawnStoryUploads = async (
     let deleted = 0;
     for (const { id } of due) {
       if (signal?.aborted) break;
-      const done = await database.sql.begin(async (tx) => {
-        // P-1397 (TRX-1172): the worker login's idle limit (120 s) would end a stalled R2 call.
-        await allowIdleSql(
-          tx,
-          DEFAULT_JOB_EXPIRY_MS,
-          'R2 delete inside the transaction, no per-call timeout yet (P-1406 moves it out)',
-        );
+      const listed = await database.sql.begin(async (tx) => {
         // Still due and not held: another run or a new hold may have come between.
         const [row] = await tx<{ storage_key: string; attached_to_id: string }[]>`
           SELECT w.storage_key, w.attached_to_id::text AS attached_to_id FROM web_uploads w
@@ -191,8 +208,9 @@ export const purgeWithdrawnStoryUploads = async (
                           WHERE c.submission_id = w.attached_to_id AND c.withdrawn_at IS NOT NULL)
              AND NOT has_legal_hold('contact_submission', w.attached_to_id)
            FOR UPDATE SKIP LOCKED`;
-        if (!row) return false;
-        await store.delete(row.storage_key, signal ? { signal } : {});
+        if (!row) return null;
+        const objects = quarantineObjects([row.storage_key]);
+        await listObjectDeletionsSql(tx, 'stories_withdraw', objects);
         await tx`DELETE FROM web_uploads WHERE id = ${id}::uuid`;
         await tx`UPDATE contact_submissions SET attachment_ids = array_remove(attachment_ids, ${id}::uuid)
                   WHERE id = ${row.attached_to_id}::uuid`;
@@ -200,16 +218,18 @@ export const purgeWithdrawnStoryUploads = async (
           INSERT INTO admin_audit_log (actor_kind, action, target_type, target_id, after)
           VALUES ('system', ${STORY_UPLOAD_PURGE_ACTION}, 'web_uploads', ${id},
                   jsonb_build_object('reason', 'story_withdrawn'))`;
-        return true;
+        return objects;
       });
-      if (!done) continue;
+      if (listed === null) continue;
+      const done = await deleteListedWith(database, storeRemover(store), listed, timeoutMs, signal);
+      outcome.objectsPending += done.failed;
       deleted += 1;
-      purged += 1;
+      outcome.uploads += 1;
     }
     // Every row was taken by another run or stopped being due: leave the rest to it.
     if (deleted === 0) break;
   }
-  return purged;
+  return outcome;
 };
 
 export interface StoriesWithdrawDeps {
@@ -239,6 +259,11 @@ export const createStoriesWithdraw = (deps: StoriesWithdrawDeps) =>
         ...(signal ? { signal } : {}),
         ...(deps.onlySubmissions ? { onlySubmissions: deps.onlySubmissions } : {}),
       });
-      if (uploads > 0) logger.info('withdrawn story share photos deleted', { uploads });
+      if (uploads.uploads > 0) {
+        logger.info('withdrawn story share photos deleted', {
+          uploads: uploads.uploads,
+          objects_pending: uploads.objectsPending,
+        });
+      }
     },
   });

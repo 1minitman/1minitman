@@ -1,8 +1,14 @@
 import { addressHashOf } from '../erasure/steps';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, withWorkerTx, type Database } from '@1minitman/db';
+import {
+  createDatabase,
+  pendingMemberObjectsSql,
+  withWorkerTx,
+  type Database,
+} from '@1minitman/db';
 import { createFieldCipher, headObject, localMasterKeySource, putObject } from '@1minitman/storage';
 import { startLocalS3 } from '@1minitman/storage/testing';
+import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { erasureLogKey, listErasureLog, type ErasureLogStorage } from '../erasure/log';
 import type { ExportStorage } from '../exports/settings';
@@ -20,6 +26,7 @@ import { recordingLogger } from '../platform/test-support';
 import { assertNoKeptFaces, KeptFaceRemainsError } from '../erasure/kept-faces';
 import { LIVENESS_FACE_REF_COLUMN } from '../verification/aws-face';
 import type { LivenessVendorDeletion } from '../verification/liveness-vendor';
+import { purgeCmsMedia } from '../retention/cms-media';
 import { createErasureRun, ErasureRefusedError, runErasure } from './erasure-run';
 import { createExportBuild, memberExportKey } from './export-build';
 
@@ -226,6 +233,63 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
           FROM account_deletions WHERE id = ${id}::uuid`
     ).map((r) => ({ ...r }))[0];
 
+  // P-1406 (TRX-1181; coordinator, 1 Jan 2027): erasure counts can end up in receipts and audits,
+  // so "deleted" must mean gone. An object whose delete failed after its row's transaction stays
+  // listed, and the run reports it as pending (`mediaPendingDelete`) until the retry clears it.
+  test('P-1406: an object delete that fails is counted as pending, not deleted; the retry clears it', async () => {
+    const { userId: me, deletionId } = await dueMember();
+    const image = await photo(me);
+    const rendition = `u/${me}/${image.id}/card.avif`;
+    await put(media.targets.variants, rendition, new Uint8Array([7, 8]));
+    await owner`UPDATE media_assets
+                   SET variants = ${JSON.stringify({ card: { key: rendition, mime: 'image/avif', bytes: 2 } })}::text::jsonb
+                 WHERE id = ${image.id}::uuid`;
+    const targets = {
+      quarantine: target('media-quarantine'),
+      originals: target('media-originals'),
+      variants: target('media-variants'),
+    };
+    const down = { ...target('media-variants'), endpoint: 'http://127.0.0.1:9' };
+    const broken: MediaStorage = { ok: true, targets: { ...targets, variants: down } };
+    const pendingFor = async () => {
+      const [row] = (await worker.db.execute(sql`
+        SELECT ${pendingMemberObjectsSql(sql`${me}::uuid`)} AS n`)) as unknown as { n: number }[];
+      return Number(row?.n ?? 0);
+    };
+    try {
+      const counts = await runErasure(
+        worker,
+        { media: broken, exports: exportsOk },
+        { onlyIds: [deletionId] },
+      );
+      // The asset's row is erased (media 1); its rendition's delete failed (pending 1).
+      expect(counts).toEqual({
+        executed: 1,
+        held: 0,
+        failed: 0,
+        media: 1,
+        mediaPendingDelete: 1,
+        exports: 0,
+      });
+      expect(await pendingFor()).toBe(1);
+      expect(s3.objects.has(`media-originals/${image.key}`)).toBe(false);
+      expect(s3.objects.has(`media-variants/${rendition}`)).toBe(true);
+      // The retry (retention.purge's cms-media part) deletes it: nothing pending any more.
+      const listed = await owner<{ id: string }[]>`
+        SELECT id::text AS id FROM media_object_deletions WHERE storage_key = ${rendition}`;
+      const retried = await purgeCmsMedia(worker, targets, {
+        onlyMediaIds: [],
+        onlyDeletionIds: listed.map((row) => row.id),
+        deleteTimeoutMs: 1_000,
+      });
+      expect(retried.retriedDeleted).toBe(1);
+      expect(await pendingFor()).toBe(0);
+      expect(s3.objects.has(`media-variants/${rendition}`)).toBe(false);
+    } finally {
+      await owner`DELETE FROM media_object_deletions WHERE storage_key = ${rendition}`;
+    }
+  });
+
   test('a due deletion: the tombstone, the rows, the objects; a held conversation, its match and the report stay', async () => {
     const { userId: me, deletionId } = await dueMember();
     const [friend, reporter, heir, plain] = [
@@ -250,7 +314,14 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
                 VALUES (${me}::uuid, sha256(convert_to(${me}, 'UTF8')), 'password', true)`;
 
     const counts = await runErasure(worker, storage, { onlyIds: [deletionId] });
-    expect(counts).toEqual({ executed: 1, held: 0, failed: 0, media: 1, exports: 1 });
+    expect(counts).toEqual({
+      executed: 1,
+      held: 0,
+      failed: 0,
+      media: 1,
+      mediaPendingDelete: 0,
+      exports: 1,
+    });
 
     const [tomb] = await owner<Record<string, unknown>[]>`
       SELECT status::text AS status, deleted_at IS NOT NULL AS deleted, deletion_scheduled_for,
@@ -332,6 +403,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
       held: 0,
       failed: 0,
       media: 0,
+      mediaPendingDelete: 0,
       exports: 0,
     });
   });
@@ -877,7 +949,14 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
       VALUES (${reportId}::uuid, 'media', ${image.id}::uuid) RETURNING id::text AS id`;
 
     const counts = await runErasure(worker, storage, { onlyIds: [deletionId] });
-    expect(counts).toEqual({ executed: 1, held: 0, failed: 0, media: 1, exports: 0 });
+    expect(counts).toEqual({
+      executed: 1,
+      held: 0,
+      failed: 0,
+      media: 1,
+      mediaPendingDelete: 0,
+      exports: 0,
+    });
 
     // The copy was made from the live rendition, so before the purge deleted it.
     const copyKey = `e/frozen/r/${reportId}/${row!.id}`;
@@ -927,7 +1006,14 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
       { media: broken, exports: exportsOk },
       { onlyIds: [deletionId], logger: recordingLogger() },
     );
-    expect(counts).toEqual({ executed: 0, held: 0, failed: 1, media: 0, exports: 0 });
+    expect(counts).toEqual({
+      executed: 0,
+      held: 0,
+      failed: 1,
+      media: 0,
+      mediaPendingDelete: 0,
+      exports: 0,
+    });
     expect(await deletionRow(deletionId)).toEqual(
       expect.objectContaining({ status: 'scheduled', executed: false, attempts: 1 }),
     );
@@ -959,7 +1045,14 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
     const counts = await runErasure(worker, storage, {
       onlyIds: [held.deletionId, early.deletionId],
     });
-    expect(counts).toEqual({ executed: 0, held: 1, failed: 0, media: 0, exports: 0 });
+    expect(counts).toEqual({
+      executed: 0,
+      held: 1,
+      failed: 0,
+      media: 0,
+      mediaPendingDelete: 0,
+      exports: 0,
+    });
     expect(await deletionRow(held.deletionId)).toEqual(
       expect.objectContaining({ status: 'scheduled', held: true, held_count: 1 }),
     );
@@ -986,7 +1079,14 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
       { media, exports: unreachable },
       { onlyIds: [failing.deletionId], logger },
     );
-    expect(counts).toEqual({ executed: 0, held: 0, failed: 1, media: 0, exports: 0 });
+    expect(counts).toEqual({
+      executed: 0,
+      held: 0,
+      failed: 1,
+      media: 0,
+      mediaPendingDelete: 0,
+      exports: 0,
+    });
     const row = await deletionRow(failing.deletionId);
     expect(row).toEqual(expect.objectContaining({ status: 'scheduled', attempts: 1 }));
     expect(row!.error).not.toContain(failing.userId);
@@ -1105,7 +1205,14 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
       { ...storage, log: unreachable },
       { onlyIds: [deletionId], logger },
     );
-    expect(counts).toEqual({ executed: 1, held: 0, failed: 0, media: 0, exports: 0 });
+    expect(counts).toEqual({
+      executed: 1,
+      held: 0,
+      failed: 0,
+      media: 0,
+      mediaPendingDelete: 0,
+      exports: 0,
+    });
     expect(await deletionRow(deletionId)).toEqual(
       expect.objectContaining({ status: 'executed', executed: true }),
     );

@@ -1,4 +1,4 @@
-import { withWorkerTx, type Database } from '@1minitman/db';
+import { pendingMemberObjectsSql, withWorkerTx, type Database } from '@1minitman/db';
 import { deleteObject } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
 import { readWholeSetting, type WholeSetting } from '../config/settings';
@@ -92,8 +92,18 @@ export interface ErasureRunCounts {
   executed: number;
   held: number;
   failed: number;
-  /** Assets whose objects went; evidence and held assets stay. */
+  /**
+   * Assets whose rows were erased; evidence and held assets stay. P-1393: their objects are deleted
+   * after the row's transaction, so some may still be waiting: see `mediaPendingDelete`.
+   */
   media: number;
+  /**
+   * P-1406 (TRX-1181; coordinator, 1 Jan 2027): the erased members' storage objects still listed
+   * in media_object_deletions after the run (a delete that failed, retried by `retention.purge`).
+   * Until it is 0 for a member, that member's erasure is "rows erased, object deletes pending",
+   * never "deleted".
+   */
+  mediaPendingDelete: number;
   exports: number;
 }
 
@@ -128,7 +138,13 @@ export const errorLabel = (error: unknown) => {
 };
 
 type Outcome =
-  | { kind: 'executed'; counts: StepCounts; media: number; exports: number }
+  | {
+      kind: 'executed';
+      counts: StepCounts;
+      media: number;
+      mediaPendingDelete: number;
+      exports: number;
+    }
   | { kind: 'held' }
   | { kind: 'gone' };
 
@@ -213,7 +229,16 @@ const eraseOne = async (
   const mediaPurged = deps.media.ok
     ? await purgeMemberMedia(database, purgeTargetsOf(deps.media), member, signal)
     : 0;
-  return { kind: 'executed', counts: result.counts, media: mediaPurged, exports: deletedKeys.size };
+  // P-1406: what is still listed for this member, whatever listed it (this run or an earlier purge).
+  const [pending] = (await database.db.execute(sql`
+    SELECT ${pendingMemberObjectsSql(sql`${member}::uuid`)} AS n`)) as unknown as { n: number }[];
+  return {
+    kind: 'executed',
+    counts: result.counts,
+    media: mediaPurged,
+    mediaPendingDelete: Number(pending?.n ?? 0),
+    exports: deletedKeys.size,
+  };
 };
 
 interface ExecutedDeletion {
@@ -304,7 +329,14 @@ export const runErasure = async (
        AND (${scope}::uuid[] IS NULL OR id = ANY (${scope}::uuid[]))
      ORDER BY last_held_at NULLS FIRST, scheduled_for, id
      LIMIT ${ERASURE_RUN_BATCH}`)) as unknown as DueDeletion[];
-  const counts: ErasureRunCounts = { executed: 0, held: 0, failed: 0, media: 0, exports: 0 };
+  const counts: ErasureRunCounts = {
+    executed: 0,
+    held: 0,
+    failed: 0,
+    media: 0,
+    mediaPendingDelete: 0,
+    exports: 0,
+  };
   for (const deletion of due) {
     if (signal?.aborted) break;
     await lockAlive?.();
@@ -316,6 +348,7 @@ export const runErasure = async (
       } else if (outcome.kind === 'executed') {
         counts.executed += 1;
         counts.media += outcome.media;
+        counts.mediaPendingDelete += outcome.mediaPendingDelete;
         counts.exports += outcome.exports;
         // After the commit; its failures are its own, never the erasure's (P-1060).
         if (log)
@@ -426,6 +459,12 @@ export const createErasureRun = (deps: ErasureRunDeps) =>
       );
       if (counts.executed + counts.held + counts.failed > 0)
         logger.info('erasure run', { ...counts });
+      // P-1406: rows erased but objects still listed: not "deleted" until the retry clears them.
+      if (counts.mediaPendingDelete > 0) {
+        logger.warn('erasure run: object deletes pending, retried by retention.purge', {
+          mediaPendingDelete: counts.mediaPendingDelete,
+        });
+      }
       // P-1336 (GAP-MOD16-56): the run counts deletions, not rows: each executed one erased one
       // member's profile. Its face template and messages are not counted per row here, so those
       // rules are left out (unknown), never reported as 0.

@@ -7,9 +7,11 @@ import { LEGAL_HOLDS_PERMISSION } from '../domain/deletions';
 
 // A36 Deletions on PostgreSQL as the admin API login (MOD-16-API-04; plan §4.1 admin table,
 // `GET /privacy/deletions`, "deletion rows with hold state"; [ADM A36]; ruling Q7 of 16 Dec 2026).
-// Reads `account_deletions` and `has_legal_hold('user', …)`. The reasons, the note and the story
-// opt-in are never read. The hold's LH reference is read only for an admin who holds
-// `privacy.legal_holds` (global only, [SQL] `allowed_scopes` default). Not audited (plan §4.1).
+// Reads `account_deletions`, `has_legal_hold('user', …)` and, P-1406, `member_objects_pending()`:
+// the count of the member's objects still listed for deletion (migration 0376). The reasons, the
+// note and the story opt-in are never read. The hold's LH reference is read only for an admin who
+// holds `privacy.legal_holds` (global only, [SQL] `allowed_scopes` default). Not audited (plan
+// §4.1).
 
 type Row = Record<string, unknown>;
 
@@ -63,6 +65,7 @@ export const createAdminDeletionReads = (database: Database): AdminDeletionReads
              account_deletions.executed_at, account_deletions.store_cancel_warned,
              account_deletions.web_billing_cancelled_at,
              has_legal_hold('user', account_deletions.user_id) AS has_legal_hold,
+             member_objects_pending(account_deletions.user_id) AS objects_pending,
              ${seesHolds ? HOLD_REF : sql`NULL`} AS legal_hold_ref,
              ${page.key} AS cursor_key
         FROM account_deletions
@@ -85,6 +88,7 @@ export const createAdminDeletionReads = (database: Database): AdminDeletionReads
       executed_at: isoOrNull(row.executed_at),
       store_cancel_warned: row.store_cancel_warned === true,
       web_billing_cancelled_at: isoOrNull(row.web_billing_cancelled_at),
+      objects_pending: Number(row.objects_pending ?? 0),
       has_legal_hold: row.has_legal_hold === true,
       ...(seesHolds ? { legal_hold_ref: (row.legal_hold_ref as string | null) ?? null } : {}),
     }));

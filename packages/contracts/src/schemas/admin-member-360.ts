@@ -1597,6 +1597,11 @@ export const Member360DataRequestsTabSchema = tabSchema('data-requests', {
       scheduled_for: At,
       cancelled_at: AtOrNull,
       executed_at: AtOrNull,
+      /**
+       * P-1406: the member's storage objects still waiting to be deleted (rows erased, object
+       * deletes pending); an executed deletion is complete only at 0. Read live.
+       */
+      objects_pending: z.number().int().min(0),
       detail: z
         .object({
           reasons: z.array(z.string()),

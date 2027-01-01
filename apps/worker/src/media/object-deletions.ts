@@ -1,6 +1,7 @@
 import { readVendorTimeoutSql, type Database, type Tx } from '@1minitman/db';
 import type { MediaObjectDeletionBucket, MediaObjectDeletionSource } from '@1minitman/db/schema';
 import { deleteObject } from '@1minitman/storage';
+import type postgres from 'postgres';
 import { sql } from 'drizzle-orm';
 import { bounded } from '../jobs/evidence-purge';
 import { deleteEvidenceObject, type EvidenceTargets, type MediaTargets } from './settings';
@@ -67,6 +68,36 @@ export const listObjectDeletions = async (
     ON CONFLICT (bucket, storage_key) DO NOTHING`);
 };
 
+/** A postgres.js transaction, as the website-upload jobs open them (`database.sql.begin`). */
+type SqlTx = postgres.TransactionSql;
+
+/** {@link listObjectDeletions} in a postgres.js transaction (P-1406). */
+export const listObjectDeletionsSql = async (
+  tx: SqlTx,
+  source: MediaObjectDeletionSource,
+  objects: readonly ListedObject[],
+): Promise<void> => {
+  if (objects.length === 0) return;
+  const rows = JSON.stringify(objects.map((o) => ({ bucket: o.bucket, storage_key: o.key })));
+  await tx`
+    INSERT INTO media_object_deletions (bucket, storage_key, source)
+    SELECT o.bucket, o.storage_key, ${source}
+      FROM jsonb_to_recordset(${rows}::jsonb) AS o (bucket text, storage_key text)
+    ON CONFLICT (bucket, storage_key) DO NOTHING`;
+};
+
+/** Deletes one listed object; a missing one counts as deleted. */
+export type ObjectRemover = (
+  object: ListedObject,
+  options: { signal?: AbortSignal },
+) => Promise<void>;
+
+/** The remover over the media targets (see {@link deleteListedObject}). */
+export const targetsRemover =
+  (targets: DeletionTargets): ObjectRemover =>
+  (object, options) =>
+    deleteListedObject(targets, object, options);
+
 export interface DeletionCounts {
   deleted: number;
   failed: number;
@@ -85,9 +116,22 @@ export const listedObjectId = (object: ListedObject): string => `${object.bucket
  * loses its row; a failed one keeps it, one attempt counted. Stops, counting nothing more, once
  * `signal` aborts: the rows stay for the retry.
  */
-export const deleteListedObjects = async (
+export const deleteListedObjects = (
   database: Database,
   targets: DeletionTargets,
+  objects: readonly ListedObject[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<DeletionResult> =>
+  deleteListedWith(database, targetsRemover(targets), objects, timeoutMs, signal);
+
+/**
+ * {@link deleteListedObjects} through any remover (P-1406: the website-upload jobs delete through
+ * their own store, the media quarantine bucket).
+ */
+export const deleteListedWith = async (
+  database: Database,
+  remove: ObjectRemover,
   objects: readonly ListedObject[],
   timeoutMs: number,
   signal?: AbortSignal,
@@ -96,11 +140,7 @@ export const deleteListedObjects = async (
   for (const object of objects) {
     if (signal?.aborted) break;
     try {
-      await bounded(
-        (bound) => deleteListedObject(targets, object, { signal: bound }),
-        timeoutMs,
-        signal,
-      );
+      await bounded((bound) => remove(object, { signal: bound }), timeoutMs, signal);
     } catch {
       if (signal?.aborted) break;
       await database.db.execute(sql`
