@@ -185,6 +185,26 @@ describe('ADMIN_EDGE_SECRET (MOD-01-API-01)', () => {
   });
 });
 
+describe('CMS_PREVIEW_ORIGIN (the preview project, P-1442, TRX-1217)', () => {
+  const staging = { ...base, APP_ENV: 'staging', ORIGIN_SHARED_SECRET: 'a'.repeat(64) };
+
+  test('empty by default; an origin with no path; https outside local', () => {
+    expect(loadEnv(base).CMS_PREVIEW_ORIGIN).toBe('');
+    expect(
+      loadEnv({ ...base, CMS_PREVIEW_ORIGIN: 'http://localhost:4322' }).CMS_PREVIEW_ORIGIN,
+    ).toBe('http://localhost:4322');
+    expect(() => loadEnv({ ...base, CMS_PREVIEW_ORIGIN: 'https://preview.example.com/x' })).toThrow(
+      /CMS_PREVIEW_ORIGIN/,
+    );
+    expect(() => loadEnv({ ...staging, CMS_PREVIEW_ORIGIN: 'http://preview.example.com' })).toThrow(
+      /CMS_PREVIEW_ORIGIN/,
+    );
+    expect(
+      loadEnv({ ...staging, CMS_PREVIEW_ORIGIN: 'https://preview.example.com' }).CMS_PREVIEW_ORIGIN,
+    ).toBe('https://preview.example.com');
+  });
+});
+
 describe('ADMIN_CONSOLE_ORIGIN (passkey relying party, MOD-01-API-04c)', () => {
   const staging = { ...base, APP_ENV: 'staging', ORIGIN_SHARED_SECRET: 'a'.repeat(64) };
 
