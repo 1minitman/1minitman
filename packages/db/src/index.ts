@@ -503,3 +503,6 @@ export {
   type VendorTimeoutKey,
   type VendorTimeoutRule,
 } from './vendor-timeouts';
+
+// P-1411 / P-1412 (TRX-1186, TRX-1187): the same-pool detector's deliberate way out.
+export { outsideTransaction, SamePoolQueryError } from './same-pool-guard';

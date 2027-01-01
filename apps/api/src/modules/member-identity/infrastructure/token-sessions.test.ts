@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
+import { createDatabase, outsideTransaction, withMemberTx, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
@@ -229,7 +229,10 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
         await tx.execute(sql`
           SELECT id FROM refresh_tokens WHERE token_hash = sha256(${pair.refreshToken}::bytea)
           FOR UPDATE`);
-        pending = Array.from({ length: 5 }, () => service.refresh(pair.refreshToken));
+        // Five second actors on purpose (P-1411): each must contend for the row held here.
+        pending = outsideTransaction(() =>
+          Array.from({ length: 5 }, () => service.refresh(pair.refreshToken)),
+        );
         await Bun.sleep(150);
       });
       const results = await Promise.all(pending);

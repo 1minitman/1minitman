@@ -154,8 +154,11 @@ export interface SignInStore {
 }
 
 export interface PendingSignIns {
-  /** A new single-use token (only its SHA-256 is kept), alive for `otp.ttl_minutes`. */
-  create(pending: PendingSignIn): Promise<{ token: string; expiresAt: Date }>;
+  /**
+   * A new single-use token (only its SHA-256 is kept), alive for `otp.ttl_minutes`, read on the
+   * sign-in's own transaction (P-1411, TRX-1186): never a second connection while it holds one.
+   */
+  create(tx: Tx, pending: PendingSignIn): Promise<{ token: string; expiresAt: Date }>;
   /** Reads a live pending sign-in; null when unknown, used or expired. */
   read(token: string): Promise<PendingSignIn | null>;
   /** Records the code sent for it; keeps the expiry. */
@@ -265,7 +268,7 @@ export const signInMember = async (
   const channels = await deps.store.channels(tx, member.id);
   // The token is written to Redis before the answer and outlives a rolled-back transaction only
   // as a dead end: its challenge row does not exist, so `device/verify` cannot confirm it.
-  const created = await deps.pending.create({
+  const created = await deps.pending.create(tx, {
     memberId: member.id,
     deviceId: known.id,
     challengeId,

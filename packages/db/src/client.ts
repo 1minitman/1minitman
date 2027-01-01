@@ -1,5 +1,6 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
+import { guardSamePool, samePoolGuardMode } from './same-pool-guard';
 
 /**
  * Which API surface or program a pool serves. It decides which transaction helper may use the
@@ -77,7 +78,11 @@ export const createDatabase = ({
     // Schema NOTICEs are noise at runtime.
     onnotice: () => {},
   });
-  const sql = instrument ? instrument(raw) : raw;
+  // P-1412 (TRX-1187): in the test runs only, a query on this pool inside one of its own
+  // transactions is refused (`same-pool-guard.ts`).
+  const guard = samePoolGuardMode();
+  const guarded = guard ? guardSamePool(raw, guard, `${surface}:${applicationName}`) : raw;
+  const sql = instrument ? instrument(guarded) : guarded;
   return {
     db: drizzle(sql),
     sql,

@@ -7,6 +7,7 @@ import {
 import type { ReactionOutcome, ReactionRefusal, RecordReactionInput, Tx } from '@1minitman/db';
 import { ProblemError } from '../../../platform/errors';
 import { errorLabel, type Logger } from '../../../platform/logger';
+import type { ReplayOn } from '../../verification';
 import type { PendingActionCapture } from './pending-action-capture';
 import type { PublishToUser, ReactionOutbox, ReactionStore } from './ports';
 import { previousDay, type ServedSet } from './served-set';
@@ -141,12 +142,15 @@ export interface Reactions {
    * reaction without the served-card check (the card was served when the member was stopped).
    * `dropped` when it can no longer apply; throws on anything else, so it is retried.
    */
-  replayPending(input: {
-    memberId: string;
-    kind: 'like' | 'somewhat';
-    targetId: string;
-    clientReactionId: string;
-  }): Promise<'done' | 'dropped'>;
+  replayPending(
+    input: {
+      memberId: string;
+      kind: 'like' | 'somewhat';
+      targetId: string;
+      clientReactionId: string;
+    },
+    on?: ReplayOn,
+  ): Promise<'done' | 'dropped'>;
 }
 
 export const createReactions = (deps: ReactionsDeps): Reactions => {
@@ -445,11 +449,11 @@ export const createReactions = (deps: ReactionsDeps): Reactions => {
         return { reaction_id: result.reactionId };
       }),
 
-    async replayPending({ memberId, kind, targetId, clientReactionId }) {
+    async replayPending({ memberId, kind, targetId, clientReactionId }, on) {
       const now = clock();
       // `pending_actions` keeps no surface; the function's default is used.
       const input: ReactInput = { targetId, kind, clientReactionId, surface: 'for_you' };
-      const applied = await store.inMemberTx(memberId, async (tx): Promise<Counted> => {
+      const apply = async (tx: Tx): Promise<Counted> => {
         // A retry after a crash finds its own reaction and returns the first outcome.
         let localDay: string | null = null;
         if (!(await store.isReplay(tx, memberId, clientReactionId))) {
@@ -462,12 +466,18 @@ export const createReactions = (deps: ReactionsDeps): Reactions => {
         // P-0429: a first reaction of the day spends like a live one; at the cap it is still
         // recorded, unspent (the member's intent from before approval; GAP-MOD07-26).
         return applyCounted(tx, memberId, input, now, localDay, 'record_unspent');
-      });
+      };
+      // P-1411 (TRX-1186): on the replay's transaction when it gives one, never a second connection.
+      const applied = on ? await apply(on.tx) : await store.inMemberTx(memberId, apply);
       // Restricted, blocked pair, target gone or unavailable, still not verified, self: it can
       // never apply.
       if (!applied.ok) return 'dropped';
-      await cacheSpend(memberId, applied);
-      await announce(memberId, targetId, applied.made);
+      const effects = async () => {
+        await cacheSpend(memberId, applied);
+        await announce(memberId, targetId, applied.made);
+      };
+      if (on) on.afterCommit(effects);
+      else await effects();
       return 'done';
     },
   };

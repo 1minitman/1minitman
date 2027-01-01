@@ -178,14 +178,17 @@ export const mountAdminBillingReadRoutes = (
   // P-1043 (TRX-819): the link is audited `billing.invoice.download` (the invoice, the member in
   // `after`), in the transaction that reads the invoice; a refusal writes nothing.
   router.openapi(adminBillingInvoicePdfRoute, async (c) => {
+    // P-1411 (TRX-1186): the link's lifetime is read before the audited transaction opens; a
+    // cache miss reads the pool, never while the transaction holds a connection of it.
+    const linkSeconds = deps.invoices?.linkSeconds;
+    const expiresInSeconds = linkSeconds ? await linkSeconds() : undefined;
     const link = await store().invoiceDownload(audit(c), c.req.valid('param').id, async (key) => {
       if (!deps.invoices) throw new ProblemError('dependency_unavailable');
-      const { linkSeconds } = deps.invoices;
       return deps.invoices.storage.presignDownload(
         { bucket: deps.invoices.bucket, key },
         {
           responseContentType: 'application/pdf',
-          ...(linkSeconds ? { expiresInSeconds: await linkSeconds() } : {}),
+          ...(expiresInSeconds === undefined ? {} : { expiresInSeconds }),
         },
       );
     });

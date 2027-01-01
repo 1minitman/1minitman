@@ -145,6 +145,7 @@ export {
 } from './infrastructure/case-store';
 export {
   mod05Restrictions,
+  sanctionDurationsOn,
   unavailableRestrictions,
   type CaseRestrictionDeps,
 } from './infrastructure/restrictions';

@@ -105,8 +105,11 @@ export interface CaseRestrictionDeps {
   signal: AccountSignal;
   /** The web subscription paused on a suspension (MOD-10's adapter since P-1284; GAP-MOD05-10). */
   billing: Pick<BillingPort, 'pauseWebSubscription'>;
-  /** `safety.sanction_durations`, read per decision. */
-  durations: () => Promise<unknown>;
+  /**
+   * `safety.sanction_durations`, read per decision on the decision's own transaction (P-1411,
+   * TRX-1186): never a second connection of the pool while the transaction holds one.
+   */
+  durations: (tx: Tx) => Promise<unknown>;
   /** P-0681: a ban waits for its second admin, filed in the case's own transaction (rule 20). */
   approvals?: Pick<ApprovalEngine, 'requestInTx'>;
   warn: (message: string, fields: Record<string, unknown>) => void;
@@ -134,6 +137,17 @@ const followUps =
  * category is refused for anything but a ban, a warning included. A ban answers 503 until P-0681 files its approval
  * in the case's transaction. Sessions denied, the account signal and billing run after commit.
  */
+/**
+ * `safety.sanction_durations` read on the decision's transaction (P-1411), `{}` while unset:
+ * `parseSanctionDurations` checks its shape, as it did behind the platform config's cache.
+ */
+export const sanctionDurationsOn = async (tx: Tx): Promise<unknown> => {
+  const [row] = await tx.execute<{ value: unknown }>(
+    sql`SELECT value FROM remote_config WHERE key = 'safety.sanction_durations'`,
+  );
+  return row?.value ?? {};
+};
+
 export const mod05Restrictions = (deps: CaseRestrictionDeps): RestrictionPort => {
   const releaseAutomatic = async (
     tx: Tx,
@@ -242,7 +256,7 @@ export const mod05Restrictions = (deps: CaseRestrictionDeps): RestrictionPort =>
         RETURNING id::text AS id`);
         return { kind: 'applied', actionId: row!.id };
       }
-      const durations = parseSanctionDurations(await deps.durations());
+      const durations = parseSanctionDurations(await deps.durations(tx));
       let input: SanctionInput = { reasonCode: request.reasonCode, reason };
       if (request.action === 'restrict') {
         input = {

@@ -5,6 +5,7 @@ import {
   withWorkerTx,
   type Database,
   type SanctionAccountStatus,
+  type Tx,
 } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { billingWorkerPort } from '../billing/port-adapters';
@@ -39,7 +40,11 @@ export const EXPIRY_CREDIT_REASON = 'restriction_cleared';
  */
 export interface ExpiryBilling {
   resumeWebSubscription(memberId: string): Promise<void>;
-  lostPaidDays(memberId: string, since: Date): Promise<number>;
+  /**
+   * Read on the lift's own transaction (P-1411, TRX-1186): a read on the pool would need a second
+   * connection while the lift holds one.
+   */
+  lostPaidDays(tx: Tx, memberId: string, since: Date): Promise<number>;
 }
 
 export const noExpiryBilling: ExpiryBilling = {
@@ -98,7 +103,7 @@ export const expireOne = (
       row.kind === 'suspended'
         ? Math.min(
             366,
-            Math.max(0, await billing.lostPaidDays(candidate.user_id, new Date(row.starts_at))),
+            Math.max(0, await billing.lostPaidDays(tx, candidate.user_id, new Date(row.starts_at))),
           )
         : 0;
     await tx.execute(sql`

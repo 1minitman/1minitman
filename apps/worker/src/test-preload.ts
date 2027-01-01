@@ -6,3 +6,7 @@ import { installJsonbSerializerGuard } from '@1minitman/db/testing/jsonb-seriali
  * header says why and how to fix one).
  */
 await installJsonbSerializerGuard(import.meta.dir);
+
+// P-1412 (TRX-1187): a query on a pool while a transaction of that pool is open in the same
+// context fails the test (same-pool-guard). `log` or any other value set by the caller wins.
+process.env.DB_SAME_POOL_GUARD ??= 'throw';

@@ -1,4 +1,4 @@
-import type { Database } from '@1minitman/db';
+import type { Database, Tx } from '@1minitman/db';
 import { accountLockouts, otpChallenges, remoteConfig } from '@1minitman/db/schema';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type {
@@ -158,8 +158,9 @@ export const createCredentialStore = (database: Database): CredentialStore => {
  */
 export const createCredentialConfig = (database: Database): CredentialConfig => {
   const { db } = database;
-  const readInt = async (key: string, min: number, max: number) => {
-    const [row] = await db
+  // On the caller's transaction when one is open (P-1411, TRX-1186), else on the pool.
+  const readInt = async (key: string, min: number, max: number, on: Pick<Tx, 'select'> = db) => {
+    const [row] = await on
       .select({ value: remoteConfig.value })
       .from(remoteConfig)
       .where(eq(remoteConfig.key, key))
@@ -172,7 +173,7 @@ export const createCredentialConfig = (database: Database): CredentialConfig => 
   };
   return {
     passwordMinLength: () => readInt('auth.password_min_length', 1, MEMBER_PASSWORD_MAX_LENGTH),
-    otpTtlMinutes: () => readInt('otp.ttl_minutes', 1, OTP_MAX_TTL_MINUTES),
+    otpTtlMinutes: (tx) => readInt('otp.ttl_minutes', 1, OTP_MAX_TTL_MINUTES, tx),
     otpResendSeconds: () => readInt('otp.resend_seconds', 1, Number.MAX_SAFE_INTEGER),
     // P-1050 (TRX-826): the wait past the account-wide wrong-password count. A missing or bad
     // value reads as no wait: it must never stop a sign-in.

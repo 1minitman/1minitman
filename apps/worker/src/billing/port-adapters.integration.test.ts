@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, type Database } from '@1minitman/db';
+import { createDatabase, withWorkerTx, type Database } from '@1minitman/db';
 import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { BadgePaymentError } from '../verification/badge-payment';
@@ -150,7 +150,9 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 worker adapters', 
     expect({
       sources: sources.map((s) => s.source),
       applied: await port.applyCredit(credit!.id),
-      lost: await port.lostPaidDays(free, new Date(Date.now() - 5 * 86_400_000)),
+      lost: await withWorkerTx(worker, (tx) =>
+        port.lostPaidDays(tx, free, new Date(Date.now() - 5 * 86_400_000)),
+      ),
     }).toEqual({ sources: ['resume', 'cancel'], applied: { applied: false }, lost: 0 });
   });
 });

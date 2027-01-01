@@ -1,3 +1,4 @@
+import type { Tx } from '@1minitman/db';
 import type { RedisClient } from 'bun';
 import { createHash, randomBytes } from 'node:crypto';
 import { ProblemError } from '../../../platform/errors';
@@ -50,8 +51,8 @@ const parse = (raw: unknown): PendingSignIn | null => {
 
 export const createRedisPendingSignIns = (deps: {
   redis: RedisClient;
-  /** `otp.ttl_minutes`, read when a token is made. */
-  ttlMinutes: () => Promise<number>;
+  /** `otp.ttl_minutes`, read when a token is made, on the caller's transaction. */
+  ttlMinutes: (tx: Tx) => Promise<number>;
   timeoutMs?: LiveNumber;
   now?: () => Date;
 }): PendingSignIns => {
@@ -67,8 +68,8 @@ export const createRedisPendingSignIns = (deps: {
   };
 
   return {
-    async create(pending) {
-      const minutes = await deps.ttlMinutes();
+    async create(tx, pending) {
+      const minutes = await deps.ttlMinutes(tx);
       const token = randomBytes(32).toString('base64url');
       const seconds = minutes * 60;
       await run(() =>

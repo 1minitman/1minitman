@@ -365,8 +365,14 @@ export const postgresReportStore = (
   database: Database,
   deps: { undoSeconds: () => number | Promise<number> },
 ): ReportStore => ({
-  transaction: (memberId, run) =>
-    withMemberTx(database, memberId, (tx) => run(reportTx(tx, memberId, deps))),
+  // P-1411 (TRX-1186): `block.undo_seconds` is read before the member transaction opens (a cache
+  // miss reads the pool), so `also_block` never needs a second connection while it holds one.
+  transaction: async (memberId, run) => {
+    const undoSeconds = await deps.undoSeconds();
+    return withMemberTx(database, memberId, (tx) =>
+      run(reportTx(tx, memberId, { undoSeconds: () => undoSeconds })),
+    );
+  },
 
   async listMine(memberId, query) {
     const page = myReports.plan({ ...query, sort: 'newest' });

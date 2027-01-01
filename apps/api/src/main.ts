@@ -124,6 +124,7 @@ import {
   createCaseExtras,
   createSafetyCasesModule,
   mod05Restrictions,
+  sanctionDurationsOn,
   supportTicketCases,
   watchersOnDecide,
 } from './modules/safety-cases';
@@ -1274,7 +1275,7 @@ const caseRestrictions = sessionTokens
       denyList: sessionTokens,
       signal: accountSignal,
       billing: safetyBilling,
-      durations: () => platformConfig.remoteConfig.getOr('safety.sanction_durations', {}),
+      durations: sanctionDurationsOn,
       warn: (message, fields) => logger.warn(message, fields),
       approvals: adminAccess.approvals,
     })

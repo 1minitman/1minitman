@@ -1,3 +1,4 @@
 [test]
-# P-1413: the json/jsonb parameter guard for raw postgres() clients.
+# P-1413: the json/jsonb parameter guard for raw postgres() clients; P-1412: the same-pool
+# detector in throw mode.
 preload = ["./src/test-preload.ts"]

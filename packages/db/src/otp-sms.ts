@@ -1,4 +1,6 @@
+import { sql as drizzleSql } from 'drizzle-orm';
 import type postgres from 'postgres';
+import type { Tx } from './transactions';
 
 // The one place that says which vendor sends one-time codes by SMS (GAP-MOD02-33, TRX-153).
 // `vendor.health` (MOD-02-WRK-01) writes probe rows; this reads them with three remote-config keys
@@ -6,7 +8,23 @@ import type postgres from 'postgres';
 
 /** Either a pool or a transaction: both run tagged queries. */
 export type QuerySql = postgres.Sql | postgres.TransactionSql;
-type Sql = QuerySql;
+/**
+ * Where the reads run: a postgres.js pool or transaction, or a Drizzle transaction. P-1411
+ * (TRX-1186): notifications.deliver asks inside its row's transaction, so it passes that one,
+ * never taking a second connection of the pool while it holds one.
+ */
+type Sql = QuerySql | Pick<Tx, 'execute'>;
+
+/** The same tagged query on either kind: postgres.js runs it, Drizzle binds the same values. */
+const rows =
+  <R extends Record<string, unknown>>(on: Sql) =>
+  async (strings: TemplateStringsArray, ...values: unknown[]): Promise<R[]> => {
+    if (typeof on === 'function') {
+      const pool = on as postgres.Sql;
+      return [...(await pool<R[]>(strings, ...(values as postgres.ParameterOrFragment<never>[])))];
+    }
+    return [...(await on.execute<R>(drizzleSql(strings, ...values)))] as R[];
+  };
 
 /** The keys of migration 0025. */
 export const OTP_SMS_KEYS = {
@@ -51,10 +69,10 @@ const positiveInt = (value: unknown): number =>
 
 /** The three settings, each defaulted when its key is missing or not set. */
 export const readOtpSmsSettings = async (sql: Sql): Promise<OtpSmsSettings> => {
-  const rows = await sql<{ key: string; value: unknown }[]>`
+  const found = await rows<{ key: string; value: unknown }>(sql)`
     SELECT key, value FROM remote_config
      WHERE key IN (${OTP_SMS_KEYS.threshold}, ${OTP_SMS_KEYS.primary}, ${OTP_SMS_KEYS.fallback})`;
-  const value = (key: string) => rows.find((row) => row.key === key)?.value;
+  const value = (key: string) => found.find((row) => row.key === key)?.value;
   return {
     primary: text(value(OTP_SMS_KEYS.primary)),
     fallback: text(value(OTP_SMS_KEYS.fallback)),
@@ -77,7 +95,7 @@ export const otpFailoverState = async (
   if (!current.primary) return off;
   // Gaps and islands: rows newest first; within one outcome, the difference of the two row
   // numbers is constant along a run of that outcome.
-  const [streak] = await sql<{ ok: boolean; start_id: string }[]>`
+  const [streak] = await rows<{ ok: boolean; start_id: string }>(sql)`
     WITH ordered AS (
       SELECT id, ok,
              row_number() OVER (ORDER BY checked_at DESC, id DESC) AS pos,

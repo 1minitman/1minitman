@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import { createDatabase, outsideTransaction, withAdminTx, type Database } from '@1minitman/db';
 import { TEST_STORE_URL_PREFIX, withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminAuditLog,
@@ -928,10 +928,14 @@ describe.skipIf(!url || !ownerUrl)('the admin config API on PostgreSQL', () => {
           await withAdminTx(database, async (tx) => {
             const key = 'admin.session_idle_warning_minutes';
             expect(await executor.check?.(tx, key, { value: 5 })).toBeNull();
-            second = withAdminTx(
-              database,
-              async (other) =>
-                (await executor.check?.(other, 'admin.session_idle_minutes', { value: 5 })) ?? null,
+            // A second actor on purpose (P-1411): its check must wait for this transaction.
+            second = outsideTransaction(() =>
+              withAdminTx(
+                database,
+                async (other) =>
+                  (await executor.check?.(other, 'admin.session_idle_minutes', { value: 5 })) ??
+                  null,
+              ),
             );
             await Bun.sleep(200);
             await tx.execute(sql`UPDATE remote_config SET value = '5'::jsonb WHERE key = ${key}`);

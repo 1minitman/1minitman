@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import { createDatabase, outsideTransaction, withAdminTx, type Database } from '@1minitman/db';
 import { CASE_PRIORITY } from '@1minitman/db/schema';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import {
@@ -1003,20 +1003,26 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
         settled[which] = true;
         return res;
       };
-      pending = Promise.all([
-        track(
-          'single',
-          call(global, 'POST', `/media/${single.mediaId}/decide`, { decision: 'approve', reason }),
-        ),
-        track(
-          'bulk',
-          call(global, 'POST', '/media/bulk-decide', {
-            decision: 'approve',
-            media_ids: [bulk.mediaId],
-            reason,
-          }),
-        ),
-      ]);
+      // Two second actors on purpose (P-1411): both must wait for the locks held here.
+      pending = outsideTransaction(() =>
+        Promise.all([
+          track(
+            'single',
+            call(global, 'POST', `/media/${single.mediaId}/decide`, {
+              decision: 'approve',
+              reason,
+            }),
+          ),
+          track(
+            'bulk',
+            call(global, 'POST', '/media/bulk-decide', {
+              decision: 'approve',
+              media_ids: [bulk.mediaId],
+              reason,
+            }),
+          ),
+        ]),
+      );
       await Bun.sleep(750);
       expect(settled).toEqual({ single: false, bulk: false });
     });

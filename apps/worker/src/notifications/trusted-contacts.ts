@@ -125,7 +125,8 @@ export type TrustedRenderer = (
 ) => Promise<TrustedText | null>;
 
 export interface TrustedDeps {
-  smsVendor: () => Promise<string | null>;
+  /** On the message's transaction (P-1411, TRX-1186), never a second connection of the pool. */
+  smsVendor: (tx: Tx) => Promise<string | null>;
   smsSenders: Readonly<Record<string, SmsSender>>;
   templates?: Readonly<Record<TrustedKind, string | null>>;
   render: TrustedRenderer;
@@ -243,7 +244,7 @@ export const deliverTrustedOne = async (
       return { step: step({ kind: 'waiting', reason: 'no_whatsapp_sender' }) };
     const code = templates[row.kind];
     if (code === null) return { step: step({ kind: 'waiting', reason: 'template_unseeded' }) };
-    const vendor = await deps.smsVendor();
+    const vendor = await deps.smsVendor(tx);
     const sender = vendor === null ? undefined : deps.smsSenders[vendor];
     if (vendor === null || !sender) {
       return { step: step({ kind: 'waiting', reason: 'sender_not_configured' }) };

@@ -9,7 +9,7 @@ import {
   type RevenueCatRefunds,
 } from '@1minitman/billing';
 import { flutterwaveRefundKey, googleRefundKey } from './vendor-calls';
-import type { Database } from '@1minitman/db';
+import { outsideTransaction, type Database } from '@1minitman/db';
 import type postgres from 'postgres';
 import { queueStop } from './flutterwave-sync';
 
@@ -319,13 +319,17 @@ export const applyRefund = async (
  * P-1407 (TRX-1182): the refund call itself is made between two attempts, after the marker; the
  * attempt that records it knows it as this run's own (`madeThisRun`), never as a lost answer.
  * `refund-sync.integration.test.ts` pins the order.
+ * P-1411 (TRX-1186): the one write on a second connection while the attempt holds its own, on
+ * purpose (`outsideTransaction`); it needs a free connection of the worker pool meanwhile.
  */
 const mark = async (deps: RefundDeps, refundId: string) => {
-  const [marked] = await deps.database.sql<{ id: string }[]>`
+  const [marked] = await outsideTransaction(
+    () => deps.database.sql<{ id: string }[]>`
     UPDATE refunds SET submitted_at = now()
      WHERE id = ${refundId}::uuid AND status = 'pending' AND submitted_at IS NULL
        AND attention IS NULL
-    RETURNING id::text AS id`;
+    RETURNING id::text AS id`,
+  );
   return marked !== undefined;
 };
 

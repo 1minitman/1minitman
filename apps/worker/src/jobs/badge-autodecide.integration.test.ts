@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, type Database } from '@1minitman/db';
+import { createDatabase, outsideTransaction, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
@@ -299,7 +299,8 @@ describe.skipIf(!databaseTestsReady)('badge.autodecide', () => {
     await db.db.transaction(async (tx) => {
       await tx.execute(sql`SELECT 1 FROM badge_applications WHERE id = ${appId}::uuid FOR UPDATE`);
       const outcome = await Promise.race([
-        decide([appId]),
+        // A second actor on purpose (P-1411): it must skip the row locked here.
+        outsideTransaction(() => decide([appId])),
         new Promise<'waited'>((resolve) => setTimeout(() => resolve('waited'), 2000)),
       ]);
       expect(outcome).toMatchObject({ evaluated: 0 });
