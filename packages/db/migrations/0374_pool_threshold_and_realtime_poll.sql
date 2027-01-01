@@ -1,4 +1,4 @@
--- 0375 · Two values the member app hard-coded, as public remote-config keys (P-1408; TRX-1183;
+-- 0374 · Two values the member app hard-coded, as public remote-config keys (P-1408; TRX-1183;
 -- GAP-MOD04-05, the P3 threshold; GAP-MOD08-60; settled by TRX-052; coordinator, 1 Jan 2027).
 --
 --   preferences.pool_low_threshold  10: P3's match-pool meter suggests relaxing a filter below this

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import postgres from 'postgres';
 import { databaseReady } from './test-env';
 
-// Proves migration 0375_pool_threshold_and_realtime_poll.sql (P-1408, TRX-1183; GAP-MOD04-05's P3
+// Proves migration 0374_pool_threshold_and_realtime_poll.sql (P-1408, TRX-1183; GAP-MOD04-05's P3
 // threshold and GAP-MOD08-60, settled by TRX-052): the two values the member app hard-coded are
 // public keys at its values (10 and 15), with the bounds the app checks, and a second run leaves an
 // edited row as the admin left it. GAP-MOD00-05's mobile half is not seeded (ruling N3). Writes
@@ -13,7 +13,7 @@ const urls = { owner: process.env.DATABASE_MIGRATION_URL };
 const ready = databaseReady(urls);
 const owner = postgres(urls.owner ?? '', { max: 1, onnotice: () => {} });
 const MIGRATION = readFileSync(
-  join(import.meta.dir, '..', 'migrations', '0375_pool_threshold_and_realtime_poll.sql'),
+  join(import.meta.dir, '..', 'migrations', '0374_pool_threshold_and_realtime_poll.sql'),
   'utf8',
 );
 
@@ -23,7 +23,7 @@ afterAll(async () => {
 
 class Rollback extends Error {}
 
-describe.skipIf(!ready)('migration 0375: pool threshold and realtime poll', () => {
+describe.skipIf(!ready)('migration 0374: pool threshold and realtime poll', () => {
   test('both keys are seeded at the app values, public, with bounds, units and groups', async () => {
     const rows = (
       await owner<

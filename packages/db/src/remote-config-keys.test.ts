@@ -105,7 +105,7 @@ describe('the generated registry', () => {
     // chat.reaction_set (GAP-MOD08-09, P-0805). 0258 adds the public billing.web_app_url
     // (TRX-676, P-0901). 0277 adds the public analytics.client (GAP-MOD18-02, P-0978). 0290 adds
     // the public reports.screenshots_max (GAP-MOD09-20, P-1008). 0348 adds the public
-    // groups.icon_keys (GAP-MOD12-26, P-1266). 0375 adds the public
+    // groups.icon_keys (GAP-MOD12-26, P-1266). 0374 adds the public
     // preferences.pool_low_threshold (GAP-MOD04-05) and realtime.poll_seconds (GAP-MOD08-60),
     // P-1408.
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(68);

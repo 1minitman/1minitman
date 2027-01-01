@@ -168,7 +168,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // 0361 (TRX-1120, P-1345) adds verification.liveness_pass_confidence and
     // media.face_match_threshold, not public, not set (GAP-MOD06-35).
     // 0364 (TRX-1137, P-1362) adds vendors.aws.index_faces_timeout_ms (5000, private).
-    // 0375 (TRX-1183, P-1408) adds preferences.pool_low_threshold and realtime.poll_seconds,
+    // 0374 (TRX-1183, P-1408) adds preferences.pool_low_threshold and realtime.poll_seconds,
     // both public and set.
     expect(row).toEqual({ all: 315, public: 68, notSet: 23 });
     const [snooze] = await admin.db
