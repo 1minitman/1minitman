@@ -373,6 +373,8 @@ interface HeldSubscription {
   provider_subscription_id: string | null;
   cancel_at_period_end: boolean;
   ends: string;
+  /** P-1407 (TRX-1182): the row's state, which a vendor write here is decided on. */
+  version: string;
 }
 
 /** The member's web subscription, locked for the change; null when it is not live any more. */
@@ -380,7 +382,9 @@ const heldSubscription = async (tx: Tx, member: string, id: unknown) => {
   if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return null;
   const [row] = await tx<HeldSubscription[]>`
     SELECT id::text AS id, plan_code::text AS plan, status::text AS status,
-           provider_subscription_id, cancel_at_period_end, current_period_end::text AS ends
+           provider_subscription_id, cancel_at_period_end, current_period_end::text AS ends,
+           concat_ws('|', status, cancel_at_period_end, paused_reason, scheduled_plan_code,
+                     latest_event_at, updated_at) AS version
       FROM subscriptions
      WHERE id = ${id}::uuid AND user_id = ${member}::uuid AND provider = 'flutterwave'
        AND status IN ${tx(LIVE)}
@@ -501,8 +505,11 @@ const emailOf = async (tx: Tx, member: string) => {
 
 /**
  * A cancel or a scheduled downgrade the member asked for (rule 7). Flutterwave is told first, then
- * the row records it; both in this one transaction, so a failure leaves neither and the event is
- * retried. Access is kept until the period end either way.
+ * the row records it, so a failure leaves the row as it was and the event is retried. Since P-1407
+ * (TRX-1182) billing.sync tells Flutterwave between two attempts, with no transaction open; the
+ * cancel is keyed on the row's state (`version`), and Flutterwave's client counts one already made
+ * as done, so a retry or a replay on a changed state is safe. Access is kept until the period end
+ * either way.
  */
 const applyPlanChange = async (
   tx: Tx,
@@ -523,7 +530,7 @@ const applyPlanChange = async (
   if (!stopped) {
     const id = flutterwaveId(held.provider_subscription_id);
     if (!id) throw new BillingSyncRefusal('no_provider_subscription');
-    await client.cancelSubscription(id, await emailOf(tx, member));
+    await client.cancelSubscription(id, await emailOf(tx, member), held.version);
   }
   if (kind === 'cancel') {
     const reasons = Array.isArray(data.reasons)

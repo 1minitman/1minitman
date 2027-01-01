@@ -28,7 +28,12 @@ export interface FlutterwaveSubscriptionControl {
    * there counts as done with no call. Without an address to check with, or when the list cannot
    * be read, it throws FlutterwaveUncheckedError and nothing is sent.
    */
-  activateSubscription(subscriptionId: string, customerEmail?: string | null): Promise<void>;
+  activateSubscription(
+    subscriptionId: string,
+    customerEmail?: string | null,
+    /** P-1407 (TRX-1182): as `FlutterwaveClient.cancelSubscription`'s. Not sent. */
+    decidedOn?: string,
+  ): Promise<void>;
 }
 
 /** Whether a subscription is already active could not be checked, so it was not activated. */

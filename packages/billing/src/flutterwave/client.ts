@@ -97,7 +97,15 @@ export interface FlutterwaveClient {
    * refuses, the customer's cancelled subscriptions are listed (`GET /subscriptions?email=&status=
    * cancelled`): one already cancelled counts as done, so a retried cancel always completes.
    */
-  cancelSubscription(subscriptionId: string, customerEmail?: string | null): Promise<void>;
+  cancelSubscription(
+    subscriptionId: string,
+    customerEmail?: string | null,
+    /**
+     * P-1407 (TRX-1182): the caller's state the cancel was decided on. Not sent; `billing.sync`
+     * keys its memo on it, so a cancel decided on a state that has since changed is not reused.
+     */
+    decidedOn?: string,
+  ): Promise<void>;
 }
 
 /** No secret key: nothing is created or believed (503). */

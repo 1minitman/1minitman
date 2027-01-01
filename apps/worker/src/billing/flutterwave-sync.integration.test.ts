@@ -12,7 +12,8 @@ import { recordingLogger } from '../platform/test-support';
 import { expiryOf } from './flutterwave-sync';
 import { runBillingPeriodEnd } from './period-end';
 import { retryFailedWebhooks } from './webhooks-retry';
-import { syncRevenueCatEvents } from './revenuecat-sync';
+import { STATE_CONFLICTS_ALERT_PER_DAY, syncRevenueCatEvents } from './revenuecat-sync';
+import type { FailureNotifier, JobFailure } from '../platform/failure-notifier';
 import { eventLockForTests } from './event-lock-test-support';
 
 const eventLock = eventLockForTests();
@@ -1017,5 +1018,147 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
     expect(expiryOf('09/31')).toEqual({ month: 9, year: 2031 });
     expect(expiryOf('13/31')).toEqual({ month: null, year: null });
     expect(expiryOf(null)).toEqual({ month: null, year: null });
+  });
+  // P-1407 (TRX-1182): the vendor writes are made between two attempts, with no transaction open;
+  // the attempt that records one re-reads the state it was decided on.
+  test('P-1407: the cancel is sent with no transaction open: the subscription row is free meanwhile; recorded after it, once', async () => {
+    const user = await member();
+    const premium = await subscribed(user);
+    const id = await handedOff('cancel', premium.id, user, { reasons: ['cost'] });
+    const free: boolean[] = [];
+    const watching: FlutterwaveClient = {
+      ...flutterwave,
+      cancelSubscription: async (sub, email, decidedOn) => {
+        free.push(
+          await owner
+            .begin(async (tx) => {
+              await tx`SELECT id FROM subscriptions WHERE id = ${premium.id}::uuid FOR UPDATE NOWAIT`;
+              return true;
+            })
+            .catch((error: { code?: string }) => {
+              if (error.code === '55P03') return false;
+              throw error;
+            }),
+        );
+        return flutterwave.cancelSubscription(sub, email, decidedOn);
+      },
+    };
+    const outcome = await run([id], { client: watching });
+    expect(outcome).toMatchObject({ processed: 1, failed: 0 });
+    expect(outcome.stateChangedAfterWrite).toBeUndefined();
+    expect(free).toEqual([true]);
+    expect(cancelled.filter((c) => c === premium.provider)).toHaveLength(1);
+    expect((await subRow(user))[0]).toMatchObject({ status: 'cancelled', ending: true });
+    expect((await eventRow(id)).log).toEqual([]);
+  });
+
+  /**
+   * A cancel hand-off whose subscription changes (another request, committed) while Flutterwave
+   * answers the first cancel. Returns the run's outcome and the event.
+   */
+  const cancelCrossed = async (notifier?: FailureNotifier) => {
+    const user = await member();
+    const premium = await subscribed(user);
+    const id = await handedOff('cancel', premium.id, user, { reasons: ['cost'] });
+    let asked = 0;
+    const crossing: FlutterwaveClient = {
+      ...flutterwave,
+      cancelSubscription: async (sub, email, decidedOn) => {
+        asked += 1;
+        if (asked === 1) {
+          await owner`
+            UPDATE subscriptions SET latest_event_at = now() + interval '1 second'
+             WHERE id = ${premium.id}::uuid`;
+        }
+        return flutterwave.cancelSubscription(sub, email, decidedOn);
+      },
+    };
+    const outcome = await syncRevenueCatEvents(
+      {
+        database: worker,
+        eventLock,
+        revenueCat,
+        flutterwave: crossing,
+        deployment: 'sandbox',
+        logger,
+        notify: () => Promise.resolve(),
+        ...(notifier ? { notifier } : {}),
+      },
+      { onlyEvents: [id] },
+    );
+    return { outcome, id, user, provider: premium.provider, asked };
+  };
+
+  test('P-1407: a change after the cancel is seen: the cancel is decided again on the new state, the event applied, the change noted and counted', async () => {
+    const crossed = await cancelCrossed();
+    expect(crossed.outcome).toMatchObject({ processed: 1, failed: 0, stateChangedAfterWrite: 1 });
+    // Idempotent at Flutterwave: asked again for the new state, and recorded once.
+    expect(crossed.asked).toBe(2);
+    expect((await subRow(crossed.user))[0]).toMatchObject({ status: 'cancelled', ending: true });
+    const row = await eventRow(crossed.id);
+    expect(row.status).toBe('processed');
+    expect(row.log).toEqual([
+      expect.objectContaining({
+        warning: 'state_changed_after_write',
+        writes: ['fw.cancelSubscription'],
+      }),
+    ]);
+    expect(logger.lines).toContainEqual(
+      expect.objectContaining({
+        level: 'warn',
+        message: 'billing.sync applied an event on a state that changed after its vendor write',
+        fields: { event: crossed.id, writes: ['fw.cancelSubscription'] },
+      }),
+    );
+  });
+
+  test(`P-1407: more than ${STATE_CONFLICTS_ALERT_PER_DAY} such events in 24 hours raise one job.failed named for the day; older ones do not count`, async () => {
+    const raised: JobFailure[] = [];
+    const notifier: FailureNotifier = {
+      jobFailed: (failure) => {
+        raised.push(failure);
+        return Promise.resolve({ notified: 1 });
+      },
+    };
+    const counted = async () =>
+      (
+        await owner<{ n: number }[]>`
+          SELECT count(*)::int AS n
+            FROM webhook_events w, LATERAL jsonb_array_elements(w.attempt_log) e
+           WHERE e ->> 'warning' = 'state_changed_after_write'
+             AND (e ->> 'at')::timestamptz > now() - interval '24 hours'`
+      )[0]!.n;
+    /** Earlier runs' notes, on events of this test, at `ago` hours back. */
+    const noted = async (times: number, ago: number) => {
+      for (let i = 0; i < times; i += 1) {
+        const [row] = await owner<{ id: string }[]>`
+          INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload,
+                                      status, attempt_log)
+          VALUES ('flutterwave', ${`p1407-note:${crypto.randomUUID()}`}, 'subscription.cancel', true,
+                  '{}'::jsonb, 'processed',
+                  jsonb_build_array(jsonb_build_object(
+                    'at', now() - make_interval(hours => ${ago}),
+                    'warning', 'state_changed_after_write')))
+          RETURNING id::text AS id`;
+        events.push(row!.id);
+      }
+    };
+    // A note older than 24 hours is not counted.
+    await noted(1, 25);
+    const before = await counted();
+    if (before < STATE_CONFLICTS_ALERT_PER_DAY) {
+      await noted(STATE_CONFLICTS_ALERT_PER_DAY - 1 - before, 1);
+      // Up to the threshold itself: no alert.
+      await cancelCrossed(notifier);
+      expect(await counted()).toBe(STATE_CONFLICTS_ALERT_PER_DAY);
+      expect(raised).toEqual([]);
+    }
+    // One more: the alert, named for today (UTC); the notifier keeps one per name.
+    await cancelCrossed(notifier);
+    const [today] = await owner<{ day: string }[]>`
+      SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day`;
+    expect(raised).toEqual([
+      { job: 'billing.sync', jobId: `state-conflict:${today!.day}`, reason: 'item_stuck' },
+    ]);
   });
 });

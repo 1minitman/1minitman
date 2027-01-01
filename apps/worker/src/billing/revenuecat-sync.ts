@@ -20,9 +20,10 @@ import {
   memoRevenueCat,
   memoRevenueCatRefunds,
   memoSubscriptionControl,
-  NeedVendorRead,
-  VendorReads,
-} from './vendor-reads';
+  callName,
+  NeedVendorCall,
+  VendorCalls,
+} from './vendor-calls';
 import { applyTrialStart, isTrialStart } from './trial-sync';
 import { BillingSyncRefusal, memberOf, termsAcceptedAt } from './sync-common';
 import {
@@ -48,7 +49,9 @@ import {
 // LOCKED), the subscriber is re-read from RevenueCat, and one transaction writes the subscription,
 // its event, the money row and the grants. Grants change only through `grant_entitlement` and
 // `revoke_entitlement` (0115), which refresh the role themselves. After the commit the member's
-// cache is cleared and `entitlements.changed` is published (`notify`).
+// cache is cleared and `entitlements.changed` is published (`notify`). Since P-1405 and P-1407
+// (TRX-1180, TRX-1182) every vendor call, read or write, is made between two attempts with no
+// transaction open, and the attempt that commits re-reads the database (`vendor-calls.ts`).
 
 /** Events considered per run. */
 export const BILLING_SYNC_BATCH = 50;
@@ -99,7 +102,21 @@ export interface BillingSyncOutcome {
    * with its event's id). Absent when every signal went out.
    */
   notifyFailed?: number;
+  /**
+   * P-1407 (TRX-1182): events whose state changed after this run's vendor write for them, applied
+   * on the new state (each logged, and noted in its `attempt_log`). Absent when there were none.
+   */
+  stateChangedAfterWrite?: number;
 }
+
+/**
+ * P-1407 (TRX-1182; coordinator, 1 Jan 2027): more than this many events in a rolling 24 hours whose
+ * state changed after a vendor write raise one `job.failed` a day. A few are two requests for one
+ * member crossing (a cancel and an admin's resume); more means two event streams are fighting over
+ * a member. A named constant, as the dispute pack's N = 5: not admin-tuned unless someone asks.
+ */
+export const STATE_CONFLICTS_ALERT_PER_DAY = 3;
+const STATE_CHANGED = 'state_changed_after_write';
 
 /** The webhook body's event, as RevenueCat sends it. */
 interface RcEvent {
@@ -641,7 +658,7 @@ const alertRefund = async (deps: BillingSyncDeps, refundId: unknown, eventId: st
 
 type Provider = 'revenuecat' | 'flutterwave';
 
-/** The vendor clients of one attempt: reads from its memo, writes live. */
+/** The vendor clients of one attempt, every call from its memo. */
 interface Vendors {
   revenueCat: RevenueCatClient;
   flutterwave: FlutterwaveClient | null;
@@ -651,7 +668,7 @@ interface Vendors {
   chargebacks: FlutterwaveChargebacks | null;
 }
 
-const vendorsOf = (deps: BillingSyncDeps, reads: VendorReads): Vendors => {
+const vendorsOf = (deps: BillingSyncDeps, reads: VendorCalls): Vendors => {
   const { flutterwaveRefunds = null, revenueCatRefunds = null } = deps.refunds ?? {};
   return {
     revenueCat: memoRevenueCat(deps.revenueCat, reads),
@@ -678,7 +695,7 @@ class EventBusy extends Error {
 /**
  * One event. P-1405 (TRX-1180): applied in a short transaction against memoised vendor reads; a
  * read not yet made rolls the attempt back, is made with no transaction open, and the event is
- * applied again from the start (`vendor-reads.ts`). The event's session lock keeps other runs off it
+ * applied again from the start (`vendor-calls.ts`). The event's session lock keeps other runs off it
  * between attempts; each attempt still claims its row `FOR UPDATE` while `received`.
  */
 
@@ -691,20 +708,25 @@ const processOne = async (
   onNotifyFailed: () => void,
   /** Events another run holds, skipped for the rest of this run. */
   busy: Set<string>,
+  /** P-1407: called when an event was applied on a state that changed after its vendor write. */
+  onStateChanged: () => void,
 ): Promise<'done' | 'empty' | 'failed' | 'deferred' | 'skipped' | { waiting: Provider }> => {
   let member: string | null = null;
   let claimedId: string | null = null;
   let refundId: unknown = null;
   let creditsFailed: string | null = null;
+  /** P-1407: the writes the committed attempt did not reach (the state changed after them). */
+  let stateChanged: string[] = [];
   /** The event this call holds the lock of, once claimed. */
   const lock: { event: string | null } = { event: null };
-  let reads = new VendorReads();
+  let reads = new VendorCalls();
   try {
     let result: 'done' | 'empty' | 'deferred' | 'skipped' = 'empty';
     for (;;) {
       member = null;
       refundId = null;
       creditsFailed = null;
+      stateChanged = [];
       reads.begin();
       const vendors = vendorsOf(deps, reads);
       try {
@@ -714,12 +736,12 @@ const processOne = async (
         if (error instanceof EventBusy) {
           busy.add(error.eventId);
           claimedId = null;
-          reads = new VendorReads();
+          reads = new VendorCalls();
           continue;
         }
-        if (!(error instanceof NeedVendorRead)) throw error;
+        if (!(error instanceof NeedVendorCall)) throw error;
         // No transaction is open here: the read waits on the vendor alone.
-        await reads.fetch(error);
+        await reads.make(error);
         // The lock's session died: another run may have the event now. It stays `received`.
         if (!lock.event || !(await deps.eventLock.held(lock.event))) return 'skipped';
       }
@@ -741,7 +763,7 @@ const processOne = async (
     if (lock.event) await deps.eventLock.release(lock.event);
   }
 
-  /** One attempt: the event applied in one transaction, or rolled back for a vendor read. */
+  /** One attempt: the event applied in one transaction, or rolled back for a vendor call. */
   async function applyAttempt(vendors: Vendors, held: string | null) {
     return deps.database.sql.begin(async (tx) => {
       const handled = await (async () => {
@@ -778,6 +800,7 @@ const processOne = async (
               flutterwave: vendors.flutterwave,
               flutterwaveRefunds: vendors.flutterwaveRefunds,
               revenueCatRefunds: vendors.revenueCatRefunds,
+              madeThisRun: (key) => reads.has(key),
             },
             claimed.payload,
           );
@@ -909,6 +932,27 @@ const processOne = async (
          WHERE id = ${claimed.id}::uuid`;
         return 'done' as const;
       })();
+      // P-1407 (TRX-1182): a write this run made for the event that this attempt did not reach:
+      // the state it was decided on changed between the attempts, and the event was applied on
+      // the new one. Noted in the event's log, kept before a failure entry so `webhooks.retry`
+      // still reads that one last; the names of the calls only, never their arguments.
+      const unused = reads.unusedWrites();
+      if ((handled === 'done' || handled === 'deferred') && claimedId && unused.length > 0) {
+        const entry = JSON.stringify({
+          at: new Date().toISOString(),
+          warning: STATE_CHANGED,
+          writes: unused.map(callName),
+        });
+        await tx`
+          UPDATE webhook_events
+             SET attempt_log = CASE
+                   WHEN status = 'failed' AND jsonb_array_length(attempt_log) > 0
+                     THEN jsonb_insert(attempt_log, '{-1}', ${entry}::jsonb)
+                   ELSE attempt_log || jsonb_build_array(${entry}::jsonb)
+                 END
+           WHERE id = ${claimedId}::uuid`;
+        stateChanged = unused.map(callName);
+      }
       // P-1329 (TRX-1103; GAP-MOD10-74): a credit that waited for a paid plan is applied in the
       // same transaction once the member has one, whichever event or provider started it. A
       // failure there is rolled back to its savepoint and never holds up the plan.
@@ -929,6 +973,17 @@ const processOne = async (
 
   /** After the commit: the credits alert, the entitlement signal and the refund notice. */
   async function afterCommit(result: 'done' | 'empty' | 'deferred' | 'skipped') {
+    const changed = stateChanged as string[];
+    if (changed.length > 0) {
+      deps.logger.warn(
+        'billing.sync applied an event on a state that changed after its vendor write',
+        {
+          event: claimedId,
+          writes: changed,
+        },
+      );
+      onStateChanged();
+    }
     const failedMember = member as string | null;
     if (creditsFailed && failedMember) {
       deps.logger.error('billing.sync could not apply waiting credits; they wait', {
@@ -987,6 +1042,9 @@ export const syncRevenueCatEvents = async (
         outcome.notifyFailed = (outcome.notifyFailed ?? 0) + 1;
       },
       busy,
+      () => {
+        outcome.stateChangedAfterWrite = (outcome.stateChangedAfterWrite ?? 0) + 1;
+      },
     );
     if (result === 'empty') break;
     // P-1405: left for the run that holds it, or for the next run; not counted.
@@ -1001,5 +1059,37 @@ export const syncRevenueCatEvents = async (
     // is `failed` for `webhooks.retry`, so counted so here.
     else outcome.failed += 1;
   }
+  if (outcome.stateChangedAfterWrite) await alertStateConflicts(deps);
   return outcome;
+};
+
+/**
+ * P-1407 (TRX-1182): one `job.failed` a day (its id names the UTC day, and the notifier keeps one
+ * per id) once more than STATE_CONFLICTS_ALERT_PER_DAY events in the last 24 hours, rolling (as
+ * GAP-MOD11-35's "per day"), were applied on a state that changed after their vendor write. Read
+ * only after a run that noted one. A failure to count or to alert is logged; the events stand.
+ */
+const alertStateConflicts = async (deps: BillingSyncDeps) => {
+  if (!deps.notifier) return;
+  try {
+    const [row] = await deps.database.sql<{ n: number; day: string }[]>`
+      SELECT count(*)::int AS n, to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day
+        FROM webhook_events w, LATERAL jsonb_array_elements(w.attempt_log) e
+       WHERE w.attempt_log @> ${JSON.stringify([{ warning: STATE_CHANGED }])}::jsonb
+         AND e ->> 'warning' = ${STATE_CHANGED}
+         AND (e ->> 'at')::timestamptz > now() - interval '24 hours'`;
+    if (!row || row.n <= STATE_CONFLICTS_ALERT_PER_DAY) return;
+    deps.logger.error('billing.sync: events keep changing under their vendor writes', {
+      events: row.n,
+    });
+    await deps.notifier.jobFailed({
+      job: 'billing.sync',
+      jobId: `state-conflict:${row.day}`,
+      reason: 'item_stuck',
+    });
+  } catch (error) {
+    deps.logger.error('billing.sync could not raise the state conflict alert', {
+      error: errorLabel(error),
+    });
+  }
 };
