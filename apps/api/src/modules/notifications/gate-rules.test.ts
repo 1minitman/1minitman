@@ -131,8 +131,11 @@ const GATE_RULES: Record<number, Row> = {
     ],
   },
   14: {
-    proof: [`${DEL} › rule 14: a locale with no copy falls back to English`],
-    note: '"Marked": the fallback is not recorded on the delivered row (GAP-MOD11-15, not blocking); the preview reports it (copy_locale).',
+    proof: [
+      `${DEL} › rule 14: a locale with no copy falls back to English, and the fallback is marked`,
+      `${DEL} › rule 14's mark (P-1420): own-locale copy is marked with it; a part that falls back marks the row en`,
+    ],
+    note: '"Marked": the delivered row records the locale its copy was written in (notifications.copy_locale, P-1420, migration 0378; GAP-MOD11-15); the A25 preview reports the same (copy_locale).',
   },
   15: {
     proof: [

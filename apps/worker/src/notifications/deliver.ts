@@ -456,24 +456,69 @@ interface RenderedMessage {
   subject: string;
   text: string;
   link?: string;
+  /** The locale the copy was written in: the member's, or `en` when any part fell back (rule 14). */
+  copyLocale: string;
 }
 
 const contentOf = (row: Row, content: Content): Step<RenderedMessage> => {
   if (row.channel === 'push') {
     const byLocale = content?.push as Record<string, { title: string; body: string }> | undefined;
-    const push = byLocale?.[row.locale] ?? byLocale?.[FALLBACK_LOCALE];
+    const own = byLocale?.[row.locale];
+    const push = own ?? byLocale?.[FALLBACK_LOCALE];
     return push
-      ? { ok: true, value: { subject: push.title, text: push.body } }
+      ? {
+          ok: true,
+          value: {
+            subject: push.title,
+            text: push.body,
+            copyLocale: own ? row.locale : FALLBACK_LOCALE,
+          },
+        }
       : wait('copy_missing');
   }
   const byLocale = content?.email as Record<string, { subject: string; body: string }> | undefined;
-  const message = byLocale?.[row.locale] ?? byLocale?.[FALLBACK_LOCALE];
+  const own = byLocale?.[row.locale];
+  const message = own ?? byLocale?.[FALLBACK_LOCALE];
   return message
-    ? { ok: true, value: { subject: message.subject, text: message.body } }
+    ? {
+        ok: true,
+        value: {
+          subject: message.subject,
+          text: message.body,
+          copyLocale: own ? row.locale : FALLBACK_LOCALE,
+        },
+      }
     : wait('copy_missing');
 };
 
+/**
+ * Renders the row and records the copy's locale on it (P-1420, TRX-1195; GAP-MOD11-15; rule 14's
+ * "marked" half): `copy_locale` is `en` while the row's `locale` is not when any part fell back.
+ * Written in the delivery's own transaction, so it stands with the row's end state.
+ */
 const render = async (
+  tx: Tx,
+  deps: DeliveryDeps,
+  row: Row,
+  content: Content = null,
+): Promise<Step<RenderedMessage>> => {
+  const rendered = await renderRow(tx, deps, row, content);
+  if (rendered.ok) await markCopyLocale(tx, row, rendered.value.copyLocale);
+  return rendered;
+};
+
+/** `copy_locale` on the row (P-1420): the locale its delivered copy was written in. */
+const markCopyLocale = (tx: Tx, row: Row, copyLocale: string) =>
+  tx.execute(sql`
+    UPDATE notifications SET copy_locale = ${copyLocale}::app_locale WHERE id = ${row.id}`);
+
+/** The member's locale, or `en` when any part of the copy fell back (rule 14). */
+const localeOfCopy = (row: Row, parts: readonly Copy[]) =>
+  parts.some((part) => part.locale !== undefined && part.locale !== row.locale)
+    ? FALLBACK_LOCALE
+    : row.locale;
+
+const renderRow = async (
   tx: Tx,
   deps: DeliveryDeps,
   row: Row,
@@ -485,6 +530,8 @@ const render = async (
   const title = row.channel === 'sms' ? { value: '', isIcu: false } : copy.title;
   const body = copy.body;
   if (!title || !body) return wait('copy_missing');
+  // The SMS's empty title has no locale; every other part says which locale it came from.
+  const copyLocale = localeOfCopy(row, [title, body]);
   const values = plainValues(row.params);
   for (const name of sealedNames(row.params)) {
     const sealed = row.params[name];
@@ -521,6 +568,7 @@ const render = async (
       subject: (subject as { text: string }).text,
       text: (text as { text: string }).text,
       ...(values.link === undefined ? {} : { link: values.link }),
+      copyLocale,
     },
   };
 };
@@ -882,6 +930,8 @@ const discreetCopy = async (tx: Tx, row: Row): Promise<Step<{ subject: string; t
     body_key: DISCREET_COPY.body,
   });
   if (!copy.title || !copy.body) return wait('copy_missing');
+  // P-1420: the discreet words are this row's delivered copy, so their locale is its mark.
+  await markCopyLocale(tx, row, localeOfCopy(row, [copy.title, copy.body]));
   return { ok: true, value: { subject: copy.title.value, text: copy.body.value } };
 };
 
@@ -1084,13 +1134,17 @@ const deliverInAppBroadcast = async (
   content: Content,
 ) => {
   const byLocale = content?.in_app as Record<string, { title: string; body: string }> | undefined;
-  const copy = byLocale?.[row.locale] ?? byLocale?.[FALLBACK_LOCALE];
+  const own = byLocale?.[row.locale];
+  const copy = own ?? byLocale?.[FALLBACK_LOCALE];
   if (!copy) return done({ kind: 'waiting', reason: 'copy_missing' });
   await tx.execute(sql`
     INSERT INTO inbox_items (user_id, broadcast_id, params, deep_link)
     VALUES (${row.user_id}, ${row.broadcast_id}::uuid,
             ${JSON.stringify({ title: copy.title, body: copy.body })}::jsonb,
             ${screenCodeOrEmpty(row.deep_link)})`);
+  // P-1420 (rule 14's mark): the inbox row carries the version written for the member's locale,
+  // else English, so the delivered row records which.
+  await markCopyLocale(tx, row, own ? row.locale : FALLBACK_LOCALE);
   await finish(tx, row, { status: 'sent', error: null, sent: { provider: null, id: null } });
   return done({ kind: 'sent' }, row.user_id);
 };

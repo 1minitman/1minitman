@@ -85,6 +85,11 @@ export const notifications = pgTable('notifications', {
   broadcastId: uuid('broadcast_id'),
   /** The member the notification is about (P-1033, migration 0300); a block clears by it. */
   actorUserId: uuid('actor_user_id'),
+  /**
+   * The locale the delivered copy was written in (P-1420, migration 0378; rule 14): `en` while
+   * `locale` is not marks a fallback. Null until the worker first renders the row.
+   */
+  copyLocale: text('copy_locale').$type<AppLocale>(),
 });
 
 /** `notification_templates.throttle` kinds (migration 0033, GAP-MOD11-01). */
