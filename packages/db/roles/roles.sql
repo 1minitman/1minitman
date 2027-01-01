@@ -97,7 +97,8 @@ END $$;
 -- member API reaches nothing (RLS forced, no policy; and no grant).
 REVOKE ALL ON media_object_deletions FROM app_api, app_admin_api, app_worker;
 GRANT SELECT, INSERT, DELETE ON media_object_deletions TO app_admin_api;
-GRANT SELECT, UPDATE, DELETE ON media_object_deletions TO app_worker;
+-- P-1393 (0375): the worker's purges list their own objects after the row goes.
+GRANT SELECT, INSERT, UPDATE, DELETE ON media_object_deletions TO app_worker;
 -- An admin's own test destinations (migration 0033, GAP-MOD11-02).
 REVOKE ALL ON admin_test_destinations FROM app_api;
 -- Member e-mail unsubscribe links (migration 0192, P-0560): token hashes are reached only through

@@ -867,12 +867,31 @@ export const waitlistUnsubscribeTokens = pgTable('waitlist_unsubscribe_tokens', 
   expiresAt: timestamp('expires_at', TIMESTAMPTZ).notNull(),
 });
 
-/** `media_object_deletions.bucket` CHECK (0373, P-1394). */
-export const MEDIA_OBJECT_DELETIONS_BUCKET = ['quarantine', 'originals', 'variants'] as const;
+/** `media_object_deletions.bucket` CHECK (0373, P-1394; 0375, P-1393: the evidence two). */
+export const MEDIA_OBJECT_DELETIONS_BUCKET = [
+  'quarantine',
+  'originals',
+  'variants',
+  'evidence_quarantine',
+  'evidence_originals',
+] as const;
 export type MediaObjectDeletionBucket = (typeof MEDIA_OBJECT_DELETIONS_BUCKET)[number];
 
-/** `media_object_deletions.source` CHECK (0373): what asked for the delete. */
-export const MEDIA_OBJECT_DELETIONS_SOURCE = ['story_photo_unpromote'] as const;
+/**
+ * `media_object_deletions.source` CHECK (0373): what asked for the delete. 0375 (P-1393) adds the
+ * worker's purges, P-1406's included.
+ */
+export const MEDIA_OBJECT_DELETIONS_SOURCE = [
+  'story_photo_unpromote',
+  'media_purge',
+  'media_upload_abandon',
+  'cms_media_purge',
+  'age_check_id_purge',
+  'applications_purge',
+  'contact_retention',
+  'stories_withdraw',
+  'web_uploads_purge',
+] as const;
 export type MediaObjectDeletionSource = (typeof MEDIA_OBJECT_DELETIONS_SOURCE)[number];
 
 /**

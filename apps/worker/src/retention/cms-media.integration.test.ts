@@ -179,7 +179,22 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge cms-media
     keptAttached: 0,
     retriedDeleted: 0,
     retryFailed: 0,
+    deletesFailed: 0,
   };
+
+  /** P-1393: the media_object_deletions rows listing these keys, by bucket. */
+  const listedFor = async (keys: readonly string[]) =>
+    owner<{ id: string; bucket: string; source: string; attempts: number }[]>`
+      SELECT id::text AS id, bucket, source, attempts FROM media_object_deletions
+       WHERE storage_key = ANY (${keys}::text[]) ORDER BY bucket, storage_key`;
+  /** P-1393: the retry, limited to these listed rows. */
+  const retryListed = (ids: readonly string[]) =>
+    purgeCmsMedia(worker, targets, {
+      onlyMediaIds: [],
+      onlyDeletionIds: ids,
+      batchSize: 10,
+      deleteTimeoutMs: 1_000,
+    });
 
   /**
    * GAP-MOD15-33: an upload left `status`, its upload URL issued `createdAgoMs` ago, with its
@@ -345,7 +360,41 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge cms-media
     });
   });
 
-  test('P-1070: a storage delete failure leaves the row (and the objects) for the next run', async () => {
+  // P-1393 (TRX-1168; 0375): the objects are deleted after the item's transaction commits; a
+  // delete that fails no longer keeps the row, it lists the object for the retry.
+  test('P-1393: the objects are deleted only once the row is gone and committed, each still listed until it goes', async () => {
+    const file = await item(0);
+    await story({ image: file.id, withdrawnAgoMs: 48 * HOUR });
+    const seen: { row: boolean; listed: number }[] = [];
+    // Each storage call first looks, from another connection, at what is committed.
+    const watching: typeof fetch = Object.assign(
+      async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        seen.push({
+          row: await rowOf(file.id),
+          listed: (await listedFor([file.key, ...file.renditions])).length,
+        });
+        return fetch(input, init);
+      },
+      { preconnect: () => {} },
+    );
+    const watched = (bucket: string) => ({ ...target(bucket), fetch: watching });
+    expect(
+      await purge([file.id], null, {
+        quarantine: watched('media-quarantine'),
+        originals: watched('media-originals'),
+        variants: watched('media-variants'),
+      }),
+    ).toEqual({ ...ZERO, purgedWithdrawn: 1 });
+    expect(seen).toEqual([
+      { row: false, listed: 3 },
+      { row: false, listed: 2 },
+      { row: false, listed: 1 },
+    ]);
+    expect(await state(file)).toEqual(GONE);
+    expect([...(await listedFor([file.key, ...file.renditions]))]).toEqual([]);
+  });
+
+  test('P-1393: a storage delete failure lists the objects (row gone, not retried in the same run); the retry deletes them', async () => {
     const file = await item(0);
     await story({ image: file.id, withdrawnAgoMs: 48 * HOUR });
     const unreachable = { ...target('media-quarantine'), endpoint: 'http://127.0.0.1:9' };
@@ -354,11 +403,41 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge cms-media
       originals: unreachable,
       variants: unreachable,
     };
-    await expect(purge([file.id], null, broken)).rejects.toThrow();
-    expect(await state(file)).toEqual(KEPT);
-    // With storage back, the next run purges it.
-    expect(await purge([file.id])).toEqual({ ...ZERO, purgedWithdrawn: 1 });
-    expect(await state(file)).toEqual(GONE);
+    const keys = [file.key, ...file.renditions];
+    try {
+      // Listed before the run, so the run's retry has them in scope: the purge lists them again
+      // (kept, one row per object), fails each once, and its retry leaves them for the next run.
+      const early = await owner<{ id: string }[]>`
+        INSERT INTO media_object_deletions (bucket, storage_key, source)
+        SELECT 'variants', k, 'cms_media_purge' FROM unnest(${file.renditions}::text[]) AS k
+        UNION ALL SELECT 'quarantine', ${file.key}, 'cms_media_purge'
+        RETURNING id::text AS id`;
+      const down = await withRemoteConfigForTest(
+        { [STORY_WITHDRAWN_MEDIA_HOURS_KEY]: 24, [CMS_ARCHIVED_MEDIA_DAYS_KEY]: null },
+        () =>
+          purgeCmsMedia(worker, broken, {
+            onlyMediaIds: [file.id],
+            onlyDeletionIds: early.map((row) => row.id),
+            batchSize: 2,
+            deleteTimeoutMs: 1_000,
+          }),
+      );
+      expect(down).toEqual({ ...ZERO, purgedWithdrawn: 1, deletesFailed: 3 });
+      const listed = await listedFor(keys);
+      expect(listed.map(({ bucket, source, attempts }) => ({ bucket, source, attempts }))).toEqual([
+        { bucket: 'quarantine', source: 'cms_media_purge', attempts: 1 },
+        { bucket: 'variants', source: 'cms_media_purge', attempts: 1 },
+        { bucket: 'variants', source: 'cms_media_purge', attempts: 1 },
+      ]);
+      expect(await state(file)).toEqual({ row: 'gone', original: true, renditions: 2 });
+      // With storage back, the retry deletes them and their rows.
+      const up = await retryListed(listed.map((row) => row.id));
+      expect([up.retriedDeleted, up.retryFailed]).toEqual([3, 0]);
+      expect(await state(file)).toEqual(GONE);
+      expect([...(await listedFor(keys))]).toEqual([]);
+    } finally {
+      await owner`DELETE FROM media_object_deletions WHERE storage_key = ANY (${keys}::text[])`;
+    }
   });
 
   test('P-1394 (0373): a listed object is deleted and its row goes; a failure counts an attempt and keeps the row', async () => {
@@ -419,13 +498,15 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge cms-media
     expect(siteMediaPrefix('abc')).toBe('/cms/abc/');
     const file = await item(0);
     await story({ image: file.id, withdrawnAgoMs: 48 * HOUR });
-    // The host cannot be reached: the transaction rolls back and the row waits for the next run.
+    // The host cannot be reached: the row, its objects and the list are untouched (P-1393: the
+    // purge runs before the item's transaction), and the item waits for the next run.
     const down = fakeSiteDeployer();
     down.failNext('purge', new SiteDeployUnavailableError('unreachable'));
     await expect(purge([file.id], null, targets, down.deployer)).rejects.toBeInstanceOf(
       SiteDeployUnavailableError,
     );
-    expect((await state(file)).row).toBe('archived');
+    expect(await state(file)).toEqual(KEPT);
+    expect([...(await listedFor([file.key, ...file.renditions]))]).toEqual([]);
     // Back: the CDN copy is purged by prefix, then the row goes.
     const fake = fakeSiteDeployer();
     const site: SiteDeployer = {
@@ -527,7 +608,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge cms-media
     expect(s3.objects.has(`media-quarantine/${inDraftBlock.key}`)).toBe(true);
   });
 
-  test('GAP-MOD15-33: a storage delete failure leaves an abandoned upload (row and original) for the next run', async () => {
+  test('GAP-MOD15-33 with P-1393: a storage delete failure purges an abandoned upload and lists its original; the retry deletes it', async () => {
     const file = await upload('uploading', 48 * HOUR);
     const unreachable = { ...target('media-quarantine'), endpoint: 'http://127.0.0.1:9' };
     const broken: MediaTargets = {
@@ -535,13 +616,24 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge cms-media
       originals: unreachable,
       variants: unreachable,
     };
-    await expect(purge([file.id], null, broken)).rejects.toThrow();
-    expect(await rowOf(file.id)).toBe(true);
-    expect(s3.objects.has(`media-quarantine/${file.key}`)).toBe(true);
-    // With storage back, the next run purges it.
-    expect(await purge([file.id])).toEqual({ ...ZERO, purgedAbandoned: 1 });
-    expect(await rowOf(file.id)).toBe(false);
-    expect(s3.objects.has(`media-quarantine/${file.key}`)).toBe(false);
+    try {
+      expect(await purge([file.id], null, broken)).toEqual({
+        ...ZERO,
+        purgedAbandoned: 1,
+        deletesFailed: 1,
+      });
+      expect(await rowOf(file.id)).toBe(false);
+      expect(s3.objects.has(`media-quarantine/${file.key}`)).toBe(true);
+      const listed = await listedFor([file.key]);
+      expect(listed.map(({ bucket, attempts }) => ({ bucket, attempts }))).toEqual([
+        { bucket: 'quarantine', attempts: 1 },
+      ]);
+      // With storage back, the retry deletes it.
+      expect((await retryListed(listed.map((row) => row.id))).retriedDeleted).toBe(1);
+      expect(s3.objects.has(`media-quarantine/${file.key}`)).toBe(false);
+    } finally {
+      await owner`DELETE FROM media_object_deletions WHERE storage_key = ${file.key}`;
+    }
   });
 
   test('the keys: the hours fall back to 24 and are clamped; the days stay unset unless a number', () => {

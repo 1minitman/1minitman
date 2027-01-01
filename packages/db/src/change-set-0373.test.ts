@@ -47,7 +47,8 @@ describe.skipIf(!ready)('0373 · media_object_deletions', () => {
     expect([...grants]).toEqual([
       { role: 'app_admin_api', reads: true, adds: true, updates: false, removes: true },
       { role: 'app_api', reads: false, adds: false, updates: false, removes: false },
-      { role: 'app_worker', reads: true, adds: false, updates: true, removes: true },
+      // P-1393 (0375): the worker's purges list their own objects (change-set-0375.test.ts).
+      { role: 'app_worker', reads: true, adds: true, updates: true, removes: true },
     ]);
   });
 
