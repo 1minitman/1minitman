@@ -86,7 +86,12 @@ Rules:
    to hide sensitive content. It does not replace discreet mode (section 6).
 5. No custom sound file ships. Only `match-chime` and `call-start` exist and both play in-app
    [TR §2.5].
-6. The worker sets `channelId` on every push from the template's `category_key`.
+6. The worker sets `channelId` from the template's `category_key`, but only on a push to a device
+   whose recorded app version (`devices.app_version`) is at least the first version that creates
+   the channels: a push naming a channel the device has not created is never shown. The table is
+   `ANDROID_PUSH_CHANNELS` in `packages/contracts` (P-1400, TRX-1175), pinned by a test to
+   `notification_categories`; the app creates exactly that list (P-1401), and the worker's version
+   gate is set once that build ships (P-1402). Until then no `channelId` is sent.
 
 ### 2.3 iOS categories and interruption levels
 
@@ -103,6 +108,10 @@ iOS notification categories (action buttons on the notification) are **not used 
 push has one action, the tap, so no `categoryId` is sent. If a later module adds actions (for
 example "I'm OK" on N25), the category identifier must not contain `:` or `-` (Expo SDK 58
 reference) and the action still calls the API with the member's token.
+
+The worker sets the level on every iOS push with `pushInterruptionLevel` in `packages/contracts`
+(P-1400, TRX-1175): a template that bypasses quiet hours is `timeSensitive` whether or not the
+push falls in quiet hours. Expo's wire name for it is `time-sensitive`.
 
 Threads: pushes that share a `collapse_key` (chat messages per thread, support replies per ticket)
 set `threadId` to the same value so iOS groups them.
@@ -155,8 +164,9 @@ Rules:
 ## 5. Payload contract and versioning
 
 [MOD-11 §4.4] places the push payload shape (title, body, `deep_link`, `collapse_key`, `silent`) in
-`packages/contracts`. The full field list below is a **Recommendation** to be fixed there as a zod
-schema (GAP-STD18-01).
+`packages/contracts`. The `data` object below is fixed there as `PushDataSchema`
+(`packages/contracts/src/schemas/push-data.ts`; P-1400, TRX-1175), and the worker's push tests
+check every message they send against it.
 
 ### 5.1 Message sent to the Expo push service
 
@@ -182,7 +192,8 @@ broadcast rate ceiling is `notifications.broadcast_rate_per_minute` [SQL].
 | Key               | Type             | Meaning                                                                                                     |
 | ----------------- | ---------------- | ----------------------------------------------------------------------------------------------------------- |
 | `v`               | integer          | Payload version. Starts at 1                                                                                |
-| `template`        | string           | Template code (`N06`)                                                                                       |
+| `template`        | string           | Template code (`N06`); absent on a broadcast                                                                |
+| `broadcast_id`    | uuid             | `broadcast_campaigns.id` on a broadcast, which has no template code; exactly one of the two is present      |
 | `notification_id` | uuid             | `notifications.id`, for receipts and dedupe on the device                                                   |
 | `deep_link`       | string           | The template's screen code (`D9-Chat`), exactly as stored in `notification_templates.deep_link` [SQL]       |
 | `target`          | object           | Ids the route needs, by name (`conversation_id`, `match_id`, `group_id`, `meetup_id`, `intro_id`). Ids only |
@@ -200,7 +211,10 @@ Rules:
    opens D16, where the inbox row (rendered by the API) is always correct. The server keeps sending
    a `v` that every app version at or above `app_versions.min_supported` understands
    ([1MM-STD-19](1MM-STD-19-OTA-UPDATES.md)).
-4. An unknown `deep_link` code is treated the same way: open D16.
+4. An unknown `deep_link` code is treated the same way: open D16. A stored link that is not a
+   screen code (a broadcast's free text, a web path) is sent empty, so a push never carries a URL.
+5. No key outside this table is accepted, at the top level or in `target`, and `target` takes only
+   the id params named there; `data` stays under 1024 bytes.
 
 ## 6. Lock-screen privacy
 
@@ -495,13 +509,13 @@ follow-ups).
 
 Gaps already raised by MOD-11 are referenced above by their ids and not repeated here.
 
-| Gap id       | Type     | Where found                                             | What is missing or conflicting                                                                                                                                                                                               | Proposed resolution                                                                                                                                                                                                                                                                                                                                                                                        | Blocks                          |
-| ------------ | -------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| GAP-STD18-01 | TR       | [TR §5.1], [TR §8.2], [CN notif-rules]                  | No source defines the Android notification channels, the iOS interruption levels, or the push `data` object and its versioning                                                                                               | Add to the Technical Reference: channel id = `notification_categories.key` with the settings in section 2.2; interruption levels in section 2.3; the payload in section 5 as a schema in `packages/contracts`                                                                                                                                                                                              | MOD-11-API-02, MOD-11-MOB-01    |
-| GAP-STD18-02 | DECISION | [CN notif-rules], [INV NT2], [INV NT4]                  | Discreet mode is off by default, so by default a push may show whatever the template says. Wording exists on boards for N01–N22 only, and no rule says whether a nickname or a message preview may appear on the lock screen | Owner confirms: with discreet mode off, a title may carry the other member's nickname; no push ever carries message text, a real name or a detail of a security or billing event; N23–N36 wording follows this when written (GAP-MOD11-05)                                                                                                                                                                 | Template wording, native review |
-| GAP-STD18-03 | TR       | [SQL `v_unread_counts`], [DD §14]                       | The app-icon badge number is not defined (the view serves tab badges)                                                                                                                                                        | Define it as `chats_unread + activity_unread`, sent as `badge` on iOS pushes and set by the app on resume · closed by P-1385 (TRX-1160, 31 Dec 2026): the worker sets `badge` on every iOS push to the member's chats plus activity, counted as `GET /v1/me` counts them (`@1minitman/db` `unread-badge.ts`), with the push's own in-app row still due included; the app's own badge stays MOD-11-MOB-01's | Section 8                       |
-| GAP-STD18-04 | TR       | [SQL `delivery_status_t`], [TR §8.2]                    | The status `opened` exists, and A26 reports "opened", but no member endpoint lets the app report that a push was tapped                                                                                                      | Add `POST /v1/me/notifications/{id}/opened` (idempotent, member-scoped, no body) to [TR §8.2]; the app calls it from `openNotification` · closed by P-1384 (TRX-1159, 31 Dec 2026): the route and migration 0372's `mark_notification_opened()`; a member's own sent or delivered push becomes `opened`, a repeat is 204, anything else 404                                                                | A26 open counts for push        |
-| GAP-STD18-05 | REPO     | `apps/mobile/package.json`, `apps/mobile/app.config.ts` | `expo-notifications` is not installed and its config plugin is not listed; the notification icon and colour are not set                                                                                                      | Add `expo-notifications` (SDK 58 line) and its plugin entry with a monochrome notification icon and the Ink colour; add the Time Sensitive Notifications capability if section 2.3 is accepted. Push then needs a development build, not Expo Go                                                                                                                                                           | MOD-11-MOB-01                   |
+| Gap id       | Type     | Where found                                             | What is missing or conflicting                                                                                                                                                                                               | Proposed resolution                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Blocks                          |
+| ------------ | -------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| GAP-STD18-01 | TR       | [TR §5.1], [TR §8.2], [CN notif-rules]                  | No source defines the Android notification channels, the iOS interruption levels, or the push `data` object and its versioning                                                                                               | Add to the Technical Reference: channel id = `notification_categories.key` with the settings in section 2.2; interruption levels in section 2.3; the payload in section 5 as a schema in `packages/contracts` · P-1400 (TRX-1175, 1 Jan 2027): `PushDataSchema`, `ANDROID_PUSH_CHANNELS` and `pushInterruptionLevel` in `packages/contracts`; the worker sends the versioned `data` and the iOS level on every push, checked by its tests; `channelId` waits for the app to create the channels (P-1401) and the worker's version gate (P-1402) | MOD-11-API-02, MOD-11-MOB-01    |
+| GAP-STD18-02 | DECISION | [CN notif-rules], [INV NT2], [INV NT4]                  | Discreet mode is off by default, so by default a push may show whatever the template says. Wording exists on boards for N01–N22 only, and no rule says whether a nickname or a message preview may appear on the lock screen | Owner confirms: with discreet mode off, a title may carry the other member's nickname; no push ever carries message text, a real name or a detail of a security or billing event; N23–N36 wording follows this when written (GAP-MOD11-05)                                                                                                                                                                                                                                                                                                      | Template wording, native review |
+| GAP-STD18-03 | TR       | [SQL `v_unread_counts`], [DD §14]                       | The app-icon badge number is not defined (the view serves tab badges)                                                                                                                                                        | Define it as `chats_unread + activity_unread`, sent as `badge` on iOS pushes and set by the app on resume · closed by P-1385 (TRX-1160, 31 Dec 2026): the worker sets `badge` on every iOS push to the member's chats plus activity, counted as `GET /v1/me` counts them (`@1minitman/db` `unread-badge.ts`), with the push's own in-app row still due included; the app's own badge stays MOD-11-MOB-01's                                                                                                                                      | Section 8                       |
+| GAP-STD18-04 | TR       | [SQL `delivery_status_t`], [TR §8.2]                    | The status `opened` exists, and A26 reports "opened", but no member endpoint lets the app report that a push was tapped                                                                                                      | Add `POST /v1/me/notifications/{id}/opened` (idempotent, member-scoped, no body) to [TR §8.2]; the app calls it from `openNotification` · closed by P-1384 (TRX-1159, 31 Dec 2026): the route and migration 0372's `mark_notification_opened()`; a member's own sent or delivered push becomes `opened`, a repeat is 204, anything else 404                                                                                                                                                                                                     | A26 open counts for push        |
+| GAP-STD18-05 | REPO     | `apps/mobile/package.json`, `apps/mobile/app.config.ts` | `expo-notifications` is not installed and its config plugin is not listed; the notification icon and colour are not set                                                                                                      | Add `expo-notifications` (SDK 58 line) and its plugin entry with a monochrome notification icon and the Ink colour; add the Time Sensitive Notifications capability if section 2.3 is accepted. Push then needs a development build, not Expo Go                                                                                                                                                                                                                                                                                                | MOD-11-MOB-01                   |
 
 ## Change log
 
