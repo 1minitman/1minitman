@@ -740,10 +740,14 @@ const processOne = async (
           continue;
         }
         if (!(error instanceof NeedVendorCall)) throw error;
-        // No transaction is open here: the read waits on the vendor alone.
+        // A write is sent only while this run still holds the event: once the lock's session has
+        // died another run may have the event, and would take this run's refund for a lost answer
+        // (reviewer, #1338). The event stays `received`; nothing is sent.
+        if (error.kind === 'write' && !(await stillHeld())) return 'skipped';
+        // No transaction is open here: the call waits on the vendor alone.
         await reads.make(error);
         // The lock's session died: another run may have the event now. It stays `received`.
-        if (!lock.event || !(await deps.eventLock.held(lock.event))) return 'skipped';
+        if (!(await stillHeld())) return 'skipped';
       }
     }
     return await afterCommit(result);
@@ -761,6 +765,11 @@ const processOne = async (
     return 'failed';
   } finally {
     if (lock.event) await deps.eventLock.release(lock.event);
+  }
+
+  /** Whether this run still holds the event it claimed. */
+  async function stillHeld() {
+    return lock.event !== null && (await deps.eventLock.held(lock.event));
   }
 
   /** One attempt: the event applied in one transaction, or rolled back for a vendor call. */

@@ -1052,6 +1052,46 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
     expect((await eventRow(id)).log).toEqual([]);
   });
 
+  test('P-1407: a run whose event lock died sends no write: the cancel is never asked, the event waits; a run holding it applies it once', async () => {
+    const user = await member();
+    const premium = await subscribed(user);
+    const id = await handedOff('cancel', premium.id, user, { reasons: ['cost'] });
+    let asked = 0;
+    const counting: FlutterwaveClient = {
+      ...flutterwave,
+      cancelSubscription: (sub, email, decidedOn) => {
+        asked += 1;
+        return flutterwave.cancelSubscription(sub, email, decidedOn);
+      },
+    };
+    const held = eventLockForTests();
+    // The lock is taken, then its session is gone before the first call.
+    const lost = { ...held, held: () => Promise.resolve(false) };
+    try {
+      const outcome = await syncRevenueCatEvents(
+        {
+          database: worker,
+          eventLock: lost,
+          revenueCat,
+          flutterwave: counting,
+          deployment: 'sandbox',
+          logger,
+          notify: () => Promise.resolve(),
+        },
+        { onlyEvents: [id] },
+      );
+      expect(outcome).toMatchObject({ processed: 0, failed: 0 });
+      expect(asked).toBe(0);
+      expect((await eventRow(id)).status).toBe('received');
+      expect((await subRow(user))[0]).toMatchObject({ status: 'active', ending: false });
+    } finally {
+      await held.close();
+    }
+    expect(await run([id], { client: counting })).toMatchObject({ processed: 1, failed: 0 });
+    expect(asked).toBe(1);
+    expect((await subRow(user))[0]).toMatchObject({ status: 'cancelled', ending: true });
+  });
+
   /**
    * A cancel hand-off whose subscription changes (another request, committed) while Flutterwave
    * answers the first cancel. Returns the run's outcome and the event.
