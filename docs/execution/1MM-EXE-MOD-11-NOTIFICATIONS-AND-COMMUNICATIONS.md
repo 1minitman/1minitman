@@ -573,8 +573,8 @@ follow-ups).
 Gaps from GAP-MOD11-76 on are recorded in the entry that raised them (`docs/log/entries/`), under the
 rule of 12 Dec 2026; this register gives each gap's place and current status, with the record that
 set it, and no row text (coordinator, 22 Dec 2026). Counted: open (or decided with its work
-outstanding) and blocking an unbuilt task or a launch item, as the status board counts; 10 are
-counted. The board's earlier 13 was a running total never reconciled row by row.
+outstanding) and blocking an unbuilt task or a launch item, as the status board counts; 9 are
+counted (GAP-MOD11-56 closed by P-1414; recounted by P-1422). The board's earlier 13 was a running total never reconciled row by row.
 
 | Raised in | Gap             | Status                                                                                                                                                                                                     | Counted                                                |
 | --------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
