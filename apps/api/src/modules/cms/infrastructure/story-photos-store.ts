@@ -1,4 +1,4 @@
-import type { Database, Tx } from '@1minitman/db';
+import { allowIdle, vendorIdleMs, type Database, type Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import { errorLabel, type Logger } from '../../../platform/logger';
@@ -315,6 +315,9 @@ export const createCmsStoryPhotoService = (deps: CmsStoryPhotoDeps): CmsStoryPho
              WHERE submission_id = ${share}::uuid AND story_id IS NULL`);
 
           const consentRef = String(story.consent_ref);
+          // P-1390: each photo is copied in R2 inside this transaction, one copy between two
+          // statements; P-1394 moves the copies out of it.
+          await allowIdle(tx, vendorIdleMs('vendors.r2.timeout_ms'), 'story photo copies in R2');
           for (const { upload, id } of fresh) {
             const key = cmsMediaKey(id, `story-photo-${photoIds.indexOf(id) + 1}.jpg`);
             // Listed first: a copy that fails half-way is deleted too (a missing object is fine).
@@ -412,7 +415,13 @@ export const createCmsStoryPhotoService = (deps: CmsStoryPhotoDeps): CmsStoryPho
           plain: ['photo_ids', 'media_id', 'upload_id'],
         });
         // Last, so a storage failure rolls the row back for another try; a missing object is
-        // deleted already.
+        // deleted already. P-1390: the deletes run back to back inside this transaction; P-1394
+        // moves them after it.
+        await allowIdle(
+          tx,
+          vendorIdleMs('vendors.r2.timeout_ms', 1 + renditionKeys(item.renditions).length),
+          'story photo deletes in R2',
+        );
         await store.delete({ bucket: 'quarantine', key: item.storage_key });
         for (const key of renditionKeys(item.renditions)) {
           await store.delete({ bucket: 'variants', key });

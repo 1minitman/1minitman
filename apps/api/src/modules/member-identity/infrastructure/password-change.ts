@@ -1,10 +1,12 @@
 import {
+  allowIdle,
   enqueueNotification,
   forgetEndedSessionsPushTokens,
   withMemberTx,
   type Database,
 } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
+import { denyListIdleMs } from '../../../platform/redis-timeouts';
 import type { MemberPrincipal } from '../../../platform/auth/principals';
 import { ProblemError, type ProblemDetails } from '../../../platform/errors';
 import { errorLabel, type Logger } from '../../../platform/logger';
@@ -75,6 +77,9 @@ export const createPasswordChange = (deps: PasswordChangeDeps): PasswordChange =
            FOR UPDATE`);
         const ids = rows.map((row) => row.id);
         if (ids.length > 0) {
+          // P-1390: the deny list writes one Redis command per session inside this transaction;
+          // P-1395 writes it after the commit.
+          await allowIdle(tx, denyListIdleMs(ids.length), 'session deny list');
           try {
             await deps.tokens.deny(ids);
           } catch (error) {

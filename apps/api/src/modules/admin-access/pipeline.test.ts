@@ -249,13 +249,26 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
   };
 
   beforeAll(async () => {
-    database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
+    // P-1390 (TRX-1165): more connections than the enumeration test sends requests at once
+    // (`CONCURRENCY`, 8), so its requests never wait on each other for a connection while one of
+    // them holds the audit chain's lock.
+    database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 10 });
     holder = await makeAdmin('holder', 'super_admin');
     bare = await makeAdmin('bare');
   });
 
   afterAll(async () => {
-    await withAdminTx(database, async (tx) => {
+    // P-1390: the pool is closed even when the clean-up fails, so no connection of this file (and
+    // no transaction on one) outlives it into the next test file.
+    try {
+      await cleanUp();
+    } finally {
+      await database.close();
+    }
+  });
+
+  const cleanUp = () =>
+    withAdminTx(database, async (tx) => {
       for (const id of rules)
         await tx.execute(sql`DELETE FROM ip_access_rules WHERE id = ${id}::uuid`);
       await tx.delete(adminSessions).where(inArray(adminSessions.id, sessions));
@@ -267,8 +280,6 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
       await tx.delete(adminMfaFactors).where(inArray(adminMfaFactors.adminId, admins));
       await tx.delete(adminUsers).where(inArray(adminUsers.id, admins));
     });
-    await database.close();
-  });
 
   const input = (
     who: { adminId: string; sessionId: string },

@@ -1,5 +1,12 @@
 import type { ClientKind } from '../../../platform/auth';
-import { forgetEndedSessionsPushTokens, withMemberTx, type Database, type Tx } from '@1minitman/db';
+import {
+  allowIdle,
+  forgetEndedSessionsPushTokens,
+  withMemberTx,
+  type Database,
+  type Tx,
+} from '@1minitman/db';
+import { denyListIdleMs } from '../../../platform/redis-timeouts';
 import { createHash } from 'node:crypto';
 import type { MemberPrincipal, ReauthMethod } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
@@ -471,6 +478,9 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
       });
       // The member says a device is not theirs: the ended devices' push tokens go (GAP-MOD03-87).
       await forgetEndedSessionsPushTokens(tx, principal.memberId, ended);
+      // P-1390: the deny list writes one Redis command per session inside this transaction; P-1395
+      // writes it after the commit.
+      await allowIdle(tx, denyListIdleMs(ended.length), 'session deny list');
       try {
         await deps.sessions.deny(ended);
       } catch (error) {

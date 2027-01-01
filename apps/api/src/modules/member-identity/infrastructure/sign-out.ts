@@ -1,4 +1,10 @@
-import { forgetEndedSessionsPushTokens, withMemberTx, type Database } from '@1minitman/db';
+import {
+  allowIdle,
+  forgetEndedSessionsPushTokens,
+  withMemberTx,
+  type Database,
+} from '@1minitman/db';
+import { denyListIdleMs } from '../../../platform/redis-timeouts';
 import type { SessionRevokeReason } from '@1minitman/db/schema';
 import { sql } from 'drizzle-orm';
 import type { MemberPrincipal } from '../../../platform/auth/principals';
@@ -47,6 +53,9 @@ export const createSignOut = (deps: {
          FOR UPDATE`);
       const ids = rows.map((row) => row.id);
       if (ids.length === 0) return scope.kind !== 'one';
+      // P-1390: the deny list writes one Redis command per session inside this transaction; P-1395
+      // writes it after the commit.
+      await allowIdle(tx, denyListIdleMs(ids.length), 'session deny list');
       try {
         await deps.tokens.deny(ids);
       } catch (error) {

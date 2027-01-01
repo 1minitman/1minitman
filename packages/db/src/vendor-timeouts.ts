@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { QuerySql } from './otp-sms';
-import type { Tx } from './transactions';
+import { idleAllowanceMs, type Tx } from './transactions';
 
 // Vendor call timeouts (P-1005, TRX-781): each outbound vendor call reads its timeout from an
 // admin-managed remote_config key (group `vendors`, migration 0293) where the call is made. The
@@ -66,3 +66,11 @@ export const readVendorTimeoutSql = async (
     SELECT value FROM remote_config WHERE key = ${key}`;
   return vendorTimeoutFrom(key, row?.value);
 };
+
+/**
+ * The idle allowance (`allowIdle`, P-1390) for a transaction that makes `calls` calls under `key`
+ * inside it: the key's upper bound per call, so an admin raising the timeout never ends the
+ * transaction first.
+ */
+export const vendorIdleMs = (key: VendorTimeoutKey, calls = 1): number =>
+  idleAllowanceMs(VENDOR_TIMEOUTS[key].max, calls);

@@ -1,4 +1,4 @@
-import type { Database } from '@1minitman/db';
+import { allowIdle, vendorIdleMs, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
 import { ProblemError } from '../../../platform/errors';
@@ -173,6 +173,9 @@ export const postgresApplicationsStore = (
         }
         // P-1053: the stored object must still be the file the scan passed, its size and SHA-256
         // as recorded with the clean mark, or nothing is signed.
+        // P-1390: the check reads the object from R2 (HEAD, then a GET it hashes) inside this
+        // transaction; P-1394 moves it before the transaction.
+        await allowIdle(tx, vendorIdleMs('vendors.r2.digest_timeout_ms', 2), 'CV digest from R2');
         if (!(await matchesScan(storage, row.storage_key, row))) {
           throw new ProblemError('media_not_ready', {
             detail: 'The stored CV is not the file that was scanned; it stays closed.',

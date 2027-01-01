@@ -1,4 +1,4 @@
-import { withWorkerTx, type Database } from '@1minitman/db';
+import { allowIdle, idleAllowanceMs, withWorkerTx, type Database } from '@1minitman/db';
 import { deleteObject } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
 import { bounded, EVIDENCE_DELETE_TIMEOUT_MS } from '../jobs/evidence-purge';
@@ -116,6 +116,16 @@ const purgeOne = (
       const key = row.storage_key;
       const remove = (target: MediaTargets[keyof MediaTargets], objectKey: string) =>
         bounded((bound) => deleteObject(target, objectKey, { signal: bound }), timeoutMs, signal);
+      // The raw query hands jsonb back as text.
+      const variants: unknown =
+        typeof row.variants === 'string' ? JSON.parse(row.variants) : row.variants;
+      // P-1390: the R2 deletes run back to back inside this transaction, each bounded by the run's
+      // R2 timeout; P-1393 runs them after it.
+      await allowIdle(
+        tx,
+        idleAllowanceMs(timeoutMs, 2 + variantKeys(variants).length),
+        'evidence deletes in R2',
+      );
       // P-1258 (TRX-1032): the file itself with the evidence targets, both buckets it may be in.
       const evidence = targets.evidence ?? targets;
       for (const bucket of ['quarantine', 'originals'] as const) {
@@ -125,9 +135,6 @@ const purgeOne = (
           signal,
         );
       }
-      // The raw query hands jsonb back as text.
-      const variants: unknown =
-        typeof row.variants === 'string' ? JSON.parse(row.variants) : row.variants;
       for (const variant of variantKeys(variants)) await remove(targets.variants, variant);
     }
     return { purged: true, released };
