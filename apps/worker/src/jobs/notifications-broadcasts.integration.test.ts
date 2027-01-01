@@ -18,7 +18,6 @@ import {
   settleBroadcasts,
   STATS_STATUSES,
 } from '../notifications/broadcasts';
-import { sql } from 'drizzle-orm';
 import { deliverOne, type DeliveryDeps, type RunTx } from '../notifications/deliver';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
@@ -114,6 +113,8 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
     await releaseLock?.();
     releaseLock = undefined;
     if (broadcasts.length > 0) {
+      // P-1416: a broadcast's inbox rows name it (no action on delete), so they go first.
+      await owner`DELETE FROM inbox_items WHERE broadcast_id IN ${owner(broadcasts)}`;
       await owner`DELETE FROM notifications WHERE broadcast_id IN ${owner(broadcasts)}`;
       await owner`DELETE FROM broadcast_campaigns WHERE id IN ${owner(broadcasts)}`;
     }
@@ -209,7 +210,12 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
               en: { subject: 'Hello', body: 'In English' },
               fr: { subject: 'Bonjour', body: 'En français' },
             }
-          : { en: { title: 'Hello', body: 'In English' } },
+          : channel === 'in_app'
+            ? {
+                en: { title: 'Hello', body: 'In English' },
+                fr: { title: 'Bonjour', body: 'En français' },
+              }
+            : { en: { title: 'Hello', body: 'In English' } },
       ]),
     );
 
@@ -519,10 +525,12 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
       return seen;
     };
 
-    test('content: e-mail as written in the member locale, else English; in-app waits', async () => {
+    // P-1416 (TRX-1191, migration 0377; GAP-MOD11-53): in-app content is an inbox row holding the
+    // copy sent, as e-mail is sent as written (GAP-MOD11-54).
+    test('content: e-mail and in-app as written in the member locale, else English; then the broadcast is sent', async () => {
       const id = await broadcast({ country: 'AQ', channels: ['email', 'in_app'] });
-      await member('AQ', { locale: 'fr', push: false });
-      await member('AQ', { locale: 'pcm', push: false });
+      const fr = await member('AQ', { locale: 'fr', push: false });
+      const pcm = await member('AQ', { locale: 'pcm', push: false });
       await fanOut(id);
       const { emails, deps: d } = deps();
       const seen = await deliverAll(id, d);
@@ -532,27 +540,55 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
           .sort(),
       ).toEqual(['Bonjour', 'Hello']);
       expect(ours(emails).find((e) => e.subject === 'Bonjour')?.text).toBe('En français');
-      // P-1420 (rule 14's mark): the French member got French; the pidgin speaker got the English
-      // fallback, marked `en`. In-app rows are not rendered here: no mark.
-      const marks = (await inTx((tx) =>
-        tx.execute(sql`
-          SELECT channel::text AS channel, locale::text AS locale, copy_locale::text AS copy_locale
-            FROM notifications WHERE broadcast_id = ${id}::uuid ORDER BY channel, locale`),
-      )) as unknown as { channel: string; locale: string; copy_locale: string | null }[];
-      expect(marks.map((row) => ({ ...row }))).toEqual([
-        { channel: 'email', locale: 'fr', copy_locale: 'fr' },
-        { channel: 'email', locale: 'pcm', copy_locale: 'en' },
-        { channel: 'in_app', locale: 'fr', copy_locale: null },
-        { channel: 'in_app', locale: 'pcm', copy_locale: null },
-      ]);
-      const waits = seen.filter((s) => s.outcome.kind === 'waiting');
-      expect(waits).toHaveLength(2);
-      for (const wait of waits) {
-        expect(wait.outcome).toEqual({ kind: 'waiting', reason: 'in_app_content_not_in_v1' });
-      }
-      // The in-app rows are still queued, so the broadcast is still sending (GAP-MOD11-49, -53).
+      expect(seen.filter((s) => s.outcome.kind !== 'sent')).toEqual([]);
+      const inbox = await owner<
+        {
+          user_id: string;
+          template_code: string | null;
+          broadcast_id: string;
+          params: unknown;
+          deep_link: string;
+          group_key: string | null;
+          actor_user_id: string | null;
+        }[]
+      >`SELECT user_id::text AS user_id, template_code, broadcast_id::text AS broadcast_id, params,
+               deep_link, group_key, actor_user_id::text AS actor_user_id
+          FROM inbox_items WHERE user_id IN ${owner([fr, pcm])} ORDER BY user_id`;
+      const common = {
+        template_code: null,
+        broadcast_id: id,
+        deep_link: 'D7-Likes',
+        group_key: null,
+        actor_user_id: null,
+      };
+      expect(Object.fromEntries(inbox.map(({ user_id, ...row }) => [user_id, row]))).toEqual({
+        [fr]: { ...common, params: { title: 'Bonjour', body: 'En français' } },
+        // No Pidgin copy: English.
+        [pcm]: { ...common, params: { title: 'Hello', body: 'In English' } },
+      });
+      // Every row is done, so the broadcast is sent (GAP-MOD11-49).
       await inTx(settleBroadcasts);
-      expect((await campaign(id)).status).toBe('sending');
+      expect((await campaign(id)).status).toBe('sent');
+    });
+
+    test('P-1416: in-app content with no copy in the member locale or English waits (copy_missing); a deep link that is not a screen code is left empty', async () => {
+      const id = await broadcast({ country: 'AQ', channels: ['in_app'] });
+      await owner`UPDATE broadcast_campaigns
+                     SET content = ${owner.json({ in_app: { fr: { title: 'Bonjour', body: 'Texte' } } } as never)},
+                         deep_link = 'https://example.test/promo'
+                   WHERE id = ${id}`;
+      const fr = await member('AQ', { locale: 'fr', push: false });
+      const en = await member('AQ', { locale: 'en', push: false });
+      await fanOut(id);
+      const seen = await deliverAll(id, deps().deps);
+      expect(seen.map((s) => s.outcome).sort((a, b) => a.kind.localeCompare(b.kind))).toEqual([
+        { kind: 'sent' },
+        { kind: 'waiting', reason: 'copy_missing' },
+      ]);
+      const inbox = await owner<{ user_id: string; deep_link: string }[]>`
+        SELECT user_id::text AS user_id, deep_link FROM inbox_items
+         WHERE user_id IN ${owner([fr, en])}`;
+      expect([...inbox]).toEqual([{ user_id: fr, deep_link: '' }]);
     });
 
     test('a template broadcast is delivered by its template; then the broadcast is sent', async () => {
