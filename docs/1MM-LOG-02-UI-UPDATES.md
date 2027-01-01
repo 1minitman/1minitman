@@ -383,7 +383,7 @@ By module A01–A36 and view.
 - **Why:** The CHECK constraints on `site_pages.template` and `site_blocks.kind` hold 21 templates and 41 catalogue block kinds [SQL], [WEB §6.3]; the A28 text lists 9 and 14.
 - **Blocks:** `MOD-15-ADM-01` (A28 pages, editor, blocks)
 - **Priority:** Blocks a client task
-- **Status:** Open
+- **Status:** Decided (P-1448, TRX-1223, 1 Jan 2027): the console follows schema v3.4 through `packages/contracts`: the 21 templates (`CMS_PAGE_TEMPLATES`) and, for a new block, the kinds the API accepts (`CMS_WRITABLE_BLOCK_KINDS`; catalogue kinds still without fields wait on GAP-MOD15-03 and GAP-MOD15-20; the 12 older kinds are not offered). MOD-15's plan rows carry the lists (GAP-MOD15-09 closed); the [ADM A28]/[ADM A29] text and board are corrected in the private spec pack, outside this repository
 
 ### UIU-026 · A29 · Careers applications: status list
 
@@ -394,7 +394,7 @@ By module A01–A36 and view.
 - **Why:** The CHECK on `job_applications.status` holds those seven values since schema v3.4 [SQL], [DDR W13].
 - **Blocks:** `MOD-15-ADM-04` (labels)
 - **Priority:** Blocks a client task
-- **Status:** Open
+- **Status:** Decided (P-1448, TRX-1223, 1 Jan 2027): the console follows schema v3.4 through `packages/contracts`: the seven application statuses received, reviewing, interview, offer, hired, not_progressed, withdrawn (`JOB_APPLICATION_STATUSES`). MOD-15's plan rows carry the lists (GAP-MOD15-09 closed); the [ADM A28]/[ADM A29] text and board are corrected in the private spec pack, outside this repository
 
 ### UIU-027 · A32 · Responses: "tighten an existing policy" wording
 
