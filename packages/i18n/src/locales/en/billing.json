@@ -112,7 +112,7 @@
   "billing.pay.offline": "You're offline. Connect to pay.",
   "billing.pay.done": "Done",
   "billing.pay.planFallback": "Your plan",
-  "billing.pay.trial": "Free for {days, plural, one {# day} other {# days}}, then {price} a month",
+  "billing.pay.trial": "Free for {unit, select, day {{count, plural, one {# day} other {# days}}} week {{count, plural, one {# week} other {# weeks}}} month {{count, plural, one {# month} other {# months}}} other {{count, plural, one {# year} other {# years}}}}, then {price} a month",
   "billing.pay.startTrial": "Start your free trial with {store}",
   "billing.trial.start": "Start free trial"
 }
