@@ -2,9 +2,11 @@ import { MEMBER_WS_PATH } from '@1minitman/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, type ReactNode } from 'react';
 import { AppState } from 'react-native';
+import { z } from 'zod';
 import { create } from 'zustand';
 import { useSessionStore } from '@/stores/session';
 import { session } from '../auth/session';
+import { useConfig } from '../config';
 import { env } from '../env';
 import { useNetworkStore } from '../network';
 import { ENTITLEMENTS_KEY } from '../profile';
@@ -21,21 +23,34 @@ import {
 
 /**
  * The app's one socket (P-0810) and what the screens read from it. While it is not open, the
- * screens' queries poll every `REALTIME_POLL_MS` (`useRealtimePoll`); TanStack Query already
+ * screens' queries poll every `realtime.poll_seconds` (`useRealtimePoll`); TanStack Query already
  * stops polling in the background (`focusManager`, `lib/query-client`).
  */
 
-/** How often a screen polls while the socket is down. A config key is GAP-MOD08-60. */
+/**
+ * How often a screen polls while the socket is down: the public remote-config key
+ * `realtime.poll_seconds` (P-1408, TRX-1183; GAP-MOD08-60), with 15 s when it is not set or not a
+ * whole number of seconds from 5 to 120.
+ */
+export const REALTIME_POLL_KEY = 'realtime.poll_seconds';
 export const REALTIME_POLL_MS = 15_000;
+export const RealtimePollSecondsSchema = z.number().int().min(5).max(120);
 
 export const useRealtimeStore = create<{ state: SocketState }>()(() => ({ state: 'idle' }));
 
 /** A query's `refetchInterval` from the socket's state: off while open, else the poll. */
-export const pollWhileDown = (state: SocketState): number | false =>
-  state === 'open' ? false : REALTIME_POLL_MS;
+export const pollWhileDown = (
+  state: SocketState,
+  pollMs: number = REALTIME_POLL_MS,
+): number | false => (state === 'open' ? false : pollMs);
 
-export const useRealtimePoll = (): number | false =>
-  pollWhileDown(useRealtimeStore((s) => s.state));
+export const useRealtimePoll = (): number | false => {
+  const seconds = useConfig(REALTIME_POLL_KEY, RealtimePollSecondsSchema, REALTIME_POLL_MS / 1000);
+  return pollWhileDown(
+    useRealtimeStore((s) => s.state),
+    seconds * 1000,
+  );
+};
 
 export const realtimePorts = (): SocketPorts => ({
   url: socketUrl(env.apiUrl, MEMBER_WS_PATH),

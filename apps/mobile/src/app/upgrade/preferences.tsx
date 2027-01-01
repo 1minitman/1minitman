@@ -8,6 +8,7 @@ import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText, useAnnounce } from '@/components/feedback';
 import { PreferenceSection } from '@/components/filters/preference-section';
 import { Stepper } from '@/components/filters/stepper';
+import { useConfig } from '@/lib/config';
 import { toAppError } from '@/lib/errors';
 import {
   AGE_MAX,
@@ -19,6 +20,9 @@ import {
   filterCalls,
   PREFERENCE_LANGUAGES_MAX,
   PREFERENCES_KEY,
+  POOL_LOW_THRESHOLD_KEY,
+  POOL_RELAX_BELOW,
+  PoolLowThresholdSchema,
   PREFERENCE_SETS_KEY,
   relaxSuggested,
   SAVED_COUNT_KEY,
@@ -45,7 +49,7 @@ const DISTANCE_STEP = 5;
  * switches (P-0780) come from `GET /v1/me/preference-sets` (P-0779; consent-gated sections only
  * with the consent); premium-only sections and deal-breakers need `profile.premium_sections`. The pool
  * meter is the saved count (`GET /v1/discovery/count`), worded as approximate as on D1·F, and
- * suggests relaxing a filter below 10 (no config key, GAP-MOD04-05). Save replaces the document
+ * suggests relaxing a filter below `preferences.pool_low_threshold` (10 when not set; P-1408). Save replaces the document
  * (`PUT`), then the meter reads again. Online only for Save.
  */
 export default function PartnerPreferences() {
@@ -57,6 +61,7 @@ export default function PartnerPreferences() {
   const saved = useQuery({ queryKey: PREFERENCES_KEY, queryFn: filterCalls.read });
   const languages = useQuery({ queryKey: LANGUAGES_KEY, queryFn: filterCalls.languages });
   const pool = useQuery({ queryKey: SAVED_COUNT_KEY, queryFn: filterCalls.savedCount });
+  const relaxBelow = useConfig(POOL_LOW_THRESHOLD_KEY, PoolLowThresholdSchema, POOL_RELAX_BELOW);
   const sets = useQuery({ queryKey: PREFERENCE_SETS_KEY, queryFn: filterCalls.preferenceSets });
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
   // Premium sections and deal-breakers (TRX-068): shown and switchable only while held.
@@ -134,7 +139,7 @@ export default function PartnerPreferences() {
             {pool.data ? (
               <>
                 <Text testID="p3.meter.count">{meterLine(pool.data)}</Text>
-                {relaxSuggested(pool.data) ? (
+                {relaxSuggested(pool.data, relaxBelow) ? (
                   <Text variant="caption" muted testID="p3.meter.relax">
                     {t('p3.meter.relax')}
                   </Text>
