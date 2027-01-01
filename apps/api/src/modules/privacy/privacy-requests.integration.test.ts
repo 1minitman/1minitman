@@ -35,6 +35,7 @@ describe.skipIf(!ready)('A36 privacy request register on PostgreSQL (MOD-16-API-
   let memberDb: Database;
   /** Session ids the store put on the deny list (the token service's port, recorded). */
   const denied: string[] = [];
+  const committedWhenDenied: boolean[] = [];
   let access: AdminAccess;
   let adminApp: ReturnType<typeof createApp>;
   const run = String(100_000 + Math.floor(Math.random() * 899_999));
@@ -188,9 +189,15 @@ describe.skipIf(!ready)('A36 privacy request register on PostgreSQL (MOD-16-API-
         // No member here has a session: the session step ends none and never calls these.
         privacyRequests: createAdminPrivacyRequestStore(database, {
           sessions: {
-            deny: (ids) => {
+            deny: async (ids) => {
               denied.push(...ids);
-              return Promise.resolve();
+              // P-1399: asked from another connection, the revoke is already committed.
+              const rows = (await database.db.execute(sql`
+                SELECT count(*)::int AS n FROM sessions
+                 WHERE id = ANY(${`{${ids.join(',')}}`}::uuid[]) AND revoked_at IS NOT NULL`)) as unknown as {
+                n: number;
+              }[];
+              committedWhenDenied.push(rows[0]!.n === ids.length);
             },
             // As the token service revokes: in the caller's transaction, with the reason.
             revoke: async (tx, input) => {
@@ -361,6 +368,9 @@ describe.skipIf(!ready)('A36 privacy request register on PostgreSQL (MOD-16-API-
     >[];
     expect({ ...session }).toEqual({ revoked: true, revoke_reason: 'deletion' });
     expect(denied).toContain(live!.id);
+    // P-1399 (TRX-1174): deny-listed after the commit, never inside the transaction.
+    expect(committedWhenDenied.length).toBeGreaterThan(0);
+    expect(committedWhenDenied.every(Boolean)).toBe(true);
     const n20 = async () =>
       new Set(
         (

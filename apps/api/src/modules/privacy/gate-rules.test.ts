@@ -154,7 +154,7 @@ const GATE_RULES: Record<number, Row> = {
     proof: [
       `${PDI} › rule 14: every session is revoked as deletion and deny-listed; N20 is queued once with the date`,
       `${PDI} › rules 13–15: scheduled for day 14 with the method and the previous status; deletion_pending, profile hidden`,
-      `${DU} › rule 14: in one transaction, scheduled with the method, sessions denied then revoked, N20 queued`,
+      `${DU} › rule 14: in one transaction, scheduled with the method, sessions revoked, N20 queued; denied after the commit (P-1399)`,
     ],
   },
   15: {
