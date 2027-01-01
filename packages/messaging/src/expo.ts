@@ -96,6 +96,7 @@ export const createExpoPushSender = (config: ExpoConfig = {}): PushSender => {
           ...(message.data === undefined ? {} : { data: message.data }),
           ...(message.priority === undefined ? {} : { priority: message.priority }),
           ...(message.sound === undefined ? {} : { sound: message.sound }),
+          ...(message.badge === undefined ? {} : { badge: message.badge }),
           ...(message.contentAvailable ? { _contentAvailable: true } : {}),
         })),
         timeoutMs: await sendTimeoutOf(config.timeoutMs),

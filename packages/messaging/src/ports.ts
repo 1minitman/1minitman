@@ -69,6 +69,11 @@ export interface PushMessage {
    * (MOD-11 rule 7: a push in quiet hours is delivered silently).
    */
   sound?: 'default';
+  /**
+   * The app-icon badge the phone shows (iOS; Expo leaves Android alone): the member's
+   * `chats + activity` total when the push is sent (TRX-017, GAP-STD18-03).
+   */
+  badge?: number;
 }
 
 /**

@@ -56,6 +56,7 @@ describe.skipIf(!ready)('notifications.deliver: push', () => {
   const members: string[] = [];
 
   const clearTest = async () => {
+    await owner`DELETE FROM inbox_items WHERE template_code IN ${owner(CODES)}`;
     await owner`DELETE FROM notifications WHERE template_code IN ${owner(CODES)}`;
     await owner`DELETE FROM notification_templates WHERE code IN ${owner(CODES)}`;
     await owner`DELETE FROM i18n_strings WHERE key LIKE 'test.wrk02a.%'`;
@@ -105,7 +106,7 @@ describe.skipIf(!ready)('notifications.deliver: push', () => {
   /** A member with the given push tokens; settings and country only when given. */
   const member = async (
     options: {
-      tokens?: { permission?: string; active?: boolean }[];
+      tokens?: { permission?: string; active?: boolean; platform?: 'ios' | 'android' }[];
       settings?: { discreet?: boolean; quiet?: boolean; start?: string; end?: string };
       country?: string;
     } = {},
@@ -120,8 +121,8 @@ describe.skipIf(!ready)('notifications.deliver: push', () => {
     for (const token of options.tokens ?? [{}]) {
       const [row] = await owner<{ id: string }[]>`
         INSERT INTO push_tokens (user_id, token, platform, os_permission, is_active)
-        VALUES (${id}, ${`ExpoPushToken[w2a${crypto.randomUUID().replaceAll('-', '')}]`}, 'ios',
-                ${token.permission ?? 'granted'}, ${token.active ?? true})
+        VALUES (${id}, ${`ExpoPushToken[w2a${crypto.randomUUID().replaceAll('-', '')}]`},
+                ${token.platform ?? 'ios'}, ${token.permission ?? 'granted'}, ${token.active ?? true})
         RETURNING id`;
       tokens.push(row!.id);
     }
@@ -264,6 +265,8 @@ describe.skipIf(!ready)('notifications.deliver: push', () => {
       data: { deep_link: 'D5-Match', notification_id: id },
       priority: 'high',
       sound: 'default',
+      // Nothing unread: the iOS badge is 0, sent so the icon clears (GAP-STD18-03).
+      badge: 0,
     });
     expect(await state(id)).toEqual({
       status: 'sent',
@@ -278,6 +281,38 @@ describe.skipIf(!ready)('notifications.deliver: push', () => {
     expect(recorded.every((t) => t.ticket_status === 'ok' && t.ticket_id !== null)).toBe(true);
     expect((await token(m.tokens[0]!)).success).toBe(true);
     expect((await token(m.tokens[2]!)).success).toBe(false);
+  });
+
+  test('an iOS push carries the badge: chats + activity, its own in-app row included; Android none (P-1385)', async () => {
+    const m = await member({
+      tokens: [{ platform: 'ios' }, { platform: 'android' }],
+      settings: { quiet: false },
+    });
+    // Two unread inbox rows and one read; this push's own in-app row, due and not yet written.
+    await owner`
+      INSERT INTO inbox_items (user_id, template_code, deep_link, read_at)
+      VALUES (${m.id}, 'N85', 'D5-Match', NULL), (${m.id}, 'N85', 'D5-Match', NULL),
+             (${m.id}, 'N85', 'D5-Match', now())`;
+    const id = await pushRow(m.id, 'N85', { name: 'Ada' });
+    // Tracked in `made`: afterEach deletes it, so no later test's unfiltered claim can take it.
+    const [inApp] = await owner<{ id: string }[]>`
+      INSERT INTO notifications (user_id, template_code, channel, locale, params, scheduled_for)
+      VALUES (${m.id}, 'N85', 'in_app', 'en', ${owner.json({ name: 'Ada' } as never)},
+              '1999-01-01T00:00:00Z')
+      RETURNING id`;
+    made.push(inApp!.id);
+    const expo = allOk();
+    expect((await deliver(deps(expo)))?.outcome).toEqual({ kind: 'sent' });
+    const sent = expo.calls[0]!;
+    expect(sent).toHaveLength(2);
+    const byToken = await owner<{ token: string; platform: string }[]>`
+      SELECT token, platform::text AS platform FROM push_tokens WHERE user_id = ${m.id}`;
+    const platformOf = (to: string) => byToken.find((t) => t.token === to)!.platform;
+    const ios = sent.find((message) => platformOf(message.to) === 'ios')!;
+    const android = sent.find((message) => platformOf(message.to) === 'android')!;
+    expect(ios.badge).toBe(3);
+    expect(android).not.toHaveProperty('badge');
+    expect(await state(id)).toMatchObject({ status: 'sent' });
   });
 
   test('inside quiet hours in the market time zone the push is silent (rule 7)', async () => {

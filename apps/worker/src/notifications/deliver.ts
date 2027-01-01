@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import type { Tx } from '@1minitman/db';
+import { pushBadgeCount, type Tx } from '@1minitman/db';
 import {
   argumentsOf,
   buildLink,
@@ -814,11 +814,13 @@ const deliverSms = async (
 /** The member's tokens a push may go to: active, not invalidated, allowed by the phone. */
 const pushTargets = (tx: Tx, userId: string) =>
   tx.execute(sql`
-    SELECT id, token FROM push_tokens
+    SELECT id, token, platform::text AS platform FROM push_tokens
      WHERE user_id = ${userId} AND is_active AND invalidated_at IS NULL
        AND os_permission IN ('granted', 'provisional')
      ORDER BY created_at DESC, id DESC
-     LIMIT ${PUSH_TOKENS_MAX}`) as unknown as Promise<{ id: string; token: string }[]>;
+     LIMIT ${PUSH_TOKENS_MAX}`) as unknown as Promise<
+    { id: string; token: string; platform: string }[]
+  >;
 
 /**
  * Quiet hours and discreet mode (rules 7, 9; TRX-191 (3), (4)): the member's settings, else the
@@ -926,6 +928,11 @@ const deliverPush = async (
   );
   const attempts = marked?.attempts ?? 0;
   const sealed = sealedNames(row.params);
+  // The app-icon badge (TRX-017, GAP-STD18-03): counted now, in this transaction; only iOS
+  // pushes carry it (Android badges are the launcher's).
+  const badge = targets.some((target) => target.platform === 'ios')
+    ? await pushBadgeCount(tx, row.user_id)
+    : null;
   const messages: PushMessage[] = targets.map((target) => ({
     to: target.token,
     title: message.value.subject,
@@ -937,6 +944,7 @@ const deliverPush = async (
     },
     priority: silent ? 'normal' : 'high',
     ...(silent ? {} : { sound: 'default' as const }),
+    ...(badge !== null && target.platform === 'ios' ? { badge } : {}),
   }));
   // The result, unless the row moved on meanwhile (only possible past the lease).
   const result = (run: RunTx, tickets: readonly PushTicket[] | null, failure?: string) =>

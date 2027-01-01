@@ -46,12 +46,15 @@ describe('createExpoPushSender', () => {
         data: { deep_link: 'D9-Chat', notification_id: 'n1' },
         priority: 'high',
         sound: 'default',
+        badge: 3,
       },
       { to: token(2), contentAvailable: true },
+      { to: token(3), badge: 0 },
     ]);
     expect(tickets).toEqual([
       { status: 'ok', id: 'tk_0' },
       { status: 'ok', id: 'tk_1' },
+      { status: 'ok', id: 'tk_2' },
     ]);
     const [call] = vendor.calls;
     expect(call!.url).toBe('https://exp.host/--/api/v2/push/send');
@@ -64,8 +67,11 @@ describe('createExpoPushSender', () => {
         data: { deep_link: 'D9-Chat', notification_id: 'n1' },
         priority: 'high',
         sound: 'default',
+        badge: 3,
       },
       { to: token(2), _contentAvailable: true },
+      // A badge of 0 is sent: it clears the icon (GAP-STD18-03).
+      { to: token(3), badge: 0 },
     ]);
   });
 
