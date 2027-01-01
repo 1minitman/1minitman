@@ -20,6 +20,16 @@ export {
 export const ADMIN_URL_MAX_SECONDS = 300;
 /** The seeded `media.variant_url_ttl_seconds`, used when the key has no value. */
 export const DEFAULT_VARIANT_URL_SECONDS = 300;
+
+/**
+ * P-1396 (TRX-1171): the link life as a live setting (P-1003), so signing reads memory, never the
+ * config cache: the signer runs inside member and admin transactions (profile, media, prompts,
+ * chat media, Member 360, report evidence), which must not wait on Redis or the pool. The bounds
+ * are `urlSeconds`'.
+ */
+export const VARIANT_URL_SETTINGS = {
+  'media.variant_url_ttl_seconds': { fallback: DEFAULT_VARIANT_URL_SECONDS, min: 60, max: 3600 },
+} as const;
 /** The rendition the face matcher and moderator saw (MOD-04-WRK-01, `variants.review`). */
 export const DEFAULT_RENDITIONS = ['review'] as const;
 /**

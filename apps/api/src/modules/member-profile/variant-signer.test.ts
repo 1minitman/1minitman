@@ -3,10 +3,12 @@ import {
   ADMIN_URL_MAX_SECONDS,
   BLURRED_RENDITIONS,
   createVariantSigner,
+  DEFAULT_VARIANT_URL_SECONDS,
   signEach,
   signedPhoto,
   signPhotoVariants,
   urlSeconds,
+  VARIANT_URL_SETTINGS,
   variantKeyOf,
 } from './infrastructure/variant-signer';
 
@@ -214,5 +216,17 @@ describe('named photo sizes (P-1106, TRX-880)', () => {
       card: null,
       full: null,
     });
+  });
+});
+
+// P-1396 (TRX-1171): the link life is a live setting, read from memory when signing; its bounds
+// are urlSeconds' own, so the snapshot and the signer agree on every value.
+describe('the link life as a live setting', () => {
+  test("the spec keeps urlSeconds' bounds and the seeded fallback", () => {
+    const spec = VARIANT_URL_SETTINGS['media.variant_url_ttl_seconds'];
+    expect(spec).toEqual({ fallback: DEFAULT_VARIANT_URL_SECONDS, min: 60, max: 3600 });
+    expect(urlSeconds(spec.min, 'member')).toBe(60);
+    expect(urlSeconds(spec.max, 'member')).toBe(3600);
+    expect(urlSeconds(spec.min - 1, 'member')).toBe(DEFAULT_VARIANT_URL_SECONDS);
   });
 });

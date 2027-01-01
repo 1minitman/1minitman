@@ -228,9 +228,11 @@ export const postgresNewsletterStore = (deps: NewsletterStoreDeps): NewsletterSt
       });
     },
 
-    confirm: (token) =>
-      database.db.transaction(async (tx) => {
-        const settings = await deps.settings();
+    confirm: async (token) => {
+      // P-1396 (TRX-1171): the settings are read through the config cache (Redis, then the pool),
+      // so before the transaction opens, never while it holds the row.
+      const settings = await deps.settings();
+      return database.db.transaction(async (tx) => {
         const [row] = await exec<Row>(
           tx,
           sql`SELECT id::text AS id, status::text AS status, topics, locale::text AS locale,
@@ -249,7 +251,8 @@ export const postgresNewsletterStore = (deps: NewsletterStoreDeps): NewsletterSt
                  manage_token_hash = ${bytes(tokenHash(manage))}
            WHERE id = ${row.id}::uuid`);
         return { ...stateOf(row), status: 'confirmed' as const, manage_token: manage };
-      }),
+      });
+    },
 
     preferences: (token, change) =>
       database.db.transaction(async (tx) => {

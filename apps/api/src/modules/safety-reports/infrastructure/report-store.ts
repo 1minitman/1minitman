@@ -1,11 +1,4 @@
-import {
-  allowIdle,
-  idleAllowanceMs,
-  STATEMENT_TIMEOUT_MS,
-  type Database,
-  type Tx,
-} from '@1minitman/db';
-import { REDIS_SETTINGS } from '../../../platform/redis-timeouts';
+import type { Database, Tx } from '@1minitman/db';
 import { reports } from '@1minitman/db/schema';
 import { sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
@@ -524,17 +517,6 @@ export const postgresSafetyReports = (deps: ReportStoreDeps): SafetyReports => (
         },
         idle_close_minutes: idle,
       };
-      // P-1390: signing a rendition reads its link life through the config cache (Redis, then the
-      // member pool) once per item, with no statement of this transaction between; P-1396 reads it
-      // before the transaction.
-      await allowIdle(
-        tx,
-        idleAllowanceMs(
-          REDIS_SETTINGS['vendors.redis.command_timeout_ms'].max + STATEMENT_TIMEOUT_MS.member,
-          items.length,
-        ),
-        'rendition link life read per item',
-      );
       for (const item of items) {
         const messageKind =
           item.kind === 'message_snapshot' || item.kind === 'group_message_snapshot';
