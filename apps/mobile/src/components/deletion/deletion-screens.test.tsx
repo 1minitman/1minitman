@@ -21,10 +21,15 @@ import { useSessionStore } from '@/stores/session';
 // AS2–AS5, account deletion and Keep (MOD-16-MOB-03, P-1433), against a stand-in API and router.
 const mockRouter = { replace: jest.fn(), push: jest.fn(), back: jest.fn() };
 let mockParams: Record<string, string> = {};
+const mockRedirect = jest.fn();
 jest.mock('expo-router', () => ({
   useRouter: () => mockRouter,
   useLocalSearchParams: () => mockParams,
   Stack: { Screen: () => null },
+  Redirect: ({ href }: { href: string }) => {
+    mockRedirect(href);
+    return null;
+  },
 }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 jest.mock('@/lib/auth/session', () => ({
@@ -81,6 +86,7 @@ beforeEach(() => {
   mockParams = {};
   useNetworkStore.setState({ online: true });
   useDeletionDraft.getState().clear();
+  useDeletionDraft.getState().closed();
   jest.mocked(standingCalls.read).mockResolvedValue(ACTIVE);
   jest.mocked(billingCalls.billing).mockResolvedValue(billing({ subscription: null }));
 });
@@ -163,12 +169,8 @@ describe('AS3', () => {
     expect(screen.getByTestId('as3.confirm')).toBeDisabled();
     await fireEvent.changeText(screen.getByTestId('as3.type'), 'delete');
     await fireEvent.press(screen.getByTestId('as3.confirm'));
-    await waitFor(() =>
-      expect(mockRouter.replace).toHaveBeenCalledWith({
-        pathname: '/deletion-set',
-        params: { at: SCHEDULED },
-      }),
-    );
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/deletion-set'));
+    expect(useDeletionDraft.getState().scheduledFor).toBe(SCHEDULED);
     expect(reauthCalls.password).toHaveBeenCalledWith('synthetic-password');
     expect(deletionCalls.request).toHaveBeenCalledWith(
       { reasons: ['break'], note: '', storyOptIn: false },
@@ -231,20 +233,27 @@ describe('AS3', () => {
 });
 
 describe('AS4', () => {
-  test('the date in the member language; Close signs out and goes to A0', async () => {
-    mockParams = { at: SCHEDULED };
+  test('the date AS3 held, in the member language; Close signs out, lets go of it and goes to A0', async () => {
+    useDeletionDraft.getState().scheduled(SCHEDULED);
     await open(<DeletionScheduled />);
     expect(screen.getByTestId('as4.date')).toHaveTextContent('Deletion set for 15 January 2027.');
     await fireEvent.press(screen.getByTestId('as4.close'));
     await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/'));
     expect(session.signOut).toHaveBeenCalled();
+    expect(useDeletionDraft.getState().scheduledFor).toBeNull();
   });
 
-  test('no date: the hint still shows', async () => {
-    await open(<DeletionScheduled />);
-    expect(screen.queryByTestId('as4.date')).toBeNull();
-    expect(screen.getByTestId('as4.hint')).toBeOnTheScreen();
-  });
+  test.each<Record<string, string>>([{}, { at: SCHEDULED }])(
+    'reached without AS3 in this launch (a link, params %o): redirects, shows nothing, signs nothing out',
+    async (params) => {
+      mockParams = params;
+      await open(<DeletionScheduled />);
+      expect(mockRedirect).toHaveBeenCalledWith('/');
+      expect(screen.queryByTestId('screen.AS4')).toBeNull();
+      expect(screen.queryByTestId('as4.close')).toBeNull();
+      expect(session.signOut).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('AS5', () => {

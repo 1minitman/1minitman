@@ -89,13 +89,25 @@ export const daysLeft = (scheduledFor: string, now: number) =>
 
 interface DraftState {
   draft: DeletionDraft;
+  /**
+   * When the deletion AS3 just set runs: AS4 shows only while this is held, so AS4 is reached
+   * only from AS3 in this launch, never by a link. Kept in memory only.
+   */
+  scheduledFor: string | null;
   setDraft: (draft: DeletionDraft) => void;
   clear: () => void;
+  /** AS3's success: the draft is done with and AS4's date is held. */
+  scheduled: (scheduledFor: string) => void;
+  /** AS4's Close. */
+  closed: () => void;
 }
 
-/** AS2's answers while the member is on AS3; cleared once the deletion is scheduled. */
+/** AS2's answers while the member is on AS3, then the date AS4 shows. */
 export const useDeletionDraft = create<DraftState>((set) => ({
   draft: EMPTY_DRAFT,
+  scheduledFor: null,
   setDraft: (draft) => set({ draft }),
   clear: () => set({ draft: EMPTY_DRAFT }),
+  scheduled: (scheduledFor) => set({ draft: EMPTY_DRAFT, scheduledFor }),
+  closed: () => set({ scheduledFor: null }),
 }));

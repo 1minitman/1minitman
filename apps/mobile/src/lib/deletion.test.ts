@@ -115,4 +115,13 @@ describe('the draft', () => {
       storyOptIn: false,
     });
   });
+
+  test('AS3 success holds the date and drops the draft; Close lets go of it', () => {
+    useDeletionDraft.getState().setDraft({ reasons: ['met'], note: 'n', storyOptIn: true });
+    useDeletionDraft.getState().scheduled('2027-01-15T12:00:00.000Z');
+    expect(useDeletionDraft.getState().draft.reasons).toEqual([]);
+    expect(useDeletionDraft.getState().scheduledFor).toBe('2027-01-15T12:00:00.000Z');
+    useDeletionDraft.getState().closed();
+    expect(useDeletionDraft.getState().scheduledFor).toBeNull();
+  });
 });

@@ -33,7 +33,7 @@ export default function ConfirmDeletion() {
   const router = useRouter();
   const online = useIsOnline();
   const draft = useDeletionDraft((state) => state.draft);
-  const clearDraft = useDeletionDraft((state) => state.clear);
+  const scheduled = useDeletionDraft((state) => state.scheduled);
   const [key] = useState(() => uuidv7());
   const [mode, setMode] = useState<Mode>('password');
   const [secret, setSecret] = useState('');
@@ -67,12 +67,9 @@ export default function ConfirmDeletion() {
       return;
     }
     try {
-      const scheduled = await deletionCalls.request(draft, key);
-      clearDraft();
-      router.replace({
-        pathname: '/deletion-set',
-        params: { at: scheduled.scheduled_for },
-      });
+      const made = await deletionCalls.request(draft, key);
+      scheduled(made.scheduled_for);
+      router.replace('/deletion-set');
     } catch (thrown) {
       setBusy(false);
       say(thrown);
