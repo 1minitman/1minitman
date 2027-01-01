@@ -165,6 +165,55 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
     });
   });
 
+  test('P-1380: with lapse.hide_extras_days at 0 a saved choice is still ahead of the lapse and honoured by it', async () => {
+    const [was] = await owner<{ value: unknown }[]>`
+      SELECT value FROM remote_config WHERE key = 'lapse.hide_extras_days'`;
+    // A committed write, restored in `finally`: the save under test runs through the member API's
+    // own connection and transaction, which cannot see a value set in a transaction of this test
+    // that is rolled back. Other suites on a shared database may read 0 for these few hundred
+    // milliseconds; lapse_hide_end holds 0 to one day, so none of them can end a hide at once.
+    await owner`UPDATE remote_config SET value = '0'::jsonb WHERE key = 'lapse.hide_extras_days'`;
+    try {
+      const lapseAt = new Date(Date.now() + 60_000);
+      const { member } = await lapsingPremium(lapseAt);
+      const [photosMax] = await owner<{ value: number }[]>`
+        SELECT value FROM role_entitlements WHERE role = 'ACTIVE' AND entitlement_key = 'media.photos_max'`;
+      const photos = await media(member, Number(photosMax!.value) + 2);
+      // Keep the main and the last photo; the lapse must follow this choice, not the defaults.
+      const kept = [photos[0]!, photos.at(-1)!];
+      const saved = await billing.saveLapseChoices(member, {
+        kept_media_ids: kept,
+        kept_conversation_ids: [],
+      });
+      // The end is held to a day after the lapse (lapse_hide_end), ahead of it, where the lapse reads it.
+      expect(Date.parse(saved.hide_until)).toBeGreaterThan(lapseAt.getTime());
+      expect(Date.parse((await billing.readLapseChoices(member)).hide_until!)).toBe(
+        Date.parse(saved.hide_until),
+      );
+      class Undo extends Error {}
+      let hidden: string[] = [];
+      await owner
+        .begin(async (tx) => {
+          await tx`SELECT apply_plan_lapse(${member}::uuid, 'premium'::plan_t, 'ACTIVE'::member_role_t)`;
+          hidden = (
+            await tx<{ id: string }[]>`
+              SELECT media_id::text AS id FROM profile_media
+               WHERE user_id = ${member} AND hidden_reason = 'plan_lapsed'`
+          ).map((r) => r.id);
+          throw new Undo();
+        })
+        .catch((error: unknown) => {
+          if (!(error instanceof Undo)) throw error;
+        });
+      // The chosen photos stay; the ones left out are hidden (a default lapse would hide the last).
+      expect(hidden.some((id) => kept.includes(id))).toBe(false);
+      expect(hidden.sort()).toEqual(photos.filter((p) => !kept.includes(p)).sort());
+    } finally {
+      await owner`UPDATE remote_config SET value = ${owner.json(was!.value as postgres.JSONValue)}
+                  WHERE key = 'lapse.hide_extras_days'`;
+    }
+  });
+
   test('P-1380: the hide end BL6 shows is the one the lapse sets, with a choice saved', async () => {
     // A lapse due a minute from now: what the member sees, then the lapse itself.
     const lapseAt = new Date(Date.now() + 60_000);

@@ -125,8 +125,6 @@ const billingTx = (
     return { photos: photos ?? null, clips: clips ?? null, conversations: conversations ?? null };
   },
 
-  hideExtrasDays: () => configInt(tx, 'lapse.hide_extras_days'),
-
   async hideEnd(from) {
     const [row] = await rows<{ end: string | null }>(
       tx,
