@@ -12,6 +12,13 @@ import {
   AdminTemplateSchema,
   AdminTemplateTestSendRequestSchema,
   AdminTemplateTestSendSchema,
+  AdminTestDestinationChannelParamsSchema,
+  AdminTestDestinationDeleteSchema,
+  AdminTestDestinationsSchema,
+  AdminTestPushDestinationSchema,
+  AdminTestSmsCodeSentSchema,
+  AdminTestSmsDestinationSchema,
+  AdminTestSmsVerifySchema,
 } from '../schemas/notification-templates';
 import { CursorQuerySchema } from '../schemas/pagination';
 import {
@@ -36,6 +43,8 @@ const WRITE_PROBLEMS = [
   'dependency_unavailable',
 ] as const satisfies readonly ProblemCode[];
 const TAG = 'Admin notifications: templates';
+/** P-1423 (TRX-1198; migration 0379): an admin's test sends and test-number codes. */
+const TEST_SEND_POLICY = 'admin.test_send';
 const common = {
   tags: [TAG],
   security: ADMIN_SESSION_SECURITY,
@@ -130,18 +139,97 @@ export const adminTemplatePreviewRoute = createRoute({
 
 export const adminTemplateTestSendRoute = createRoute({
   ...common,
+  [RATE_LIMIT_POLICY_EXTENSION]: TEST_SEND_POLICY,
   method: 'post',
   path: '/templates/{code}/test-send',
-  summary: 'E-mail a test of a template to yourself',
+  summary: 'Send a test of a template to yourself',
   description:
-    'Renders the e-mail in one locale and sends it at once to the calling admin\'s own address, subject "[TEST] …" ([ADM A25]). No field or header names the recipient. Not through the outbox: no notification row, preferences or suppression. The template must list `email`, and every part must render, else 422. Push and SMS test sends wait for GAP-MOD11-02; no rate limit yet (GAP-MOD11-21). Audited as `template.test_send` before the send; a send the vendor refuses (502) adds `template.test_send_failed` (TRX-1169).',
+    'Renders the template in one locale on one channel and sends it at once to the calling admin\'s own destination, starting "[TEST] " ([ADM A25]): e-mail to their own address; push to their own test push token and SMS to their own confirmed number (`/admin/v1/me/test-destinations`, P-1423, GAP-MOD11-02). No field or header names the recipient. Not through the outbox: no notification row, preferences or suppression. The template must list the channel, the admin must have a destination for it, and every part must render, else 422. Limited by `admin.test_send` per admin (P-1423, superseding GAP-MOD11-21). Audited as `template.test_send` before the send; a send the vendor refuses (502) adds `template.test_send_failed` (TRX-1169).',
   request: {
     params: AdminTemplateCodeParamsSchema,
     headers: IdempotencyHeadersSchema,
     body: json(AdminTemplateTestSendRequestSchema),
   },
   responses: {
-    ...problemResponses(...WRITE_PROBLEMS, 'not_found', 'provider_error'),
+    ...problemResponses(...WRITE_PROBLEMS, 'not_found', 'provider_error', 'rate_limited'),
     202: { description: 'Sent.', content: body(AdminTemplateTestSendSchema) },
+  },
+});
+
+// P-1423 (TRX-1198; GAP-MOD11-02, migration 0033's admin_test_destinations): the calling admin's own
+// push and SMS test destinations. Only the session's admin is ever read or written; a number is kept
+// only once the one-time code sent to it is confirmed (coordinator, 1 Jan 2027).
+
+export const adminTestDestinationsGetRoute = createRoute({
+  ...common,
+  method: 'get',
+  path: '/me/test-destinations',
+  summary: 'Your push and SMS test destinations',
+  description:
+    "The calling admin's own test push token and SMS number, masked, and a number waiting for its code. Never another admin's; never in clear.",
+  responses: {
+    ...problemResponses(...READ_PROBLEMS, 'dependency_unavailable'),
+    200: { description: 'Masked destinations.', content: body(AdminTestDestinationsSchema) },
+  },
+});
+
+export const adminTestPushDestinationPutRoute = createRoute({
+  ...common,
+  method: 'put',
+  path: '/me/test-destinations/push',
+  summary: 'Set your push test destination',
+  description:
+    'Keeps an Expo push token of your own test device (pasted from a build that shows it), sealed at rest; a later test send on push goes to it. Audited as `admin.test_destination.set`, masked.',
+  request: { headers: IdempotencyHeadersSchema, body: json(AdminTestPushDestinationSchema) },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS),
+    200: { description: 'Kept.', content: body(AdminTestDestinationsSchema) },
+  },
+});
+
+export const adminTestSmsDestinationPutRoute = createRoute({
+  ...common,
+  [RATE_LIMIT_POLICY_EXTENSION]: TEST_SEND_POLICY,
+  method: 'put',
+  path: '/me/test-destinations/sms',
+  summary: 'Send a code to a new SMS test number',
+  description:
+    "Sends a six-digit code to the number; it becomes your SMS test destination only when the code is confirmed (`…/sms/verify`) within its life. The pending number and the code's hash live only in the verification store; a store that cannot answer is 503 with Retry-After, never a send without it. Counts toward `admin.test_send`. Audited as `admin.test_destination.code_sent`, masked.",
+  request: { headers: IdempotencyHeadersSchema, body: json(AdminTestSmsDestinationSchema) },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS, 'provider_error', 'rate_limited'),
+    202: { description: 'A code was sent.', content: body(AdminTestSmsCodeSentSchema) },
+  },
+});
+
+export const adminTestSmsDestinationVerifyRoute = createRoute({
+  ...common,
+  method: 'post',
+  path: '/me/test-destinations/sms/verify',
+  summary: 'Confirm your new SMS test number',
+  description:
+    'Checks the code sent to the pending number; a right code keeps the number (sealed at rest) and ends the code. Five wrong codes end it; an ended or expired code is 410. Audited as `admin.test_destination.set`, masked.',
+  request: { headers: IdempotencyHeadersSchema, body: json(AdminTestSmsVerifySchema) },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS, 'code_wrong', 'code_expired'),
+    200: { description: 'Kept.', content: body(AdminTestDestinationsSchema) },
+  },
+});
+
+export const adminTestDestinationDeleteRoute = createRoute({
+  ...common,
+  method: 'delete',
+  path: '/me/test-destinations/{channel}',
+  summary: 'Remove one of your test destinations',
+  description:
+    'Removes your push or SMS test destination (and, for SMS, a code still pending). Audited as `admin.test_destination.remove`. Removing none is 200 with nothing changed.',
+  request: {
+    params: AdminTestDestinationChannelParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminTestDestinationDeleteSchema),
+  },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS),
+    200: { description: 'Removed.', content: body(AdminTestDestinationsSchema) },
   },
 });

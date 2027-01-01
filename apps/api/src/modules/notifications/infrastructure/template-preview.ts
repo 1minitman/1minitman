@@ -1,19 +1,25 @@
 import { maskEmail } from '@1minitman/contracts';
 import type { Database, Tx } from '@1minitman/db';
-import { SenderError, type EmailSender } from '@1minitman/messaging';
+import {
+  SenderError,
+  type EmailSender,
+  type PushSender,
+  type SmsSender,
+} from '@1minitman/messaging';
 import { sql } from 'drizzle-orm';
 import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
 import {
   copyKeysOf,
   FALLBACK_LOCALE,
   previewItems,
-  testEmail,
+  testMessage,
   type CopyRow,
   type IcuCheck,
   type PreviewItem,
   type PreviewTemplate,
 } from '../domain/preview';
 import type { Refusal, Result } from './template-repository';
+import { maskNumber, maskToken, type TestDestinationStore } from './test-destinations';
 
 // Preview and the e-mail test send of a template (MOD-11-API-04b; [ADM A25]; TRX-164). The copy is
 // read as delivery reads it: published strings, the asked locale then `en` (rule 14). A test send
@@ -42,6 +48,8 @@ export interface TestSendRequest {
   locale: string;
   params: Params;
   recipientKind: RecipientKind;
+  /** P-1423 (TRX-1198): e-mail unless said. */
+  channel?: 'email' | 'push' | 'sms';
 }
 
 export interface TemplatePreview {
@@ -103,6 +111,10 @@ class Stop extends Error {
 export const createTemplatePreview = (deps: {
   database: Database;
   email: EmailSender;
+  /** P-1423: the push and SMS senders and the admin's own destinations; absent, those refuse 503. */
+  push?: PushSender | null;
+  sms?: SmsSender | null;
+  destinations?: TestDestinationStore;
   links: LinkBases;
   icuCheck: IcuCheck;
 }): TemplatePreview => {
@@ -133,48 +145,81 @@ export const createTemplatePreview = (deps: {
     },
 
     async testSend(context, adminId, code, request) {
+      const channel = request.channel ?? 'email';
       try {
+        // P-1423 (TRX-1198): push and SMS go to the admin's own destination, opened before the
+        // transaction (no key service call inside it). The session's admin, never the request.
+        let destination: string | null = null;
+        if (channel !== 'email') {
+          const sender = channel === 'push' ? deps.push : deps.sms;
+          if (!sender || !deps.destinations) return { ok: false, code: 'dependency_unavailable' };
+          destination = await deps.destinations.open(adminId, channel);
+          if (destination === null) {
+            return fieldRefusal(
+              'channel',
+              `You have no ${channel === 'push' ? 'push' : 'SMS'} test destination: set one under /me/test-destinations`,
+            );
+          }
+        }
         const ready = await withAuditedAdminTx(deps.database, context, async (tx, audit) => {
           const found = await template(tx, code);
           if (!found) throw new Stop({ ok: false, code: 'not_found' });
-          if (!found.channels.includes('email')) {
-            throw new Stop(fieldRefusal('code', 'The template is not sent by e-mail'));
+          if (!found.channels.includes(channel)) {
+            throw new Stop(fieldRefusal('channel', `The template is not sent by ${channel}`));
           }
           const strings = await copyOf(tx, copyKeysOf(found), [request.locale]);
-          const message = testEmail(
+          const message = testMessage(
             found,
             strings,
             {
               locale: request.locale,
+              channel,
               params: request.params,
               linkBase: base(request.recipientKind),
             },
             deps.icuCheck,
           );
           if (!message.ok) throw new Stop(fieldRefusal(message.path, message.message));
-          // The recipient is the session's admin, never a value of the request.
-          const [admin] = (await tx.execute(sql`
-            SELECT email FROM admin_users WHERE id = ${adminId}::uuid`)) as unknown as {
-            email: string;
-          }[];
-          if (!admin) throw new Stop({ ok: false, code: 'not_found' });
-          const sentTo = maskEmail(admin.email);
+          let to = destination ?? '';
+          let sentTo: string;
+          if (channel === 'email') {
+            // The recipient is the session's admin, never a value of the request.
+            const [admin] = (await tx.execute(sql`
+              SELECT email FROM admin_users WHERE id = ${adminId}::uuid`)) as unknown as {
+              email: string;
+            }[];
+            if (!admin) throw new Stop({ ok: false, code: 'not_found' });
+            to = admin.email;
+            sentTo = maskEmail(admin.email);
+          } else {
+            sentTo = channel === 'sms' ? maskNumber(to) : maskToken(to);
+          }
           await audit({
             action: 'template.test_send',
             targetType: 'notification_templates',
             targetId: code,
             before: null,
             // The template is the row's target: a field named with `code` is a secret word.
-            after: { locale: request.locale, channel: 'email', sent_to: sentTo },
+            after: { locale: request.locale, channel, sent_to: sentTo },
             plain: ['locale', 'channel', 'sent_to'],
           });
-          return { to: admin.email, sentTo, subject: message.subject, text: message.text };
+          return { to, sentTo, subject: message.subject, text: message.text };
         });
         // P-1394 (TRX-1169, amending TRX-164 (5); coordinator, 1 Jan 2027): the audit commits
         // first, so a refused audit still sends nothing; the vendor call then runs with no
         // transaction open. A failed send is recorded by a second row, not erased with the first.
         try {
-          await deps.email.send({ to: ready.to, subject: ready.subject, text: ready.text });
+          if (channel === 'email') {
+            await deps.email.send({ to: ready.to, subject: ready.subject, text: ready.text });
+          } else if (channel === 'sms') {
+            await deps.sms!.send({ to: ready.to, body: ready.text });
+          } else {
+            const [ticket] = await deps.push!.send([
+              { to: ready.to, title: ready.subject, body: ready.text },
+            ]);
+            // A ticket Expo refused is a refused send, as a whole-call failure is.
+            if (ticket?.status !== 'ok') throw new SenderError(deps.push!.provider, 'rejected');
+          }
         } catch (error) {
           // The vendor's failure carries no address or body (1MM-STD-16 section 6).
           if (!(error instanceof SenderError)) throw error;
@@ -184,7 +229,7 @@ export const createTemplatePreview = (deps: {
               targetType: 'notification_templates',
               targetId: code,
               before: null,
-              after: { locale: request.locale, channel: 'email', sent_to: ready.sentTo },
+              after: { locale: request.locale, channel, sent_to: ready.sentTo },
               plain: ['locale', 'channel', 'sent_to'],
             }),
           );

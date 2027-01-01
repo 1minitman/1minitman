@@ -159,6 +159,8 @@ import {
   mountPreferenceMemberRoutes,
   mountEmailUnsubscribeRoutes,
   mountTemplateAdminRoutes,
+  mountTestDestinationRoutes,
+  type TestDestinationDeps,
   type DeliveryLogs,
   type Notifications,
   type BroadcastRepository,
@@ -642,7 +644,12 @@ export interface SurfaceDeps {
   /** MOD-16-API-03: A36 Exports (`/admin/v1/privacy/exports`, …); absent, they answer 503. */
   privacyExports?: AdminExportStore;
   /** MOD-11 admin templates; absent, the routes answer 503. */
-  notificationTemplates?: { repository?: TemplateRepository; preview?: TemplatePreview };
+  notificationTemplates?: {
+    repository?: TemplateRepository;
+    preview?: TemplatePreview;
+    /** P-1423 (TRX-1198): the admin's own push and SMS test destinations. */
+    testDestinations?: Omit<TestDestinationDeps, 'guards' | 'idempotency' | 'rateLimits'>;
+  };
   /** MOD-11-API-06: the A26 logs and e-mail suppressions; absent, the routes answer 503. */
   notificationLogs?: DeliveryLogs;
   notificationBroadcasts?: {
@@ -1476,6 +1483,14 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
         ? { preview: deps.notificationTemplates.preview }
         : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+      rateLimits: deps.rateLimits,
+    });
+    // P-1423 (TRX-1198; GAP-MOD11-02): the admin's own test destinations, under the same permission.
+    mountTestDestinationRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      rateLimits: deps.rateLimits,
+      ...(deps.notificationTemplates?.testDestinations ?? {}),
     });
     // MOD-16-API-01 (P-0575): A30 legal documents; publishing through the approval engine.
     mountLegalAdminRoutes(router, {

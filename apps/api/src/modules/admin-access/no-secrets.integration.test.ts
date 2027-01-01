@@ -48,6 +48,8 @@ import {
   createDeliveryLogs,
   createTemplatePreview,
   createTemplateRepository,
+  createTestDestinationStore,
+  redisPendingTestCodes,
   registerBroadcastExecutors,
   registerTemplateExecutors,
 } from '../notifications';
@@ -73,7 +75,7 @@ import {
   createRowRevealStore,
   registerMemberAdminExecutors,
 } from '../member-administration';
-import { createSessionTokens } from '../member-identity';
+import { argon2CodeHasher, createSessionTokens } from '../member-identity';
 import postgres from 'postgres';
 import {
   createDirectorySnapshotStore,
@@ -340,12 +342,19 @@ const A36_EXPORT_WRITE =
 const A29_WRITE =
   'a MOD-15 A29 waitlist write: every one needs a reason in its body, the export and the launch message a format or a live city and a second admin, and an invite or a revoke a confirmed entry or a sent invite, none of which the scan sends or creates; their answers carry approval, invite and entry-reference fields only, never an address, an invite code or session, factor or credential data (MOD-15-API-08b’s own tests drive each to success: waitlist/waitlist-admin.integration.test.ts); it answers here with 422';
 
+const TEST_DESTINATION_WRITE =
+  "a MOD-11 test destination write (P-1423): each sets, confirms or removes the caller's own push token or SMS number and needs a token, a number or the one-time code sent to it, none of which the scan sends; their answers carry the caller's destinations masked, never a token or number in full, the code or session, factor or credential data (notifications/test-destinations.integration.test.ts drives each to success); it answers here with 422 or 410";
+
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
  * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
  * stops succeeding, fails the gate until it is driven to success or named here.
  */
 export const NO_SUCCESS: Record<string, string> = {
+  'PUT /me/test-destinations/push': TEST_DESTINATION_WRITE,
+  'PUT /me/test-destinations/sms': TEST_DESTINATION_WRITE,
+  'POST /me/test-destinations/sms/verify': TEST_DESTINATION_WRITE,
+  'DELETE /me/test-destinations/{channel}': TEST_DESTINATION_WRITE,
   'POST /members/{id}/restrictions/{rid}/lift':
     'a MOD-05 lift: it needs the id of a sanction the scan creates in the same run, which the static list cannot name; its answer has the shape of the create, which the scan drives to success, and carries no admin, session or factor data; it answers here with 404',
   'POST /members/{id}/bans/{rid}/lift':
@@ -1102,6 +1111,18 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
               : null;
           },
         }),
+        // P-1423: the caller's own test destinations, read through the scan like every answer.
+        testDestinations: {
+          store: createTestDestinationStore({ database, cipher }),
+          pending: redisPendingTestCodes({
+            set: () => Promise.resolve('OK'),
+            get: () => Promise.resolve(null),
+            del: () => Promise.resolve(0),
+          }),
+          sms: testEmails.sms,
+          hasher: argon2CodeHasher,
+          codeText: () => Promise.resolve(null),
+        },
       },
       notificationLogs: createDeliveryLogs({ database }),
       memberAdmin: {
