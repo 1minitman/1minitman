@@ -23,7 +23,7 @@ export const answersPutRoute = createRoute({
   path: '/me/answers',
   summary: 'Save option answers',
   description:
-    'P1, P2, P4 and GD2: replaces the named option sets. Faith and genotype need their consent ' +
+    'P1, P2 and P4: replaces the named option sets. Faith and genotype need their consent ' +
     '(403 `consent_missing`); a premium-only set needs a verified member (403 `entitlement`), and ' +
     'is used only while `profile.premium_sections` is held (TRX-068). Profile strength is ' +
     'recomputed in the same transaction (TRX-069).',

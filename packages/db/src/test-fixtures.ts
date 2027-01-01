@@ -103,6 +103,10 @@ export interface MemberRoleForTest {
 /**
  * Sets `memberId`'s role, plan and verified flag as the owner, optionally adding a grant and a
  * role-history row first, in one transaction. Returns the grant's id, or null without a grant.
+ * A grant's start and a history row's time default to the database's now(), never this process's
+ * clock: the functions under test compare them with now(), and a database clock a moment behind
+ * the host's put a fresh Gold move after the first request it should count (0089's abroad
+ * limit, P-1381).
  */
 export const setMemberRoleForTest = async (
   memberId: string,
@@ -126,7 +130,8 @@ export const setMemberRoleForTest = async (
           INSERT INTO entitlement_grants (user_id, source, plan_code, grants_verified, starts_at,
                                           ends_at, admin_id)
           VALUES (${memberId}, ${g.source}::grant_source_t, ${g.plan ?? null}::plan_t, ${badge},
-                  ${g.startsAt ?? new Date()}, ${g.endsAt ?? null}, ${g.adminId ?? null})
+                  COALESCE(${g.startsAt ?? null}::timestamptz, now()), ${g.endsAt ?? null},
+                  ${g.adminId ?? null})
           RETURNING id::text AS id`;
         grantId = row!.id;
       }
@@ -144,7 +149,8 @@ export const setMemberRoleForTest = async (
                                     actor_kind, created_at)
           VALUES (${memberId}, ${before.role}::member_role_t, ${input.role}::member_role_t,
                   ${before.plan}::plan_t, ${plan}::plan_t, ${h.reason},
-                  ${h.actorKind ?? 'system'}::actor_kind_t, ${h.createdAt ?? new Date()})`;
+                  ${h.actorKind ?? 'system'}::actor_kind_t,
+                  COALESCE(${h.createdAt ?? null}::timestamptz, now()))`;
       }
       return { grantId };
     });

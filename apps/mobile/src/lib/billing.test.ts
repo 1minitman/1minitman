@@ -151,10 +151,12 @@ test('trial stages: the offer, running, its last day, cancelled; nothing otherwi
   ).toBeNull();
 });
 
-test('dates and US-dollar amounts in the member language', () => {
+test('dates in the member language; US-dollar amounts in the brand format in every language (P-1373)', () => {
   expect(longDate('2026-12-28T12:00:00.000Z', 'en')).toBe('28 December 2026');
-  expect(money(1299, 'en')).toBe('US$12.99');
-  expect(money(-500, 'en')).toBe('-US$5.00');
+  expect(money(1299, 'en')).toBe('$12.99');
+  expect(money(-500, 'en')).toBe('-$5.00');
+  expect(money(100000, 'fr')).toBe('$1,000.00');
+  expect(money(123456, 'pcm')).toBe('$1,234.56');
 });
 
 test('a banner the app does not know is logged and shows nothing; a known one is itself (P-0908)', async () => {

@@ -562,6 +562,8 @@ export interface SurfaceDeps {
   adminEvents?: {
     events: AdminEvents;
     scopesOf: EscalationRoutesDeps['scopesOf'];
+    /** P-1365: `meetup.updated` after an admin cancel. */
+    cancelled?: (meetupId: string) => Promise<void>;
   };
   /** MOD-18-API-06 (P-0954): A35 research. Left out, the routes exist and answer 503. */
   research?: Research;
@@ -1642,6 +1644,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       scopesOf: deps.adminEvents?.scopesOf ?? noScopes,
       ...(deps.adminEvents ? { events: deps.adminEvents.events } : {}),
+      ...(deps.adminEvents?.cancelled ? { cancelled: deps.adminEvents.cancelled } : {}),
     });
     // MOD-18-API-06 (P-0954): A35 research (studies, tasks, participants, sessions, findings,
     // the scorecard).
