@@ -1,4 +1,5 @@
 import {
+  allowIdle,
   decideIntro,
   skipIntro,
   openIntro,
@@ -29,6 +30,14 @@ import {
   type IntroState,
 } from '../domain/intro';
 import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
+
+/**
+ * P-1390: the abuse check (`deps.abuse.evaluate`) reads its rules and writes its hits on other
+ * connections of the member pool, and counts velocity in Redis, while this transaction waits. Its
+ * number of steps follows the active rules, so it gets one fixed allowance; P-1396 runs the check
+ * before the transaction opens.
+ */
+const ABUSE_CHECK_IDLE_MS = 60_000;
 
 // `POST /v1/intros/{id}/open` and `/message` (MOD-08-API-03, P-0446, TRX-247; plan §4.3 rules 1–3,
 // 13). Each runs in the member's transaction under the participant policies of TRX-243. Message
@@ -283,95 +292,6 @@ const config = async (tx: Tx, keys: readonly string[]): Promise<Map<string, unkn
   return new Map(rows.map((r) => [r.key, r.value]));
 };
 
-/**
- * P-1396: everything the send checks before the abuse check, with nothing written: the session is
- * live, the pair neither blocked nor ended (rule 20), and the text or voice note fits. Returns the
- * session, the text the abuse check reads (the body, or the voice note's transcript) and the voice
- * note. Run twice: once before the abuse check and again, in the sending transaction, after it.
- */
-const readyToSend = async (
-  tx: Tx,
-  memberId: string,
-  sessionId: string,
-  input: Parameters<IntroService['message']>[2],
-): Promise<{
-  row: SessionRow;
-  text: string;
-  voice: { media_id: string; duration_ms: number } | null;
-}> => {
-  const row = await readSession(tx, memberId, sessionId);
-  if (!messageOpen(state(row), new Date())) throw new ProblemError('conversation_not_live');
-  // Rule 20: nothing goes to a member who blocked the sender or was blocked by them, nor once
-  // the match has ended; a block reads exactly as an ended match (coordinator).
-  const [pair] = await tx.execute<{ blocked: boolean; active: boolean }>(sql`
-    SELECT is_blocked_pair(${row.user_a}::uuid, ${row.user_b}::uuid) AS blocked,
-           EXISTS (SELECT 1 FROM matches WHERE id = ${row.match_id}::uuid AND status = 'active')
-             AS active`);
-  if (pair?.blocked || !pair?.active) throw new ProblemError('conversation_not_live');
-  const settings = await config(tx, ['intro.text_max_chars', 'intro.voice_max_seconds']);
-  if (input.kind === 'text') {
-    if (textLength(input.body) > configInt(settings.get('intro.text_max_chars'), 280)) {
-      throw new ProblemError('validation', {
-        errors: [{ path: 'body', code: 'too_long', message: 'The intro message is too long.' }],
-      });
-    }
-    // GAP-MOD08-21: the intro message is checked as an early-chat message (rule 14).
-    return { row, text: input.body, voice: null };
-  }
-  // P-0862 (GAP-MOD08-67): a voice note still on its way (processing, moderation pending
-  // or flagged, no transcript yet) is 409 media_not_ready; the 422s below stay for one
-  // that is not the member's, not a voice intro, or rejected.
-  if (await mediaNotReady(tx, memberId, [input.media_id], ['voice_intro'])) {
-    throw new ProblemError('media_not_ready');
-  }
-  // Only a processed, moderated recording of the member's own reaches the other member.
-  const [media] = await tx.execute<{
-    duration_ms: number | null;
-    transcript: string | null;
-  }>(sql`
-    SELECT duration_ms, transcript FROM media_assets
-     WHERE id = ${input.media_id}::uuid AND user_id = ${memberId}::uuid
-       AND kind = 'voice_intro' AND status = 'active' AND deleted_at IS NULL
-       -- P-0862: approved only, as send_message() asks of a chat attachment; an active
-       -- recording whose moderation rejected it was accepted before (send_intro_message
-       -- checks ownership and kind only).
-       AND moderation_status = 'approved'`);
-  if (!media || media.duration_ms === null) {
-    throw new ProblemError('validation', {
-      errors: [
-        {
-          path: 'media_id',
-          code: 'invalid_format',
-          message: 'No finished voice note with this id.',
-        },
-      ],
-    });
-  }
-  if (media.duration_ms > configInt(settings.get('intro.voice_max_seconds'), 20) * 1000) {
-    throw new ProblemError('validation', {
-      errors: [{ path: 'media_id', code: 'too_long', message: 'The voice note is too long.' }],
-    });
-  }
-  // P-0804: checked by its transcript as intro text is (rule 14, message_early), at every
-  // send. Past the readiness check a missing transcript cannot happen; kept as a guard.
-  if (media.transcript === null) {
-    throw new ProblemError('validation', {
-      errors: [
-        {
-          path: 'media_id',
-          code: 'invalid_format',
-          message: 'This voice note cannot be sent yet.',
-        },
-      ],
-    });
-  }
-  return {
-    row,
-    text: media.transcript,
-    voice: { media_id: input.media_id, duration_ms: media.duration_ms },
-  };
-};
-
 export const createIntroService = (deps: IntroServiceDeps): IntroService => {
   /** Rule 7's gate: the 1-Minute Intro (`intro.one_minute`, Black Badge and up). */
   const requireIntro = async (memberId: string) => {
@@ -482,31 +402,101 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
 
     message: async (memberId, sessionId, input, locale) => {
       await requireIntro(memberId);
-      // P-1396 (TRX-1171; coordinator, 1 Jan 2027): the abuse check reads its rules and writes its
-      // hits on other connections of the pool and counts velocity in Redis, so it runs with no
-      // transaction open. The first transaction only checks (it writes nothing); the second checks
-      // again under the send's own lock and sends with the check's verdict. A block refuses the
-      // message before the second opens; `flag` and `auto_restrict` record a hit only, as before.
-      const ready = await withMemberTx(deps.database, memberId, (tx) =>
-        readyToSend(tx, memberId, sessionId, input),
-      );
-      const check = await deps.abuse.evaluate({
-        surface: messageSurface({ intro: true }),
-        text: ready.text,
-        locale,
-        userId: memberId,
-        subjectRef: ready.row.id,
-      });
-      if (check.blocked) throw new ProblemError('safety_filter');
-      // A `warn_receiver` rule stores it marked, so the receiver can be warned (rule 14).
-      const verdict: 'clean' | 'warned' = check.matches.some((m) => m.action === 'warn_receiver')
-        ? 'warned'
-        : 'clean';
       const result = await withMemberTx(deps.database, memberId, async (tx) => {
-        const again = await readyToSend(tx, memberId, sessionId, input);
-        // What was checked is what is sent: a voice note's transcript cannot change in between.
-        if (again.text !== ready.text) throw new ProblemError('media_not_ready');
-        const { row, voice } = again;
+        const row = await readSession(tx, memberId, sessionId);
+        if (!messageOpen(state(row), new Date())) throw new ProblemError('conversation_not_live');
+        // Rule 20: nothing goes to a member who blocked the sender or was blocked by them, nor once
+        // the match has ended; a block reads exactly as an ended match (coordinator).
+        const [pair] = await tx.execute<{ blocked: boolean; active: boolean }>(sql`
+          SELECT is_blocked_pair(${row.user_a}::uuid, ${row.user_b}::uuid) AS blocked,
+                 EXISTS (SELECT 1 FROM matches WHERE id = ${row.match_id}::uuid AND status = 'active')
+                   AS active`);
+        if (pair?.blocked || !pair?.active) throw new ProblemError('conversation_not_live');
+        const settings = await config(tx, ['intro.text_max_chars', 'intro.voice_max_seconds']);
+        let verdict: 'clean' | 'warned' = 'clean';
+        let voice: { media_id: string; duration_ms: number } | null = null;
+        if (input.kind === 'text') {
+          if (textLength(input.body) > configInt(settings.get('intro.text_max_chars'), 280)) {
+            throw new ProblemError('validation', {
+              errors: [
+                { path: 'body', code: 'too_long', message: 'The intro message is too long.' },
+              ],
+            });
+          }
+          await allowIdle(tx, ABUSE_CHECK_IDLE_MS, 'abuse check on the pool');
+          // GAP-MOD08-21: the intro message is checked as an early-chat message (rule 14).
+          const check = await deps.abuse.evaluate({
+            surface: messageSurface({ intro: true }),
+            text: input.body,
+            locale,
+            userId: memberId,
+            subjectRef: row.id,
+          });
+          if (check.blocked) throw new ProblemError('safety_filter');
+          // A `warn_receiver` rule stores it marked, so the receiver can be warned (rule 14).
+          if (check.matches.some((m) => m.action === 'warn_receiver')) verdict = 'warned';
+        } else {
+          // P-0862 (GAP-MOD08-67): a voice note still on its way (processing, moderation pending
+          // or flagged, no transcript yet) is 409 media_not_ready; the 422s below stay for one
+          // that is not the member's, not a voice intro, or rejected.
+          if (await mediaNotReady(tx, memberId, [input.media_id], ['voice_intro'])) {
+            throw new ProblemError('media_not_ready');
+          }
+          // Only a processed, moderated recording of the member's own reaches the other member.
+          const [media] = await tx.execute<{
+            duration_ms: number | null;
+            transcript: string | null;
+          }>(sql`
+            SELECT duration_ms, transcript FROM media_assets
+             WHERE id = ${input.media_id}::uuid AND user_id = ${memberId}::uuid
+               AND kind = 'voice_intro' AND status = 'active' AND deleted_at IS NULL
+               -- P-0862: approved only, as send_message() asks of a chat attachment; an active
+               -- recording whose moderation rejected it was accepted before (send_intro_message
+               -- checks ownership and kind only).
+               AND moderation_status = 'approved'`);
+          if (!media || media.duration_ms === null) {
+            throw new ProblemError('validation', {
+              errors: [
+                {
+                  path: 'media_id',
+                  code: 'invalid_format',
+                  message: 'No finished voice note with this id.',
+                },
+              ],
+            });
+          }
+          if (media.duration_ms > configInt(settings.get('intro.voice_max_seconds'), 20) * 1000) {
+            throw new ProblemError('validation', {
+              errors: [
+                { path: 'media_id', code: 'too_long', message: 'The voice note is too long.' },
+              ],
+            });
+          }
+          // P-0804: checked by its transcript as intro text is (rule 14, message_early), at every
+          // send. Past the readiness check a missing transcript cannot happen; kept as a guard.
+          if (media.transcript === null) {
+            throw new ProblemError('validation', {
+              errors: [
+                {
+                  path: 'media_id',
+                  code: 'invalid_format',
+                  message: 'This voice note cannot be sent yet.',
+                },
+              ],
+            });
+          }
+          await allowIdle(tx, ABUSE_CHECK_IDLE_MS, 'abuse check on the pool');
+          const check = await deps.abuse.evaluate({
+            surface: messageSurface({ intro: true }),
+            text: media.transcript,
+            locale,
+            userId: memberId,
+            subjectRef: row.id,
+          });
+          if (check.blocked) throw new ProblemError('safety_filter');
+          if (check.matches.some((m) => m.action === 'warn_receiver')) verdict = 'warned';
+          voice = { media_id: input.media_id, duration_ms: media.duration_ms };
+        }
         // `send_intro_message()` (TRX-250) re-checks live state and media ownership under a lock
         // and sets the retention and the kept flag itself; members cannot write those columns.
         const sent = await sendIntroMessage(tx, {
