@@ -59,7 +59,12 @@ export interface PushMessage {
   to: string;
   title?: string;
   body?: string;
-  data?: Record<string, string>;
+  /**
+   * A JSON object the app receives with the push (1MM-STD-18 section 5.2: the worker builds it
+   * to `PushDataSchema` in `@1minitman/contracts`). Expo delivers it as an object on both
+   * platforms.
+   */
+  data?: Readonly<Record<string, PushDataValue>>;
   /** `high` wakes the device at once; Expo's default otherwise. */
   priority?: 'default' | 'normal' | 'high';
   /** iOS background delivery with no alert or sound (`_contentAvailable`). */
@@ -74,7 +79,26 @@ export interface PushMessage {
    * `chats + activity` total when the push is sent (TRX-017, GAP-STD18-03).
    */
   badge?: number;
+  /**
+   * Android only: the notification channel (a `notification_categories.key`). A channel the
+   * device has not created hides the push, so it is set only for an app that creates them.
+   */
+  channelId?: string;
+  /**
+   * iOS only (1MM-STD-18 section 2.3): `timeSensitive` may break through Focus, `passive` arrives
+   * without sound or wake.
+   */
+  interruptionLevel?: 'active' | 'passive' | 'timeSensitive';
 }
+
+/** A JSON value inside `PushMessage.data`. */
+export type PushDataValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly PushDataValue[]
+  | { readonly [key: string]: PushDataValue };
 
 /**
  * Why the vendor refused one push of a batch (Expo's ticket `details.error`). Rule 12:

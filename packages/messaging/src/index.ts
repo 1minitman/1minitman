@@ -3,6 +3,7 @@ export { SenderError } from './ports';
 export type {
   EmailMessage,
   EmailSender,
+  PushDataValue,
   PushMessage,
   PushSender,
   PushReceipt,
