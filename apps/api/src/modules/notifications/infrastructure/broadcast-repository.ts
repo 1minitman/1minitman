@@ -5,7 +5,13 @@ import {
   type BroadcastEstimate,
   type ProblemCode,
 } from '@1minitman/contracts';
-import type { Database, Tx } from '@1minitman/db';
+import {
+  broadcastAudienceWhere,
+  broadcastRuleSixteen,
+  readBroadcastRuleFacts,
+  type Database,
+  type Tx,
+} from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
 import {
@@ -161,31 +167,6 @@ const audited = <T>(
 const pick = (row: Row, fields: readonly string[]) =>
   Object.fromEntries(fields.map((field) => [field, row[field] ?? null]));
 
-/** Each value of `list` as a text, safely: `ANY(SELECT jsonb_array_elements_text(…))`. */
-const anyOf = (list: readonly (string | number)[]) =>
-  sql`ANY (SELECT jsonb_array_elements_text(${JSON.stringify(list.map(String))}::jsonb))`;
-
-/** GAP-MOD11-27: every key narrows; `{}` is every member (rule 16 then keeps the active ones). */
-const audienceWhere = (audience: BroadcastAudience): SQL => {
-  const where: SQL[] = [sql`true`];
-  if (audience.countries) where.push(sql`u.country::text = ${anyOf(audience.countries)}`);
-  if (audience.city_ids) {
-    where.push(sql`EXISTS (SELECT 1 FROM profiles p
-                            WHERE p.user_id = u.id AND p.city_id::text = ${anyOf(audience.city_ids)})`);
-  }
-  if (audience.roles) where.push(sql`u.role::text = ${anyOf(audience.roles)}`);
-  if (audience.plans) where.push(sql`u.plan::text = ${anyOf(audience.plans)}`);
-  if (audience.locales) where.push(sql`u.locale::text = ${anyOf(audience.locales)}`);
-  if (audience.active_within_days !== undefined) {
-    where.push(
-      sql`u.last_active_at >= now() - make_interval(days => ${audience.active_within_days})`,
-    );
-  }
-  return sql.join(where, sql` AND `);
-};
-
-const MAX_PER_DAY_KEY = 'notifications.broadcast_max_per_day';
-
 /**
  * Rule 16 (GAP-MOD11-31, -35; coordinator 10 Dec 2026), counted for the estimate. A member is
  * reached on a channel when they are `active`; for a marketing category, their latest `marketing`
@@ -193,57 +174,35 @@ const MAX_PER_DAY_KEY = 'notifications.broadcast_max_per_day';
  * last 24 hours; the category is on for the channel (their switch, or the category's default);
  * and the channel can reach them (an active push token; a verified, unsuppressed e-mail, where a
  * transactional category still reaches an `unsubscribe_marketing` address, rule 13). Each member
- * left out is counted under the first reason that applies, in that order.
+ * left out is counted under the first reason that applies, in that order. P-1414 (TRX-1189;
+ * GAP-MOD11-56): the audience and the conditions are the shared ones of `@1minitman/db`
+ * (`broadcast-audience.ts`), which the worker's fan-out writes its rows with.
  */
 export const estimateReach = async (
   tx: Tx,
   draft: { audience: BroadcastAudience; category_key: string; channels: readonly string[] },
   now: Date,
 ): Promise<BroadcastEstimate | null> => {
-  const [cfg] = await rows(
-    tx,
-    sql`SELECT (value #>> '{}')::int AS cap FROM remote_config WHERE key = ${MAX_PER_DAY_KEY}`,
-  );
-  const [category] = await rows(
-    tx,
-    sql`SELECT is_transactional, is_marketing, default_push, default_email
-          FROM notification_categories WHERE key = ${draft.category_key}`,
-  );
-  if (!cfg || cfg.cap === null || !category) return null;
-  const pref = (channel: string, fallback: boolean) =>
-    sql`coalesce((SELECT np.enabled FROM notification_preferences np
-                   WHERE np.user_id = u.id AND np.category_key = ${draft.category_key}
-                     AND np.channel = ${channel}::notif_channel_t), ${fallback})`;
-  const consent = category.is_marketing
-    ? sql`coalesce((SELECT c.action = 'granted' FROM consent_records c
-                     WHERE c.user_id = u.id AND c.kind = 'marketing'
-                     ORDER BY c.created_at DESC, c.id DESC LIMIT 1), false)`
-    : sql`true`;
-  const suppressedReasons = category.is_transactional
-    ? sql`AND s.reason <> 'unsubscribe_marketing'`
-    : sql``;
+  const facts = await readBroadcastRuleFacts(tx, draft.category_key);
+  if (!facts) return null;
+  const rule = broadcastRuleSixteen(draft.category_key, facts);
   const chosen = new Set(draft.channels);
   const reached = (channel: string, ok: SQL) => (chosen.has(channel) ? ok : sql`false`);
   const found = await rows(
     tx,
     sql`WITH m AS (
           SELECT u.locale::text AS locale,
-                 u.status = 'active' AS active,
-                 ${consent} AS consent_ok,
-                 (SELECT count(DISTINCT n.broadcast_id) FROM notifications n
-                   WHERE n.user_id = u.id AND n.broadcast_id IS NOT NULL
-                     AND n.created_at > now() - interval '24 hours') < ${cfg.cap as number} AS cap_ok,
-                 ${pref('push', category.default_push as boolean)} AS push_on,
-                 EXISTS (SELECT 1 FROM push_tokens t
-                          WHERE t.user_id = u.id AND t.is_active AND t.invalidated_at IS NULL
-                            AND t.os_permission <> 'denied') AS push_reach,
-                 ${pref('email', category.default_email as boolean)} AS email_on,
-                 u.email_verified_at IS NOT NULL AS email_reach,
-                 EXISTS (SELECT 1 FROM email_suppressions s
-                          WHERE s.email = u.email ${suppressedReasons}) AS email_suppressed,
-                 ${pref('in_app', true)} AS in_app_on
+                 ${rule.active} AS active,
+                 ${rule.consentOk} AS consent_ok,
+                 ${rule.capOk} AS cap_ok,
+                 ${rule.pushOn} AS push_on,
+                 ${rule.pushReach} AS push_reach,
+                 ${rule.emailOn} AS email_on,
+                 ${rule.emailReach} AS email_reach,
+                 ${rule.emailSuppressed} AS email_suppressed,
+                 ${rule.inAppOn} AS in_app_on
             FROM users u
-           WHERE ${audienceWhere(draft.audience)}
+           WHERE ${broadcastAudienceWhere(draft.audience)}
         ), b AS (
           SELECT *, active AND consent_ok AND cap_ok AS base FROM m
         ), r AS (

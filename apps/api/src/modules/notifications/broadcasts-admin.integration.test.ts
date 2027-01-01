@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import { createDatabase, withAdminTx, withWorkerTx, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminAuditLog,
@@ -752,5 +752,74 @@ describe.skipIf(!url || !ownerUrl)('the admin broadcast API on PostgreSQL', () =
     expect(decided).toMatchObject({ ok: false });
     expect(await stored(id)).toMatchObject({ status: 'pending_approval', approval_id: liveId });
     expect(await audits(id)).not.toContain('broadcast.schedule');
+  });
+  // P-1414 (TRX-1189; GAP-MOD11-56): the estimate and the fan-out take the audience and rule 16
+  // from one module (`@1minitman/db`'s broadcast-audience.ts). This holds the two to one answer:
+  // for the same members, the rows the worker's fan-out writes, per channel and locale, are the
+  // estimate's recipients. The fan-out is the worker's own code, on the worker's login (the API
+  // never imports it; a test may, as edge-import-address.test.ts imports the API's).
+  test('P-1414 parity: the rows the fan-out writes, per channel and locale, are the estimate', async () => {
+    const workerUrl = process.env.WORKER_DATABASE_URL;
+    expect(workerUrl).toBeTruthy();
+    const { fanOutNext } = (await import(
+      new URL('../../../../worker/src/notifications/broadcasts.ts', import.meta.url).pathname
+    )) as {
+      fanOutNext: (
+        tx: unknown,
+        skip?: readonly string[],
+      ) => Promise<{ id: string; kind: string; done?: boolean } | null>;
+    };
+    const worker = createDatabase({ url: workerUrl!, surface: 'worker', appEnv: 'local', max: 1 });
+    try {
+      for (const [name, extra] of [
+        // Marketing, every channel: consent, the cap, switches, reach and suppression all apply.
+        ['parity marketing', {}],
+        // Transactional (rule 13): an unsubscribed-from-marketing address is still reached.
+        [
+          'parity transactional',
+          { category_key: 'account', template_code: 'N11', content: null, channels: ['email'] },
+        ],
+      ] as const) {
+        const id = await draft(name, {
+          ...extra,
+          scheduled_for: new Date(Date.now() + 86_400_000).toISOString(),
+        });
+        const { estimate } = (await estimated(id)) as {
+          estimate: { recipients: Record<string, Record<string, number>> };
+        };
+        const asked = await ask(id);
+        expect(asked.status).toBe(202);
+        const approvalId = (await json(asked)).approval_id as string;
+        expect(await access.approvals.approve(actor(decider), approvalId, null)).toMatchObject({
+          ok: true,
+        });
+        // Due now, and before any other broadcast, so the fan-out takes this one first.
+        await withAdminTx(database, (tx) =>
+          tx.execute(sql`UPDATE broadcast_campaigns SET scheduled_for = '2000-01-01T00:00:00Z'
+                          WHERE id = ${id}::uuid AND status = 'scheduled'`),
+        );
+        for (let step = 0; step < 20; step += 1) {
+          const [state] = (await database.db.execute(
+            sql`SELECT stats #> '{fan_out,done_at}' IS NOT NULL AS done FROM broadcast_campaigns
+                 WHERE id = ${id}::uuid`,
+          )) as unknown as { done: boolean }[];
+          if (state?.done) break;
+          const batch = await withWorkerTx(worker, (tx) => fanOutNext(tx));
+          // Another suite's broadcast is never touched here: this one is the oldest due.
+          if (batch) expect(batch.id).toBe(id);
+        }
+        const written = (await database.db.execute(
+          sql`SELECT channel::text AS channel, locale::text AS locale, count(*)::int AS n
+                FROM notifications WHERE broadcast_id = ${id}::uuid GROUP BY 1, 2`,
+        )) as unknown as { channel: string; locale: string; n: number }[];
+        const rowsBy: Record<string, Record<string, number>> = { push: {}, email: {}, in_app: {} };
+        for (const row of written) rowsBy[row.channel]![row.locale] = row.n;
+        expect(rowsBy).toEqual(estimate.recipients);
+        // Not vacuous: each case writes rows.
+        expect(written.length).toBeGreaterThan(0);
+      }
+    } finally {
+      await worker.close();
+    }
   });
 });
