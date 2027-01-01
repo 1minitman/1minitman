@@ -26,6 +26,16 @@ const DRINKING = `t_${tag}_drinking`;
 const GENOTYPE = `t_${tag}_genotype`;
 // A run-unique spot in the Southern Ocean: no seeded or other-suite profile is near it.
 const LON = -170 + (parseInt(run.slice(0, 4), 16) % 3400) / 10;
+/**
+ * A birth date `years` and a half years before today, so an age never crosses a test's window as the
+ * calendar moves (P-1389: a fixed 1927 birth date turned 100 on 1 Jan 2027 and left the 98–99 window).
+ */
+const bornAgo = (years: number) => {
+  const at = new Date();
+  at.setUTCFullYear(at.getUTCFullYear() - years);
+  at.setUTCMonth(at.getUTCMonth() - 6);
+  return at.toISOString().slice(0, 10);
+};
 const LAT0 = -60 - (parseInt(run.slice(4, 8), 16) % 100) / 10;
 
 describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
@@ -347,16 +357,16 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       const me = await seeker();
       await service.savePreferences(me, prefs({ age_min: 25, age_max: 35, max_distance_km: 10 }));
       expect(await service.poolSize(me)).toBe(0);
-      await person({ birthDate: '1996-06-01' }); // counted: woman, wants men, 30, here
-      await person({ birthDate: '1996-06-01', offsetM: 5_000 }); // counted: 5 km away
-      await person({ birthDate: '1996-06-01', offsetM: 15_000 }); // too far
-      await person({ birthDate: '2005-01-01' }); // too young
-      await person({ birthDate: '1996-06-01', gender: 'man', interestedIn: 'men' }); // not shown
-      await person({ birthDate: '1996-06-01', interestedIn: 'women' }); // not interested in men
-      await person({ birthDate: '1996-06-01', country: 'GH' }); // another country
-      await person({ birthDate: '1996-06-01', hidden: true }); // hidden
-      await person({ birthDate: '1996-06-01', status: 'suspended' }); // not active
-      await person({ birthDate: '1996-06-01', lastActive: 'old' }); // not active this week
+      await person({ birthDate: bornAgo(30) }); // counted: woman, wants men, 30, here
+      await person({ birthDate: bornAgo(30), offsetM: 5_000 }); // counted: 5 km away
+      await person({ birthDate: bornAgo(30), offsetM: 15_000 }); // too far
+      await person({ birthDate: bornAgo(22) }); // too young
+      await person({ birthDate: bornAgo(30), gender: 'man', interestedIn: 'men' }); // not shown
+      await person({ birthDate: bornAgo(30), interestedIn: 'women' }); // not interested in men
+      await person({ birthDate: bornAgo(30), country: 'GH' }); // another country
+      await person({ birthDate: bornAgo(30), hidden: true }); // hidden
+      await person({ birthDate: bornAgo(30), status: 'suspended' }); // not active
+      await person({ birthDate: bornAgo(30), lastActive: 'old' }); // not active this week
       expect(await service.poolSize(me)).toBe(2);
 
       await service.savePreferences(
@@ -371,8 +381,8 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       const me = await seeker();
       const near = prefs({ age_min: 25, age_max: 35, max_distance_km: 1 });
       await service.savePreferences(me, near);
-      await person({ birthDate: '1996-06-01', offsetM: 1_500 }); // inside the 2 km floor
-      await person({ birthDate: '1996-06-01', offsetM: 3_000 }); // outside it
+      await person({ birthDate: bornAgo(30), offsetM: 1_500 }); // inside the 2 km floor
+      await person({ birthDate: bornAgo(30), offsetM: 3_000 }); // outside it
       expect(await service.poolSize(me)).toBe(1);
       expect(await service.poolSize(me, near)).toBe(1);
       // The saved value is kept as the member chose it.
@@ -384,7 +394,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       const me = await seeker();
       const saved = prefs({ age_min: 25, age_max: 35, max_distance_km: 10, verified_only: true });
       await service.savePreferences(me, saved);
-      const perfect = { birthDate: '1996-06-01', verified: true } satisfies Person;
+      const perfect = { birthDate: bornAgo(30), verified: true } satisfies Person;
       await person(perfect); // the one match
       const theyBlockMe = await person(perfect);
       const iBlockThem = await person(perfect);
@@ -425,7 +435,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
           dealbreakers: [GENOTYPE],
         }),
       );
-      const candidate = await person({ birthDate: '1996-06-01' });
+      const candidate = await person({ birthDate: bornAgo(30) });
       await grantConsent(candidate, 'genotype');
       await service.saveAnswers(candidate, { [GENOTYPE]: ['aa'] });
       held = { 'profile.premium_sections': true };
@@ -442,9 +452,9 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       held = {};
       const me = await seeker();
       await service.savePreferences(me, prefs({ age_min: 25, age_max: 35, max_distance_km: 10 }));
-      const theyBlockMe = await person({ birthDate: '1996-06-01' });
-      const iBlockThem = await person({ birthDate: '1996-06-01' });
-      await person({ birthDate: '1996-06-01' });
+      const theyBlockMe = await person({ birthDate: bornAgo(30) });
+      const iBlockThem = await person({ birthDate: bornAgo(30) });
+      await person({ birthDate: bornAgo(30) });
       expect(await service.poolSize(me)).toBe(3);
       await block(theyBlockMe, me);
       await block(me, iBlockThem);
@@ -461,8 +471,8 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       const cityId = Number(city!.id);
       const me = await seeker({ offsetM: null, cityId });
       await service.savePreferences(me, prefs({ age_min: 98, age_max: 99 }));
-      await person({ birthDate: '1927-01-01', offsetM: null, cityId });
-      await person({ birthDate: '1927-01-01', offsetM: 900_000, cityId: null });
+      await person({ birthDate: bornAgo(98), offsetM: null, cityId });
+      await person({ birthDate: bornAgo(98), offsetM: 900_000, cityId: null });
       expect(await service.poolSize(me)).toBe(1);
     });
 
@@ -478,11 +488,11 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
           dealbreakers: [SMOKING],
         }),
       );
-      const never = await person({ birthDate: '1996-06-01' });
+      const never = await person({ birthDate: bornAgo(30) });
       await service.saveAnswers(never, { [SMOKING]: ['never'] });
-      const sometimes = await person({ birthDate: '1996-06-01' });
+      const sometimes = await person({ birthDate: bornAgo(30) });
       await service.saveAnswers(sometimes, { [SMOKING]: ['sometimes'] });
-      await person({ birthDate: '1996-06-01' }); // no answer
+      await person({ birthDate: bornAgo(30) }); // no answer
       held = {};
       expect(await service.poolSize(me)).toBe(3);
       held = { 'profile.premium_sections': true };
@@ -499,11 +509,11 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         options: { [SMOKING]: ['never'] },
         dealbreakers: [SMOKING],
       });
-      const never = await person({ birthDate: '1996-06-01' });
+      const never = await person({ birthDate: bornAgo(30) });
       await service.saveAnswers(never, { [SMOKING]: ['never'] });
-      const sometimes = await person({ birthDate: '1996-06-01' });
+      const sometimes = await person({ birthDate: bornAgo(30) });
       await service.saveAnswers(sometimes, { [SMOKING]: ['sometimes'] });
-      await person({ birthDate: '1996-06-01' }); // no answer
+      await person({ birthDate: bornAgo(30) }); // no answer
       // Before deal-breakers, with or without premium sections: all three.
       held = {};
       expect(await service.poolSize(me, draft)).toBe(3);
@@ -528,7 +538,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       expect(await service.poolSize(me)).toBe(await service.poolSize(me, draft));
       // An unverified member's draft deal-breakers are ignored, never refused (PUT refuses them).
       const unverified = await seeker();
-      await service.saveAnswers(await person({ birthDate: '1996-06-01' }), {
+      await service.saveAnswers(await person({ birthDate: bornAgo(30) }), {
         [SMOKING]: ['sometimes'],
       });
       expect(await service.poolSize(unverified, draft)).toBe(1);
@@ -548,17 +558,17 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       ];
       expect(await both()).toEqual(Array(2).fill({ count: 0, more: false, few: false }));
       for (let size = 1; size <= 4; size += 1) {
-        await person({ birthDate: '1996-06-01' });
+        await person({ birthDate: bornAgo(30) });
         expect(await service.poolSize(me)).toBe(size);
         expect(await both()).toEqual(Array(2).fill({ count: 0, more: false, few: true }));
       }
-      await person({ birthDate: '1996-06-01' });
+      await person({ birthDate: bornAgo(30) });
       expect(await both()).toEqual(Array(2).fill({ count: 5, more: false, few: false }));
       // Above the floor, rounded down to a multiple of 5 (review of #708): 12 and 13 read 10.
-      for (let size = 6; size <= 12; size += 1) await person({ birthDate: '1996-06-01' });
+      for (let size = 6; size <= 12; size += 1) await person({ birthDate: bornAgo(30) });
       expect(await service.poolSize(me)).toBe(12);
       expect(await both()).toEqual(Array(2).fill({ count: 10, more: false, few: false }));
-      await person({ birthDate: '1996-06-01' });
+      await person({ birthDate: bornAgo(30) });
       expect(await service.poolSize(me)).toBe(13);
       expect(await both()).toEqual(Array(2).fill({ count: 10, more: false, few: false }));
     });
@@ -572,7 +582,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       );
       held = {};
       const before = await service.poolSize(me);
-      await person({ birthDate: '1927-01-01', country: 'GH', offsetM: 2_000_000 });
+      await person({ birthDate: bornAgo(98), country: 'GH', offsetM: 2_000_000 });
       expect(await service.poolSize(me)).toBe(before);
       held = { 'discovery.international': true };
       expect(await service.poolSize(me)).toBeGreaterThanOrEqual(before + 1);
@@ -582,7 +592,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
     test('a member with no saved preferences is counted with the defaults', async () => {
       held = {};
       const me = await seeker();
-      await person({ birthDate: '1996-06-01' });
+      await person({ birthDate: bornAgo(30) });
       expect(await service.poolSize(me)).toBeGreaterThanOrEqual(1);
     });
   },
