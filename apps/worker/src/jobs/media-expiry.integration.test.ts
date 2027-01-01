@@ -80,7 +80,7 @@ describe.skipIf(!ready)('media.expiry on PostgreSQL (P-0857)', () => {
         INSERT INTO site_blocks (key, locale, kind, content, status, updated_by, published_at,
                                  live_revision_id)
         VALUES (${`p0857_${run}_${blocks.length}`}, 'en', 'rich_text',
-                ${JSON.stringify({ image: mediaId })}::jsonb,
+                ${JSON.stringify({ image: mediaId })}::text::jsonb,
                 ${live ? 'published' : 'draft'}::content_status_t, ${editor}::uuid,
                 ${live ? new Date().toISOString() : null}::timestamptz,
                 ${live ? crypto.randomUUID() : null}::uuid)

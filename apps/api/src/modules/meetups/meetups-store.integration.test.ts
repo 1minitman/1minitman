@@ -197,7 +197,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
     await owner`
       INSERT INTO subscription_events (subscription_id, event, to_plan, details, occurred_at)
       VALUES (${sub!.id}, 'created', 'premium',
-              ${JSON.stringify({ store: 'app_store', type: 'INITIAL_PURCHASE', review_flag: 'verification_required' })}::jsonb,
+              ${JSON.stringify({ store: 'app_store', type: 'INITIAL_PURCHASE', review_flag: 'verification_required' })}::text::jsonb,
               now())`;
     await owner`
       SELECT grant_entitlement(${buyer}::uuid, 'subscription'::grant_source_t, ${sub!.id}::uuid,
