@@ -58,7 +58,9 @@ export type NotificationRecipientKind = (typeof NOTIFICATION_RECIPIENT_KINDS)[nu
  * the change that causes them (`writeOutbox()`), and `notifications.deliver` sends them.
  */
 export const notifications = pgTable('notifications', {
-  id: uuid().primaryKey().default(sql`uuid_v7()`),
+  id: uuid()
+    .primaryKey()
+    .default(sql`uuid_v7()`),
   userId: uuid('user_id'),
   templateCode: text('template_code'),
   channel: notifChannel().notNull(),
@@ -85,6 +87,11 @@ export const notifications = pgTable('notifications', {
   broadcastId: uuid('broadcast_id'),
   /** The member the notification is about (P-1033, migration 0300); a block clears by it. */
   actorUserId: uuid('actor_user_id'),
+  /**
+   * The locale the delivered copy was written in (P-1420, migration 0378; rule 14): `en` while
+   * `locale` is not marks a fallback. Null until the worker renders the row.
+   */
+  copyLocale: text('copy_locale').$type<AppLocale>(),
 });
 
 /** `notification_templates.throttle` kinds (migration 0033, GAP-MOD11-01). */
@@ -147,7 +154,9 @@ export const emailSuppressions = pgTable('email_suppressions', {
   email: citext().primaryKey(),
   reason: text().$type<EmailSuppressionReason>().notNull(),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
-  id: uuid().notNull().default(sql`uuid_v7()`),
+  id: uuid()
+    .notNull()
+    .default(sql`uuid_v7()`),
 });
 
 /**
@@ -168,7 +177,9 @@ export const emailUnsubscribeTokens = pgTable('email_unsubscribe_tokens', {
  * here only, for the A26 log (GAP-MOD11-25).
  */
 export const trustedContactMessages = pgTable('trusted_contact_messages', {
-  id: uuid().primaryKey().default(sql`uuid_v7()`),
+  id: uuid()
+    .primaryKey()
+    .default(sql`uuid_v7()`),
   trustedContactId: uuid('trusted_contact_id').notNull(),
   meetupId: uuid('meetup_id'),
   direction: text().notNull(),
@@ -191,7 +202,9 @@ export const trustedContactMessages = pgTable('trusted_contact_messages', {
  * `GET /v1/me/activity` and marked by `POST /v1/me/activity/read-all` (MOD-11-API-03).
  */
 export const inboxItems = pgTable('inbox_items', {
-  id: uuid().primaryKey().default(sql`uuid_v7()`),
+  id: uuid()
+    .primaryKey()
+    .default(sql`uuid_v7()`),
   userId: uuid('user_id').notNull(),
   templateCode: text('template_code').notNull(),
   params: jsonb().notNull().default({}),

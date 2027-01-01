@@ -270,6 +270,12 @@ describe.skipIf(!ready)('notifications.deliver', () => {
   };
 
   const inTx: RunTx = (fn) => withWorkerTx(worker, fn);
+  /** P-1420: the locale the row's delivered copy was written in, or null. */
+  const copyLocaleOf = async (id: string) =>
+    (
+      await owner<{ copy_locale: string | null }[]>`
+        SELECT copy_locale::text AS copy_locale FROM notifications WHERE id = ${id}`
+    )[0]!.copy_locale;
   /**
    * Delivers this test's own rows only (`onlyNotificationIds`, P-0495): the claim otherwise takes
    * the oldest due row of the whole table, whatever other suites left queued.
@@ -316,12 +322,40 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     expect((await deliver(d))?.id).not.toBe(id);
   });
 
-  test('rule 14: a locale with no copy falls back to English', async () => {
+  test('rule 14: a locale with no copy falls back to English, and the fallback is marked', async () => {
     const id = await other('N91', { params: { name: 'Bo' }, token: 't', locale: 'fr' });
     const { emails, deps: d } = deps();
     expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
     expect(emails[0]?.subject).toBe('Hello Bo');
     expect((await state(id)).status).toBe('sent');
+    // P-1420 (TRX-1195; GAP-MOD11-15): copy_locale is `en` while the row's locale is `fr`.
+    expect(await copyLocaleOf(id)).toBe('en');
+  });
+
+  test("rule 14's mark (P-1420): own-locale copy is marked with it; a part that falls back marks the row en", async () => {
+    // pcm has the title only: the body falls back, so the row is marked `en`.
+    await owner`
+      INSERT INTO i18n_strings (key, locale, value, is_icu, status)
+      VALUES ('test.wrk01a.N91.title', 'pcm', 'How far {name}', true, 'published')`;
+    const half = await other('N91', { params: { name: 'Bo' }, token: 't', locale: 'pcm' });
+    const first = deps();
+    expect((await deliver(first.deps))?.outcome).toEqual({ kind: 'sent' });
+    expect(first.emails[0]?.subject).toBe('How far Bo');
+    expect(await copyLocaleOf(half)).toBe('en');
+    // With the body in pcm too, the row is marked pcm: no fallback.
+    await owner`
+      INSERT INTO i18n_strings (key, locale, value, is_icu, status)
+      VALUES ('test.wrk01a.N91.body', 'pcm', 'Open {link} make you join.', true, 'published')`;
+    const whole = await other('N91', { params: { name: 'Ada' }, token: 't', locale: 'pcm' });
+    const second = deps();
+    expect((await deliver(second.deps))?.outcome).toEqual({ kind: 'sent' });
+    expect(await copyLocaleOf(whole)).toBe('pcm');
+    // An en row is marked en (a row the worker does not render has no mark: the broadcast suite's
+    // in-app rows).
+    const english = await other('N91', { params: { name: 'Cy' }, token: 't' });
+    const third = deps();
+    expect((await deliver(third.deps))?.outcome).toEqual({ kind: 'sent' });
+    expect(await copyLocaleOf(english)).toBe('en');
   });
 
   test("e-mail copy: the template's e-mail pair, as the A25 preview shows it (P-0285)", async () => {

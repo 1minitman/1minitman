@@ -18,6 +18,7 @@ import {
   settleBroadcasts,
   STATS_STATUSES,
 } from '../notifications/broadcasts';
+import { sql } from 'drizzle-orm';
 import { deliverOne, type DeliveryDeps, type RunTx } from '../notifications/deliver';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
@@ -531,6 +532,19 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
           .sort(),
       ).toEqual(['Bonjour', 'Hello']);
       expect(ours(emails).find((e) => e.subject === 'Bonjour')?.text).toBe('En français');
+      // P-1420 (rule 14's mark): the French member got French; the pidgin speaker got the English
+      // fallback, marked `en`. In-app rows are not rendered here: no mark.
+      const marks = (await inTx((tx) =>
+        tx.execute(sql`
+          SELECT channel::text AS channel, locale::text AS locale, copy_locale::text AS copy_locale
+            FROM notifications WHERE broadcast_id = ${id}::uuid ORDER BY channel, locale`),
+      )) as unknown as { channel: string; locale: string; copy_locale: string | null }[];
+      expect(marks.map((row) => ({ ...row }))).toEqual([
+        { channel: 'email', locale: 'fr', copy_locale: 'fr' },
+        { channel: 'email', locale: 'pcm', copy_locale: 'en' },
+        { channel: 'in_app', locale: 'fr', copy_locale: null },
+        { channel: 'in_app', locale: 'pcm', copy_locale: null },
+      ]);
       const waits = seen.filter((s) => s.outcome.kind === 'waiting');
       expect(waits).toHaveLength(2);
       for (const wait of waits) {
