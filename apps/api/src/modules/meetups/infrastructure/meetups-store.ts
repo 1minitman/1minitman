@@ -3,12 +3,14 @@ import {
   recordMeetupFeedback,
   raiseEscalation,
   snoozeCheckin,
+  setCheckinCoarseLocation,
   cancelMeetup,
   cancelMeetupsForPair,
   createMeetup,
   proposeMeetupTime,
   respondMeetup,
   withMemberTx,
+  type CoarsePoint,
   type Database,
   type Tx,
 } from '@1minitman/db';
@@ -185,6 +187,19 @@ export const postgresMeetupsStore = (
   const as = <T>(memberId: string, run: (tx: Tx) => Promise<T>) =>
     withMemberTx(database, memberId, run);
 
+  /**
+   * P-1431 (0382, rule 11): the member's coarse location on their own check-in, in its own
+   * savepoint, so a refusal (no check-in, or one answered ok) never undoes the answer or the press.
+   */
+  const keepLocation = async (
+    tx: Tx,
+    memberId: string,
+    meetupId: string,
+    point: CoarsePoint | null,
+  ) => {
+    await setCheckinCoarseLocation(tx, { actorId: memberId, meetupId, point });
+  };
+
   const read = async (tx: Tx, meetupId: string) => {
     const [raw] = await rows<RawMeetup>(tx, meetupSql(meetupId));
     return raw ? toMeetup(raw) : null;
@@ -282,14 +297,32 @@ export const postgresMeetupsStore = (
         );
         return raw ? toRsvp(raw) : null;
       }),
-    answerCheckin: (memberId, meetupId, response) =>
-      as(memberId, (tx) => answerCheckin(tx, { actorId: memberId, meetupId, response })),
+    answerCheckin: (memberId, meetupId, response, location) =>
+      as(memberId, async (tx) => {
+        const answered = await answerCheckin(tx, { actorId: memberId, meetupId, response });
+        if (!answered.ok) return answered;
+        // P-1431: `ok` clears the location (no alert can follow); `need_help` keeps one sent.
+        if (response === 'ok') await keepLocation(tx, memberId, meetupId, null);
+        else if (location) await keepLocation(tx, memberId, meetupId, location);
+        return answered;
+      }),
     recordFeedback: (memberId, meetupId, feeling) =>
       as(memberId, (tx) => recordMeetupFeedback(tx, { actorId: memberId, meetupId, feeling })),
-    snoozeCheckin: (memberId, meetupId) =>
-      as(memberId, (tx) => snoozeCheckin(tx, { actorId: memberId, meetupId })),
+    snoozeCheckin: (memberId, meetupId, location) =>
+      as(memberId, async (tx) => {
+        const snoozed = await snoozeCheckin(tx, { actorId: memberId, meetupId });
+        if (snoozed.ok && location) await keepLocation(tx, memberId, meetupId, location);
+        return snoozed;
+      }),
     checkin: (memberId, meetupId) => as(memberId, (tx) => ownCheckin(tx, memberId, meetupId)),
-    raise: (input) => as(input.userId, (tx) => raiseEscalation(tx, input)),
+    raise: (input, location) =>
+      as(input.userId, async (tx) => {
+        const raised = await raiseEscalation(tx, input);
+        if (raised.ok && location && input.meetupId) {
+          await keepLocation(tx, input.userId, input.meetupId, location);
+        }
+        return raised;
+      }),
     proposal: (memberId, proposalId) =>
       as(memberId, async (tx) => {
         const [raw] = await rows<RawProposal>(

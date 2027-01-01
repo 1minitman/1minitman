@@ -32,6 +32,7 @@ const TCU = 'apps/api/src/modules/meetups/trusted-contacts.test.ts';
 const FBI = 'apps/api/src/modules/meetups/feedback.integration.test.ts';
 const MU = 'apps/api/src/modules/meetups/meetups.test.ts';
 const MSI = 'apps/api/src/modules/meetups/meetups-store.integration.test.ts';
+const CS382 = 'packages/db/src/change-set-0382.test.ts';
 const CON = 'packages/contracts/src/schemas/meetups.test.ts';
 const AEI = 'apps/api/src/modules/meetups/admin-events.integration.test.ts';
 const CS242 = 'packages/db/src/change-set-0242.test.ts';
@@ -99,9 +100,11 @@ const GATE_RULES: Record<number, Row> = {
     proof: [
       `${CJ} › rule 11 (P-0568): each active trusted contact gets one missed_checkin message, a contact still waiting for YES none; a second run adds nothing`,
       `${CJ} › rule 11: checkin.escalate: past respond_by with no answer, both alerted, one missed_checkin escalation each and a desk notice; an answered one and one still in time are left; a second run adds nothing`,
+      // P-1431 (TRX-1206, GAP-MOD13-03): the last coarse area the alert carries.
+      `${MSI} › P-1431 (rule 11): the coarse location on the member’s own check-in: snapped, replaced, kept by a snooze, need_help and help, cleared by ok; never failing the answer or the press`,
+      `${CS382} › rule 11: a precise point is stored snapped to the 0.01-degree grid, on the actor’s own check-in only`,
+      `${CS382} › rule 11: refused once answered ok; NULL clears it`,
     ],
-    pending:
-      "GAP-MOD13-03 (owner): the alert's last coarse area; nothing writes last_coarse_location until the owner rules how the coarse location reaches the server",
   },
   12: {
     proof: [
@@ -234,7 +237,6 @@ const GATE_RULES: Record<number, Row> = {
  * (GAP-…); the first word of the row's `pending`, before any colon.
  */
 const PENDING: Record<number, string> = {
-  11: 'GAP-MOD13-03',
   26: 'GAP-MOD13-06',
 };
 

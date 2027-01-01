@@ -104,7 +104,12 @@ export const mountMeetupsRoutes = (router: Router, deps: MeetupsRoutesDeps): Rou
   );
   router.openapi(meetupCheckinSnoozeRoute, async (c) =>
     c.json(
-      (await need().snoozeCheckin(currentMember(c).memberId, c.req.valid('param').id)) as never,
+      (await need().snoozeCheckin(
+        currentMember(c).memberId,
+        c.req.valid('param').id,
+        c.req.valid('json') as
+          { coarse_location?: { latitude: number; longitude: number } } | undefined,
+      )) as never,
       200,
     ),
   );

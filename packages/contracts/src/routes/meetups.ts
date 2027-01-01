@@ -7,6 +7,7 @@ import {
   MeetupCancelRequestSchema,
   MeetupCheckinRequestSchema,
   MeetupCheckinSchema,
+  MeetupCheckinSnoozeRequestSchema,
   MeetupDetailSchema,
   MeetupFeedbackRequestSchema,
   MeetupIdParamsSchema,
@@ -179,7 +180,7 @@ export const meetupCheckinRoute = createRoute({
   path: '/meetups/{id}/checkin',
   summary: 'Answer the safety check-in (EV5)',
   description:
-    '`ok` closes the check-in (rule 10); `need_help` raises a `need_help` escalation at once (rule 12). Once only: 409 `illegal_state` when already answered or cancelled.',
+    '`ok` closes the check-in (rule 10) and clears any coarse location kept on it; `need_help` raises a `need_help` escalation at once (rule 12). Optional `coarse_location`: snapped to about 1 km by the server and kept on this check-in only, shown to trusted contacts once it is alerted (rule 11, P-1431). Once only: 409 `illegal_state` when already answered or cancelled.',
   request: { params: MeetupIdParamsSchema, body: json(MeetupCheckinRequestSchema) },
   responses: {
     ...problemResponses(
@@ -199,8 +200,14 @@ export const meetupCheckinSnoozeRoute = createRoute({
   path: '/meetups/{id}/checkin/snooze',
   summary: '"Add 1 hour" (EV5)',
   description:
-    'Moves `due_at` and `respond_by` by `checkin.snooze_minutes` and counts one snooze, up to `checkin.max_snoozes` (rule 10). 409 `illegal_state` at the limit or once alerted.',
-  request: { params: MeetupIdParamsSchema },
+    'Moves `due_at` and `respond_by` by `checkin.snooze_minutes` and counts one snooze, up to `checkin.max_snoozes` (rule 10). Optional `coarse_location`, as for the answer (P-1431). 409 `illegal_state` at the limit or once alerted.',
+  request: {
+    params: MeetupIdParamsSchema,
+    body: {
+      content: { 'application/json': { schema: MeetupCheckinSnoozeRequestSchema } },
+      required: false,
+    },
+  },
   responses: {
     ...problemResponses(...memberGuardProblems(), 'not_found', 'rate_limited', 'illegal_state'),
     200: { description: 'The moved check-in.', content: body(MeetupCheckinSchema) },

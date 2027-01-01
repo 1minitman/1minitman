@@ -1,5 +1,5 @@
 import type { EntitlementResolver } from '@1minitman/entitlements';
-import type { MeetupRefusal, RaiseEscalationInput, RsvpAnswer } from '@1minitman/db';
+import type { CoarsePoint, MeetupRefusal, RaiseEscalationInput, RsvpAnswer } from '@1minitman/db';
 import { ProblemError } from '../../../platform/errors';
 import { assertMayPost } from '../../groups';
 import type {
@@ -364,9 +364,14 @@ export const createMeetups = (deps: MeetupsDeps) => {
   const answerCheckin = async (
     memberId: string,
     meetupId: string,
-    body: { response: 'ok' | 'need_help' },
+    body: { response: 'ok' | 'need_help'; coarse_location?: CoarsePoint | undefined },
   ) => {
-    const written = await deps.store.answerCheckin(memberId, meetupId, body.response);
+    const written = await deps.store.answerCheckin(
+      memberId,
+      meetupId,
+      body.response,
+      body.coarse_location ?? null,
+    );
     if (!written.ok) throw problemFor(written.refusal);
     return ownCheckin(memberId, meetupId);
   };
@@ -387,8 +392,16 @@ export const createMeetups = (deps: MeetupsDeps) => {
   };
 
   /** POST /v1/meetups/{id}/checkin/snooze (rule 10). */
-  const snoozeCheckin = async (memberId: string, meetupId: string) => {
-    const written = await deps.store.snoozeCheckin(memberId, meetupId);
+  const snoozeCheckin = async (
+    memberId: string,
+    meetupId: string,
+    body?: { coarse_location?: CoarsePoint | undefined },
+  ) => {
+    const written = await deps.store.snoozeCheckin(
+      memberId,
+      meetupId,
+      body?.coarse_location ?? null,
+    );
     if (!written.ok) throw problemFor(written.refusal);
     return ownCheckin(memberId, meetupId);
   };
@@ -409,14 +422,18 @@ export const createMeetups = (deps: MeetupsDeps) => {
       kind: 'need_help' | 'emergency_call';
       meetup_id?: string | undefined;
       client_id: string;
+      coarse_location?: CoarsePoint | undefined;
     },
   ) => {
-    const raised = await deps.store.raise({
-      userId: memberId,
-      kind: body.kind,
-      meetupId: body.meetup_id ?? null,
-      clientId: body.client_id,
-    });
+    const raised = await deps.store.raise(
+      {
+        userId: memberId,
+        kind: body.kind,
+        meetupId: body.meetup_id ?? null,
+        clientId: body.client_id,
+      },
+      body.coarse_location ?? null,
+    );
     if (!raised.ok) throw problemFor(raised.refusal);
     if (raised.value.created) await announce(raised.value.id);
     return { public_ref: raised.value.publicRef, status: raised.value.status };
