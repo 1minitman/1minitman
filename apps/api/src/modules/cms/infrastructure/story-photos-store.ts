@@ -1,4 +1,4 @@
-import { allowIdle, vendorIdleMs, type Database, type Tx } from '@1minitman/db';
+import type { Database, Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import { errorLabel, type Logger } from '../../../platform/logger';
@@ -210,104 +210,149 @@ export const createCmsStoryPhotoService = (deps: CmsStoryPhotoDeps): CmsStoryPho
       if (new Set(uploadIds).size !== uploadIds.length) {
         throw invalid([contentIssue('upload_ids', 'invalid', 'Each upload once')]);
       }
-      const copied: string[] = [];
-      try {
-        return await withAuditedAdminTx(database, context, async (tx, audit) => {
-          const story = await lockStory(tx, storyId, token);
-          const refused = storyIssues(story);
-          if (refused.length > 0) throw invalid(refused);
+      /**
+       * P-1394 (TRX-1169): every check the promotion makes, and its plan (the new items' ids and
+       * keys, and photo_ids), with nothing written. Run twice: before the copies, and again in the
+       * transaction that writes, which keeps the first plan's new ids (`reuse`, by upload).
+       */
+      const plan = async (tx: Tx, reuse?: ReadonlyMap<string, string>) => {
+        const story = await lockStory(tx, storyId, token);
+        const refused = storyIssues(story);
+        if (refused.length > 0) throw invalid(refused);
 
-          const uploads = (await tx.execute(sql`
+        const uploads = (await tx.execute(sql`
             SELECT id::text AS id, purpose, mime_type, scan_status, exif_stripped, bytes,
                    encode(sha256, 'hex') AS sha256, storage_key, attached_to_type,
                    attached_to_id::text AS attached_to_id
               FROM web_uploads WHERE id = ANY(${uuids(uploadIds)})
              ORDER BY id FOR UPDATE`)) as unknown as UploadRow[];
-          const byId = new Map(uploads.map((u) => [u.id, u]));
-          const issues: ContentIssue[] = [];
-          const onEach = (reason: string, message: string) =>
-            uploadIds.forEach((_, i) =>
-              issues.push(contentIssue(`upload_ids.${i}`, reason, message)),
-            );
-          uploadIds.forEach((id, i) => {
-            const issue = uploadIssue(byId.get(id), `upload_ids.${i}`);
-            if (issue) issues.push(issue);
-          });
-          if (issues.length > 0) throw invalid(issues);
+        const byId = new Map(uploads.map((u) => [u.id, u]));
+        const issues: ContentIssue[] = [];
+        const onEach = (reason: string, message: string) =>
+          uploadIds.forEach((_, i) =>
+            issues.push(contentIssue(`upload_ids.${i}`, reason, message)),
+          );
+        uploadIds.forEach((id, i) => {
+          const issue = uploadIssue(byId.get(id), `upload_ids.${i}`);
+          if (issue) issues.push(issue);
+        });
+        if (issues.length > 0) throw invalid(issues);
 
-          // Rule a: one share, whose partners' consents belong to this story or to none yet.
-          const shares = new Set(uploads.map((u) => u.attached_to_id!));
-          if (shares.size > 1) {
-            onEach('upload_other_story', 'The photos come from more than one share');
-            throw invalid(issues);
-          }
-          const share = [...shares][0]!;
-          const consents = (await tx.execute(sql`
+        // Rule a: one share, whose partners' consents belong to this story or to none yet.
+        const shares = new Set(uploads.map((u) => u.attached_to_id!));
+        if (shares.size > 1) {
+          onEach('upload_other_story', 'The photos come from more than one share');
+          throw invalid(issues);
+        }
+        const share = [...shares][0]!;
+        const consents = (await tx.execute(sql`
             SELECT submission_id::text AS submission_id, story_id::text AS story_id,
                    withdrawn_at, user_id::text AS user_id
               FROM story_consents
              WHERE submission_id = ${share}::uuid OR story_id = ${storyId}::uuid
              ORDER BY id FOR UPDATE`)) as unknown as {
-            submission_id: string | null;
-            story_id: string | null;
-            withdrawn_at: unknown;
-            user_id: string | null;
-          }[];
-          const own = consents.filter((c) => c.submission_id === share);
-          const elsewhere =
-            own.length === 0 ||
-            own.some((c) => c.story_id !== null && c.story_id !== storyId) ||
-            consents.some((c) => c.story_id === storyId && c.submission_id !== share);
-          // An upload promoted already for another story is not this story's either.
-          const promoted = (await tx.execute(sql`
+          submission_id: string | null;
+          story_id: string | null;
+          withdrawn_at: unknown;
+          user_id: string | null;
+        }[];
+        const own = consents.filter((c) => c.submission_id === share);
+        const elsewhere =
+          own.length === 0 ||
+          own.some((c) => c.story_id !== null && c.story_id !== storyId) ||
+          consents.some((c) => c.story_id === storyId && c.submission_id !== share);
+        // An upload promoted already for another story is not this story's either.
+        const promoted = (await tx.execute(sql`
             SELECT id::text AS id, source_upload_id::text AS upload_id,
                    source_story_id::text AS story_id
               FROM media_library WHERE source_upload_id = ANY(${uuids(uploadIds)})
              FOR UPDATE`)) as unknown as {
-            id: string;
-            upload_id: string;
-            story_id: string | null;
-          }[];
-          if (elsewhere || promoted.some((p) => p.story_id !== storyId)) {
-            onEach('upload_other_story', "Not a photo of this story's share");
-            throw invalid(issues);
-          }
-          if (own.some((c) => c.withdrawn_at !== null && c.withdrawn_at !== undefined)) {
-            onEach('upload_consent_withdrawn', 'A partner withdrew or declined');
-            throw invalid(issues);
-          }
-          const [hold] = (await tx.execute(sql`
+          id: string;
+          upload_id: string;
+          story_id: string | null;
+        }[];
+        if (elsewhere || promoted.some((p) => p.story_id !== storyId)) {
+          onEach('upload_other_story', "Not a photo of this story's share");
+          throw invalid(issues);
+        }
+        if (own.some((c) => c.withdrawn_at !== null && c.withdrawn_at !== undefined)) {
+          onEach('upload_consent_withdrawn', 'A partner withdrew or declined');
+          throw invalid(issues);
+        }
+        const [hold] = (await tx.execute(sql`
             SELECT has_legal_hold('contact_submission', ${share}::uuid)
                 OR EXISTS (SELECT 1 FROM story_consents c
                             WHERE c.submission_id = ${share}::uuid AND c.user_id IS NOT NULL
                               AND has_legal_hold('user', c.user_id)) AS held`)) as unknown as {
-            held: boolean;
-          }[];
-          if (hold?.held) {
-            onEach('upload_held', 'A legal hold covers the share');
-            throw invalid(issues);
-          }
+          held: boolean;
+        }[];
+        if (hold?.held) {
+          onEach('upload_held', 'A legal hold covers the share');
+          throw invalid(issues);
+        }
 
-          // The new items' ids, then photo_ids: the story's own first, the new ones after.
-          const existing = new Map(promoted.map((p) => [p.upload_id, p.id]));
-          const fresh: { upload: UploadRow; id: string }[] = [];
-          for (const id of uploadIds) {
-            if (existing.has(id)) continue;
-            const [made] = (await tx.execute(sql`SELECT uuid_v7()::text AS id`)) as unknown as {
-              id: string;
-            }[];
-            fresh.push({ upload: byId.get(id)!, id: made!.id });
-          }
-          const mediaIds = uploadIds.map(
-            (id) => existing.get(id) ?? fresh.find((f) => f.upload.id === id)!.id,
+        // The new items' ids, then photo_ids: the story's own first, the new ones after.
+        const existing = new Map(promoted.map((p) => [p.upload_id, p.id]));
+        const fresh: { upload: UploadRow; id: string }[] = [];
+        for (const id of uploadIds) {
+          if (existing.has(id)) continue;
+          const kept = reuse?.get(id);
+          const [made] = kept
+            ? [{ id: kept }]
+            : ((await tx.execute(sql`SELECT uuid_v7()::text AS id`)) as unknown as {
+                id: string;
+              }[]);
+          fresh.push({ upload: byId.get(id)!, id: made!.id });
+        }
+        const mediaIds = uploadIds.map(
+          (id) => existing.get(id) ?? fresh.find((f) => f.upload.id === id)!.id,
+        );
+        const before = photoIdsOf(story);
+        const photoIds = [...before, ...mediaIds.filter((id) => !before.includes(id))];
+        if (photoIds.length > MAX_PHOTOS) {
+          throw invalid([
+            contentIssue('upload_ids', 'too_many_photos', 'A story shows at most 3 photos'),
+          ]);
+        }
+
+        const keys = new Map(
+          fresh.map((f) => [
+            f.id,
+            cmsMediaKey(f.id, `story-photo-${photoIds.indexOf(f.id) + 1}.jpg`),
+          ]),
+        );
+        return { story, share, fresh, mediaIds, before, photoIds, keys };
+      };
+      const copied: string[] = [];
+      try {
+        // The copies run with no transaction open (P-1394, TRX-1169; coordinator, 1 Jan 2027). The
+        // first plan writes nothing, so it needs no transaction either: each read runs on its own
+        // (MOD-01 rule 37 asks an audited transaction of writes; the second plan, which writes,
+        // runs in one).
+        const first = await plan(database.db as unknown as Tx);
+        for (const { upload, id } of first.fresh) {
+          const key = first.keys.get(id)!;
+          // Listed first: a copy that fails half-way is deleted too (a missing object is fine).
+          copied.push(key);
+          await storage().copy(
+            { bucket: 'quarantine', key: upload.storage_key },
+            { bucket: 'quarantine', key },
           );
-          const before = photoIdsOf(story);
-          const photoIds = [...before, ...mediaIds.filter((id) => !before.includes(id))];
-          if (photoIds.length > MAX_PHOTOS) {
-            throw invalid([
-              contentIssue('upload_ids', 'too_many_photos', 'A story shows at most 3 photos'),
-            ]);
+        }
+        return await withAuditedAdminTx(database, context, async (tx, audit) => {
+          const again = await plan(tx, new Map(first.fresh.map((f) => [f.upload.id, f.id])));
+          // What was copied is what is written: a story or share that changed meanwhile is refused,
+          // and the copies are discarded below.
+          if (
+            JSON.stringify(again.photoIds) !== JSON.stringify(first.photoIds) ||
+            JSON.stringify(again.fresh.map((f) => f.id)) !==
+              JSON.stringify(first.fresh.map((f) => f.id))
+          ) {
+            throw new ProblemError('illegal_state', {
+              detail: 'The story changed while its photos were copied; try again.',
+            });
           }
+          const { story, share, fresh, mediaIds, before, photoIds, keys } = again;
 
           // Rule a: the share's consents now belong to this story.
           await tx.execute(sql`
@@ -315,17 +360,8 @@ export const createCmsStoryPhotoService = (deps: CmsStoryPhotoDeps): CmsStoryPho
              WHERE submission_id = ${share}::uuid AND story_id IS NULL`);
 
           const consentRef = String(story.consent_ref);
-          // P-1390: each photo is copied in R2 inside this transaction, one copy between two
-          // statements; P-1394 moves the copies out of it.
-          await allowIdle(tx, vendorIdleMs('vendors.r2.timeout_ms'), 'story photo copies in R2');
           for (const { upload, id } of fresh) {
-            const key = cmsMediaKey(id, `story-photo-${photoIds.indexOf(id) + 1}.jpg`);
-            // Listed first: a copy that fails half-way is deleted too (a missing object is fine).
-            copied.push(key);
-            await storage().copy(
-              { bucket: 'quarantine', key: upload.storage_key },
-              { bucket: 'quarantine', key },
-            );
+            const key = keys.get(id)!;
             await tx.execute(sql`
               INSERT INTO media_library (id, storage_key, kind, mime_type, bytes, sha256, status,
                                          alt_text_key, decorative, licence, licence_ref,
@@ -369,8 +405,9 @@ export const createCmsStoryPhotoService = (deps: CmsStoryPhotoDeps): CmsStoryPho
       }
     },
 
-    unpromote: (context, storyId, mediaId, token) =>
-      withAuditedAdminTx(database, context, async (tx, audit) => {
+    async unpromote(context, storyId, mediaId, token) {
+      const store = storage();
+      const done = await withAuditedAdminTx(database, context, async (tx, audit) => {
         const story = await lockStory(tx, storyId, token);
         // Rule f: only before the story was ever published (its page may have shown the photo).
         if (
@@ -398,7 +435,6 @@ export const createCmsStoryPhotoService = (deps: CmsStoryPhotoDeps): CmsStoryPho
             detail: 'Other content names this photo.',
           });
         }
-        const store = storage();
         const before = photoIdsOf(story);
         const photoIds = before.filter((id) => id !== mediaId);
         let after = story;
@@ -414,19 +450,35 @@ export const createCmsStoryPhotoService = (deps: CmsStoryPhotoDeps): CmsStoryPho
           after: { photo_ids: photoIds, media_id: null, upload_id: item.upload_id },
           plain: ['photo_ids', 'media_id', 'upload_id'],
         });
-        // Last, so a storage failure rolls the row back for another try; a missing object is
-        // deleted already. P-1390: the deletes run back to back inside this transaction; P-1394
-        // moves them after it.
-        await allowIdle(
-          tx,
-          vendorIdleMs('vendors.r2.timeout_ms', 1 + renditionKeys(item.renditions).length),
-          'story photo deletes in R2',
-        );
-        await store.delete({ bucket: 'quarantine', key: item.storage_key });
-        for (const key of renditionKeys(item.renditions)) {
-          await store.delete({ bucket: 'variants', key });
+        // P-1394 (TRX-1169; coordinator, 1 Jan 2027): the objects are deleted after this commits,
+        // so no transaction waits on R2; each is recorded here first, so a delete that fails is
+        // retried by the worker (retention.purge) until it goes, with an alert past three tries.
+        const objects: { bucket: 'quarantine' | 'variants'; key: string }[] = [
+          { bucket: 'quarantine', key: item.storage_key },
+          ...renditionKeys(item.renditions).map((key) => ({ bucket: 'variants' as const, key })),
+        ];
+        for (const object of objects) {
+          await tx.execute(sql`
+            INSERT INTO media_object_deletions (bucket, storage_key, source)
+            VALUES (${object.bucket}, ${object.key}, 'story_photo_unpromote')
+            ON CONFLICT (bucket, storage_key) DO NOTHING`);
         }
-        return serialise(after);
-      }),
+        return { story: serialise(after), objects };
+      });
+      // A missing object counts as deleted. A failure leaves its row for the worker's retry.
+      for (const object of done.objects) {
+        try {
+          await store.delete({ bucket: object.bucket, key: object.key });
+          await database.db.execute(sql`
+            DELETE FROM media_object_deletions
+             WHERE bucket = ${object.bucket} AND storage_key = ${object.key}`);
+        } catch (error) {
+          deps.logger.warn('a story photo object was not deleted; the worker retries it', {
+            error: errorLabel(error),
+          });
+        }
+      }
+      return done.story;
+    },
   };
 };

@@ -3,4 +3,4 @@
 // the command again.
 
 /** The newest migration file this code knows, as `schema_migrations.name` records it. */
-export const LATEST_MIGRATION = '0372_notification_opened.sql';
+export const LATEST_MIGRATION = '0373_media_object_deletions.sql';

@@ -42,6 +42,11 @@ import { keyedEpisodes, shareOver, type KeyedMinute } from './slo-evaluate';
 //   Only a refused request whose event id parses is stored (apps/api/src/platform/webhooks/
 //   intake.ts), once per provider and event id, so this can undercount.
 //
+// P-1394 (0373, TRX-1169), priority 1, to the super admins:
+//
+// - `media.deletes_failing`: a storage object listed in `media_object_deletions` whose delete
+//   `retention.purge` has tried three times or more. Once per episode, keyed by the oldest row.
+//
 // The rate and the spike are once per key and episode, as `slo.evaluate` (`keyedEpisodes`): each
 // window ends at the start of the current minute, and the episode is named by the first minute
 // whose window held the rule.
@@ -52,6 +57,10 @@ export const DEFAULT_PARTITION_TYPE = 'db.default_partition';
 export const BADGE_SLA_TYPE = 'badge.sla_at_risk';
 export const NOTIFICATION_FAILURE_TYPE = 'notifications.failure_rate';
 export const SIGNATURE_SPIKE_TYPE = 'webhooks.signature_spike';
+/** P-1394 (0373, TRX-1169): a storage object whose delete keeps failing. */
+export const MEDIA_DELETES_FAILING_TYPE = 'media.deletes_failing';
+/** Failed retries before the alert: about three `retention.purge` runs. */
+export const MEDIA_DELETE_ALERT_ATTEMPTS = 3;
 /** Who reviews Black Badge applications (A12; 0001 admin_permissions). */
 export const BADGE_REVIEW_PERMISSION = 'badges.review';
 
@@ -246,6 +255,32 @@ export const checkSignatureSpikes = async (
   return { providers, notified };
 };
 
+/**
+ * P-1394 (0373, TRX-1169; coordinator, 1 Jan 2027): objects listed in `media_object_deletions`
+ * whose delete `retention.purge` has tried `MEDIA_DELETE_ALERT_ATTEMPTS` times or more, raised to
+ * the super admins at priority 1. Once per episode: the key names the oldest such row, so a
+ * failure that lasts is raised once, and a new one after the list cleared is raised again. Title:
+ * the count; link: the Jobs page (A31), where `retention.purge` runs. Never a key or a bucket.
+ */
+export const checkMediaDeletesFailing = async (
+  sql: QuerySql,
+  { attempts = MEDIA_DELETE_ALERT_ATTEMPTS }: { attempts?: number } = {},
+): Promise<{ failing: number; notified: number }> => {
+  const [row] = await sql<{ failing: number; oldest: string | null }[]>`
+    SELECT count(*)::int AS failing,
+           (array_agg(id::text ORDER BY requested_at, id))[1] AS oldest
+      FROM media_object_deletions WHERE attempts >= ${attempts}`;
+  const failing = Number(row?.failing ?? 0);
+  if (failing === 0 || !row?.oldest) return { failing: 0, notified: 0 };
+  const notified = await notifySuperAdmins(sql, {
+    type: MEDIA_DELETES_FAILING_TYPE,
+    title: String(failing),
+    link: ADMIN_NOTICE_LINKS.jobs(),
+    dedupeKey: `${MEDIA_DELETES_FAILING_TYPE}:${row.oldest}`,
+  });
+  return { failing, notified };
+};
+
 export const opsChecks = defineJob({
   name: OPS_CHECKS_JOB,
   async handle(_payload, { database, logger }) {
@@ -255,19 +290,22 @@ export const opsChecks = defineJob({
     const badges = await checkBadgeSla(database.sql, settings);
     const failures = await checkNotificationFailures(database.sql, settings);
     const signatures = await checkSignatureSpikes(database.sql, settings);
+    const deletes = await checkMediaDeletesFailing(database.sql);
     const outcome = {
       mfaGaps: mfa.gaps,
       defaultPartitions: partitions.tables,
       badgesAtRisk: badges.applications.length,
       failingChannels: [...failures.channels.keys()],
       signatureSpikes: [...signatures.providers.keys()],
+      mediaDeletesFailing: deletes.failing,
     };
     const found =
       mfa.gaps > 0 ||
       partitions.tables.length > 0 ||
       badges.applications.length > 0 ||
       failures.channels.size > 0 ||
-      signatures.providers.size > 0;
+      signatures.providers.size > 0 ||
+      deletes.failing > 0;
     if (found) logger.warn('ops checks found rows', outcome);
     else logger.info('ops checks clean', outcome);
   },

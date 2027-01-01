@@ -134,7 +134,7 @@ export const adminTemplateTestSendRoute = createRoute({
   path: '/templates/{code}/test-send',
   summary: 'E-mail a test of a template to yourself',
   description:
-    'Renders the e-mail in one locale and sends it at once to the calling admin\'s own address, subject "[TEST] …" ([ADM A25]). No field or header names the recipient. Not through the outbox: no notification row, preferences or suppression. The template must list `email`, and every part must render, else 422. Push and SMS test sends wait for GAP-MOD11-02; no rate limit yet (GAP-MOD11-21). Audited as `template.test_send`.',
+    'Renders the e-mail in one locale and sends it at once to the calling admin\'s own address, subject "[TEST] …" ([ADM A25]). No field or header names the recipient. Not through the outbox: no notification row, preferences or suppression. The template must list `email`, and every part must render, else 422. Push and SMS test sends wait for GAP-MOD11-02; no rate limit yet (GAP-MOD11-21). Audited as `template.test_send` before the send; a send the vendor refuses (502) adds `template.test_send_failed` (TRX-1169).',
   request: {
     params: AdminTemplateCodeParamsSchema,
     headers: IdempotencyHeadersSchema,

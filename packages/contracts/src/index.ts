@@ -70,6 +70,7 @@ export * from './schemas/admin-queue-counts';
 export * from './schemas/admin-overview';
 export * from './schemas/announcements';
 export * from './schemas/push-tokens';
+export * from './schemas/push-data';
 export * from './schemas/notification-preferences';
 export * from './schemas/activity';
 export * from './schemas/platform-admin';

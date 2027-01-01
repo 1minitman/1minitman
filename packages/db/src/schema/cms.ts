@@ -867,6 +867,31 @@ export const waitlistUnsubscribeTokens = pgTable('waitlist_unsubscribe_tokens', 
   expiresAt: timestamp('expires_at', TIMESTAMPTZ).notNull(),
 });
 
+/** `media_object_deletions.bucket` CHECK (0373, P-1394). */
+export const MEDIA_OBJECT_DELETIONS_BUCKET = ['quarantine', 'originals', 'variants'] as const;
+export type MediaObjectDeletionBucket = (typeof MEDIA_OBJECT_DELETIONS_BUCKET)[number];
+
+/** `media_object_deletions.source` CHECK (0373): what asked for the delete. */
+export const MEDIA_OBJECT_DELETIONS_SOURCE = ['story_photo_unpromote'] as const;
+export type MediaObjectDeletionSource = (typeof MEDIA_OBJECT_DELETIONS_SOURCE)[number];
+
+/**
+ * `media_object_deletions` (0373, P-1394, TRX-1169): storage objects to delete after the
+ * transaction that dropped their row; a row goes once its object is gone. `retention.purge` retries
+ * the rest, counting `attempts`; `ops.checks` alerts at three. Admin API and worker only.
+ */
+export const mediaObjectDeletions = pgTable('media_object_deletions', {
+  id: uuid('id')
+    .primaryKey()
+    .default(sql`uuid_v7()`),
+  bucket: text().$type<MediaObjectDeletionBucket>().notNull(),
+  storageKey: text('storage_key').notNull(),
+  source: text().$type<MediaObjectDeletionSource>().notNull(),
+  requestedAt: timestamp('requested_at', TIMESTAMPTZ).notNull().defaultNow(),
+  attempts: integer().notNull().default(0),
+  lastAttemptAt: timestamp('last_attempt_at', TIMESTAMPTZ),
+});
+
 /** `web_redirects_daily.event` CHECK [SQL]. */
 export const WEB_REDIRECTS_DAILY_EVENT = ['store_redirect', 'qr_scan'] as const;
 export type WebRedirectsDailyEvent = (typeof WEB_REDIRECTS_DAILY_EVENT)[number];

@@ -116,6 +116,10 @@ export interface CmsMediaCounts {
   purgedAbandoned: number;
   /** GAP-MOD15-33: uploads left uploading or rejected past their hours but named by content. */
   keptAttached: number;
+  /** P-1394 (0373): objects listed in media_object_deletions deleted this run, their rows gone. */
+  retriedDeleted: number;
+  /** P-1394: listed objects whose delete failed again this run (their attempts counted). */
+  retryFailed: number;
 }
 
 export interface CmsMediaOptions {
@@ -126,6 +130,11 @@ export interface CmsMediaOptions {
   deleteTimeoutMs?: number;
   /** Tests only: consider these library items and no others (the suites share a database). */
   onlyMediaIds?: readonly string[];
+  /**
+   * Tests only: retry these media_object_deletions rows and no others. With `onlyMediaIds` given
+   * and this absent, no listed object is retried.
+   */
+  onlyDeletionIds?: readonly string[];
   /** GAP-MOD15-34: the website deployer whose CDN copy is purged; absent, none is. */
   site?: SiteDeployer;
 }
@@ -288,6 +297,7 @@ export const purgeCmsMedia = async (
     batchSize = CMS_MEDIA_BATCH,
     deleteTimeoutMs = EVIDENCE_DELETE_TIMEOUT_MS,
     onlyMediaIds,
+    onlyDeletionIds,
     site,
   }: CmsMediaOptions = {},
 ): Promise<CmsMediaCounts> => {
@@ -311,6 +321,8 @@ export const purgeCmsMedia = async (
     keptLive: 0,
     purgedAbandoned: 0,
     keptAttached: 0,
+    retriedDeleted: 0,
+    retryFailed: 0,
   };
 
   // A withdrawn story's photo stage 1 left unarchived is archived first, due or not, so it is no
@@ -353,6 +365,46 @@ export const purgeCmsMedia = async (
     if (batch === 0 || due.length < batchSize) break;
   }
 
+  // P-1394 (0373, TRX-1169): objects whose delete failed after their row's transaction (a story
+  // photo unpromoted in the console) are tried again, one at a time and each bounded; a deleted one
+  // (a missing object counts) loses its row, a failed one counts an attempt. No transaction is open
+  // while storage is called. ops.checks alerts while one has failed three times or more.
+  const deletionScope =
+    onlyMediaIds && !onlyDeletionIds
+      ? sql`false`
+      : onlyDeletionIds
+        ? sql`d.id = ANY (${uuidLiteral(onlyDeletionIds)}::uuid[])`
+        : sql`true`;
+  const listed = (await database.db.execute(sql`
+    SELECT d.id::text AS id, d.bucket, d.storage_key FROM media_object_deletions d
+     WHERE ${deletionScope}
+     ORDER BY d.last_attempt_at NULLS FIRST, d.requested_at, d.id
+     LIMIT ${batchSize}`)) as unknown as {
+    id: string;
+    bucket: keyof MediaTargets;
+    storage_key: string;
+  }[];
+  for (const object of listed) {
+    if (signal?.aborted) break;
+    try {
+      await bounded(
+        (bound) => deleteObject(targets[object.bucket], object.storage_key, { signal: bound }),
+        deleteTimeoutMs,
+        signal,
+      );
+      await database.db.execute(
+        sql`DELETE FROM media_object_deletions WHERE id = ${object.id}::uuid`,
+      );
+      counts.retriedDeleted += 1;
+    } catch {
+      await database.db.execute(sql`
+        UPDATE media_object_deletions
+           SET attempts = attempts + 1, last_attempt_at = now()
+         WHERE id = ${object.id}::uuid`);
+      counts.retryFailed += 1;
+    }
+  }
+
   const [row] = (await database.db.execute(sql`
     SELECT count(*) FILTER (WHERE ${withdrawnDue(hours)} AND ${HELD})::int AS held,
            count(*) FILTER (WHERE ${archivedDue(days)} AND ${LIVE})::int AS kept_live,
@@ -375,7 +427,10 @@ export interface CmsMediaPartDeps {
   /** GAP-MOD15-34 (P-1128): the website deployer, read at run time; absent, no CDN purge. */
   site?: SiteDeployerSource;
   /** Tests only. */
-  options?: Pick<CmsMediaOptions, 'batchSize' | 'deleteTimeoutMs' | 'onlyMediaIds'>;
+  options?: Pick<
+    CmsMediaOptions,
+    'batchSize' | 'deleteTimeoutMs' | 'onlyMediaIds' | 'onlyDeletionIds'
+  >;
 }
 
 /**

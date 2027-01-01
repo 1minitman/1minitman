@@ -1,4 +1,4 @@
-import { allowIdle, vendorIdleMs, type Database } from '@1minitman/db';
+import type { Database, Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
 import { ProblemError } from '../../../platform/errors';
@@ -81,6 +81,39 @@ export const matchesScan = async (
   return digest.outcome === 'hashed' && digest.bytes === bytes && digest.sha256 === recorded.sha256;
 };
 
+interface CvRow {
+  reference: string;
+  storage_key: string | null;
+  mime_type: string | null;
+  scan_status: string | null;
+  bytes: number | null;
+  sha256: string | null;
+}
+
+/** The application's CV: its reference, where it is stored, and what its scan recorded. */
+const cvRow = async (db: Pick<Tx, 'execute'>, id: string): Promise<CvRow> => {
+  const [row] = (await db.execute(sql`
+    SELECT a.reference, u.storage_key, u.mime_type, u.scan_status, u.bytes,
+           encode(u.sha256, 'hex') AS sha256
+      FROM job_applications a LEFT JOIN web_uploads u ON u.id = a.cv_upload_id
+     WHERE a.id = ${id}::uuid`)) as unknown as CvRow[];
+  if (!row) throw new ProblemError('not_found');
+  return row;
+};
+
+/** A CV that may be opened: stored, and clean by its scan; else 409 media_not_ready. */
+const cvReady = (row: CvRow): CvRow & { storage_key: string } => {
+  if (!row.storage_key || row.scan_status !== 'clean') {
+    throw new ProblemError('media_not_ready', {
+      detail:
+        row.scan_status === 'pending'
+          ? 'The CV has not been scanned; until the real scanner runs it stays closed (GAP-MOD14-37).'
+          : 'The CV did not pass its scan.',
+    });
+  }
+  return row as CvRow & { storage_key: string };
+};
+
 export const postgresApplicationsStore = (
   database: Database,
   storage: ObjectStorage | null,
@@ -149,34 +182,24 @@ export const postgresApplicationsStore = (
     async openCv(context, id) {
       if (!storage) throw new ProblemError('dependency_unavailable');
       const seconds = linkSeconds ? await linkSeconds() : DEFAULT_DOWNLOAD_URL_SECONDS;
+      // P-1394 (TRX-1169; coordinator, 1 Jan 2027): the stored object is read from R2 (HEAD, then a
+      // GET it hashes) with no transaction open. P-1053: it must still be the file the scan passed,
+      // its size and SHA-256 as recorded with the clean mark, or nothing is signed.
+      const checked = cvReady(await cvRow(database.db, id));
+      if (!(await matchesScan(storage, checked.storage_key, checked))) {
+        throw new ProblemError('media_not_ready', {
+          detail: 'The stored CV is not the file that was scanned; it stays closed.',
+        });
+      }
       return withAuditedAdminTx(database, context, async (tx, audit) => {
-        const [row] = (await tx.execute(sql`
-          SELECT a.reference, u.storage_key, u.mime_type, u.scan_status, u.bytes,
-                 encode(u.sha256, 'hex') AS sha256
-            FROM job_applications a LEFT JOIN web_uploads u ON u.id = a.cv_upload_id
-           WHERE a.id = ${id}::uuid`)) as unknown as {
-          reference: string;
-          storage_key: string | null;
-          mime_type: string | null;
-          scan_status: string | null;
-          bytes: number | null;
-          sha256: string | null;
-        }[];
-        if (!row) throw new ProblemError('not_found');
-        if (!row.storage_key || row.scan_status !== 'clean') {
-          throw new ProblemError('media_not_ready', {
-            detail:
-              row.scan_status === 'pending'
-                ? 'The CV has not been scanned; until the real scanner runs it stays closed (GAP-MOD14-37).'
-                : 'The CV did not pass its scan.',
-          });
-        }
-        // P-1053: the stored object must still be the file the scan passed, its size and SHA-256
-        // as recorded with the clean mark, or nothing is signed.
-        // P-1390: the check reads the object from R2 (HEAD, then a GET it hashes) inside this
-        // transaction; P-1394 moves it before the transaction.
-        await allowIdle(tx, vendorIdleMs('vendors.r2.digest_timeout_ms', 2), 'CV digest from R2');
-        if (!(await matchesScan(storage, row.storage_key, row))) {
+        // The row again, in the transaction that audits the opening: what was hashed is what is
+        // signed, or the CV stays closed.
+        const row = cvReady(await cvRow(tx, id));
+        if (
+          row.storage_key !== checked.storage_key ||
+          row.sha256 !== checked.sha256 ||
+          Number(row.bytes) !== Number(checked.bytes)
+        ) {
           throw new ProblemError('media_not_ready', {
             detail: 'The stored CV is not the file that was scanned; it stays closed.',
           });

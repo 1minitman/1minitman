@@ -75,6 +75,21 @@ describe('createExpoPushSender', () => {
     ]);
   });
 
+  test("channel and interruption level: Expo's wire names; nested data passes as is (GAP-STD18-01)", async () => {
+    const vendor = stand(ok);
+    const data = { v: 1, deep_link: 'D9-Chat', target: { conversation_id: 'c1' }, silent: false };
+    await createExpoPushSender({ fetch: vendor.fetch }).send([
+      { to: token(1), data, channelId: 'msgs', interruptionLevel: 'timeSensitive' },
+      { to: token(2), interruptionLevel: 'passive' },
+      { to: token(3), interruptionLevel: 'active' },
+    ]);
+    expect(vendor.calls[0]!.body).toEqual([
+      { to: token(1), data, channelId: 'msgs', interruptionLevel: 'time-sensitive' },
+      { to: token(2), interruptionLevel: 'passive' },
+      { to: token(3), interruptionLevel: 'active' },
+    ]);
+  });
+
   test('the access token, when set, goes as a bearer token; a base URL loses its slash', async () => {
     const vendor = stand(ok);
     await createExpoPushSender({

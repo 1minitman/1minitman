@@ -92,6 +92,12 @@ BEGIN
       'The member and public API reads publish snapshots of published items whose publication is public, by entity type: help_articles (MOD-14 member help, #530). Each later public route adds its type in its own migration. TRX-341, migration 0155.';
   END IF;
 END $$;
+-- Storage objects to delete after their row's transaction (migration 0373, P-1394, TRX-1169): the
+-- admin API records them and clears the ones it deleted at once; the worker retries the rest. The
+-- member API reaches nothing (RLS forced, no policy; and no grant).
+REVOKE ALL ON media_object_deletions FROM app_api, app_admin_api, app_worker;
+GRANT SELECT, INSERT, DELETE ON media_object_deletions TO app_admin_api;
+GRANT SELECT, UPDATE, DELETE ON media_object_deletions TO app_worker;
 -- An admin's own test destinations (migration 0033, GAP-MOD11-02).
 REVOKE ALL ON admin_test_destinations FROM app_api;
 -- Member e-mail unsubscribe links (migration 0192, P-0560): token hashes are reached only through
