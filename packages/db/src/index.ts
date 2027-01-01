@@ -66,6 +66,7 @@ export {
   sendablePushTokens,
 } from './push-tokens';
 export type { PushOutcome, PushTokenRecord, RegisterPushTokenInput } from './push-tokens';
+export { markNotificationOpened } from './notification-opened';
 export { pushBadgeCount, unreadActivitySql, unreadChatsSql } from './unread-badge';
 export {
   INTERNAL_EVENT_PREFIXES,

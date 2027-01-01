@@ -155,6 +155,7 @@ import {
   mountAnnouncementAdminRoutes,
   mountAnnouncementMemberRoutes,
   mountPushTokenMemberRoutes,
+  mountNotificationMemberRoutes,
   mountPreferenceMemberRoutes,
   mountEmailUnsubscribeRoutes,
   mountTemplateAdminRoutes,
@@ -165,6 +166,7 @@ import {
   type AnnouncementRepository,
   type MemberAnnouncements,
   type MemberPushTokens,
+  type MemberNotificationOpens,
   type MemberPreferences,
   type EmailUnsubscribe,
   type MemberActivity,
@@ -841,6 +843,8 @@ export interface SurfaceDeps {
   /** MOD-11-API-05c-b: the member's announcements. Absent, both routes answer 503. */
   memberAnnouncements?: MemberAnnouncements;
   memberPushTokens?: MemberPushTokens;
+  /** P-1384 (GAP-STD18-04): a tap on a push. Absent, the route answers 503. */
+  memberNotificationOpens?: MemberNotificationOpens;
   /**
    * MOD-11-API-03: NT1 preferences and the D16 inbox; `inboxChanged` refreshes the member's other
    * devices after read-all and never throws. Absent, the routes answer 503.
@@ -1209,6 +1213,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountPushTokenMemberRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberPushTokens ? { pushTokens: deps.memberPushTokens } : {}),
+    });
+    mountNotificationMemberRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.memberNotificationOpens ? { opens: deps.memberNotificationOpens } : {}),
     });
     mountPreferenceMemberRoutes(router, {
       guards: deps.auth.member,
