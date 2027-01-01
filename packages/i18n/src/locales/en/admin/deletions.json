@@ -1,0 +1,7 @@
+{
+  "admin.deletions.state_scheduled": "Scheduled",
+  "admin.deletions.state_cancelled": "Cancelled",
+  "admin.deletions.state_failed": "Failed",
+  "admin.deletions.state_erasing": "Rows erased, files still to delete: {count}",
+  "admin.deletions.state_complete": "Deleted"
+}
