@@ -8,7 +8,10 @@ locals {
 
   # The static apps on Cloudflare Pages (MOD-00-OPS-04). CI derives the same project names from
   # the environment name (1minitman-<env>-<app>), so the names are fixed here, not inputs.
-  pages_apps = ["site", "admin", "web"]
+  # site-preview (P-1444, TRX-1203, TRX-1219) is the CMS preview project: the site's templates with
+  # server output, rendering a draft from its signed token. Staging only; production's preview
+  # waits for the owner.
+  pages_apps = ["site", "admin", "web", "site-preview"]
   pages_zone_names = toset([
     for app, host in var.pages_hosts : coalesce(host.zone_name, var.zone_name)
   ])
@@ -57,6 +60,11 @@ locals {
   admin_console_origin = module.pages.origins["admin"][0]
   public_site_url      = module.pages.origins["site"][0]
   public_api_url       = "https://${var.api_hostname}"
+  # A28's preview links open <this>/preview/{token} (P-1442, TRX-1217).
+  cms_preview_origin = module.pages.origins["site-preview"][0]
+  # The browser origins the API answers: every app but the preview project, which reads the API
+  # server-side only (TRX-1203), so it never needs CORS.
+  browser_origins = flatten([for app, origins in module.pages.origins : origins if app != "site-preview"])
 }
 
 # The api and worker services on Railway, EU West (MOD-00-OPS-02). Only plain values are set
@@ -91,9 +99,11 @@ module "railway" {
       ADMIN_CONSOLE_ORIGIN = local.admin_console_origin
       PUBLIC_SITE_URL      = local.public_site_url
       PUBLIC_API_URL       = local.public_api_url
+      # The CMS preview project's origin (P-1444); not a secret, the token is the credential.
+      CMS_PREVIEW_ORIGIN = local.cms_preview_origin
     },
-    # The three Pages origins, then any extra origin the owner lists.
-    { CORS_ALLOWED_ORIGINS = join(",", distinct(concat(flatten(values(module.pages.origins)), var.cors_allowed_origins))) },
+    # The three browser apps' Pages origins, then any extra origin the owner lists.
+    { CORS_ALLOWED_ORIGINS = join(",", distinct(concat(local.browser_origins, var.cors_allowed_origins))) },
     # Messaging (MOD-11-OPS-01): the plain settings only. The vendor keys and signing secrets
     # are sealed variables the owner adds by hand (infra/README.md, "Messaging vendors").
     var.email_from == null ? {} : { EMAIL_FROM = var.email_from },
@@ -185,9 +195,9 @@ resource "cloudflare_dns_record" "mail" {
   comment  = "1minitman ${local.env} mail (${each.key}), managed by Terraform"
 }
 
-# Direct Upload projects for the website, the admin console and the billing web app
-# (MOD-00-OPS-04, GAP-MOD00-44 (a), (b)). Uploads from `develop` are staging's live deployments;
-# pull requests upload previews of admin and web under the branch pr-<number>.
+# Direct Upload projects for the website, the admin console, the billing web app and the CMS
+# preview (P-1444) (MOD-00-OPS-04, GAP-MOD00-44 (a), (b)). Uploads from `develop` are staging's
+# live deployments; pull requests upload previews of admin and web under the branch pr-<number>.
 module "pages" {
   source = "../../modules/pages_projects"
 
@@ -207,8 +217,9 @@ module "pages" {
   }
 }
 
-# Staging protection [WEB §7], GAP-MOD00-44 (e): nothing of staging's three apps is public. Access
-# covers each custom host, each project's pages.dev host and every preview under it. The API host
+# Staging protection [WEB §7], GAP-MOD00-44 (e): nothing of staging's apps is public, the CMS
+# preview project included (TRX-1203). Access covers each custom host, each project's pages.dev
+# host and every preview under it. The API host
 # stays outside Access: the member app, the smoke check and the origin lock need it.
 #
 # With access_header_check_token on, the website's custom host leaves this application for one

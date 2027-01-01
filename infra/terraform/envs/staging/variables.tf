@@ -62,7 +62,7 @@ variable "backup_public_key" {
 }
 
 variable "pages_hosts" {
-  description = "Custom host per Pages app (site, admin, web), each a full name in zone_name or in the zone named by zone_name inside the entry. Owner input (GAP-MOD00-13, GAP-MOD00-44 (c)); an app left out answers on its pages.dev host only."
+  description = "Custom host per Pages app (site, admin, web, site-preview), each a full name in zone_name or in the zone named by zone_name inside the entry. Owner input (GAP-MOD00-13, GAP-MOD00-44 (c)); an app left out answers on its pages.dev host only."
   type = map(object({
     hostname  = string
     zone_name = optional(string)
@@ -70,8 +70,8 @@ variable "pages_hosts" {
   default = {}
 
   validation {
-    condition     = alltrue([for app in keys(var.pages_hosts) : contains(["site", "admin", "web"], app)])
-    error_message = "pages_hosts keys are site, admin and web."
+    condition     = alltrue([for app in keys(var.pages_hosts) : contains(["site", "admin", "web", "site-preview"], app)])
+    error_message = "pages_hosts keys are site, admin, web and site-preview."
   }
 }
 

@@ -306,6 +306,7 @@ variable (not a secret) added by the owner in the Railway dashboard.
 | `EMAIL_FROM`, `TERMII_SENDER_ID`, `TERMII_BASE_URL`           | yes | yes    | TF     | `email_from`, `termii_sender_id`, `termii_base_url` in `terraform.tfvars` ("Messaging vendors")                                                                                                                                                                                          |
 | `RESEND_API_KEY`                                              | yes | yes    | Sealed | Resend, API Keys: a key with **Sending access** on the staging domain only; the same key on both services                                                                                                                                                                                |
 | `ADMIN_CONSOLE_ORIGIN`, `PUBLIC_SITE_URL`                     | yes | yes    | TF     | The first origin of the `admin` and `site` Pages projects (`module.pages`): e-mail links (GAP-MOD11-14); on the API, passkeys, bootstrap links and template previews (P-1169)                                                                                                            |
+| `CMS_PREVIEW_ORIGIN`                                          | yes |        | TF     | The first origin of the `site-preview` Pages project (`module.pages`): A28's preview link `url` (P-1442, P-1444). Not a secret                                                                                                                                                           |
 | `FIELD_ENCRYPTION_KEY`                                        | yes | yes    | Sealed | `openssl rand -base64 32`; the **same value** on both: the worker opens what the API seals (1MM-ADR-0083)                                                                                                                                                                                |
 | `RESEND_WEBHOOK_SECRET`                                       | yes |        | Sealed | Resend, Webhooks, the staging endpoint, Signing secret (`whsec_…`)                                                                                                                                                                                                                       |
 | `TERMII_API_KEY`                                              | yes | yes    | Sealed | Termii dashboard, Settings, API: the API key; the same value on both services                                                                                                                                                                                                            |
@@ -1091,12 +1092,16 @@ credentials) stay in the owner's shell. Not read by any service yet, so not set:
 
 ## Cloudflare Pages and staging protection (`MOD-00-OPS-04`)
 
-**Projects.** Terraform (`envs/staging`, module `pages_projects`) creates three Direct Upload
-projects, `1minitman-staging-site`, `1minitman-staging-admin` and `1minitman-staging-web`, with
-production branch `develop`. A host in `pages_hosts` gets its Pages custom domain and a proxied
+**Projects.** Terraform (`envs/staging`, module `pages_projects`) creates four Direct Upload
+projects, `1minitman-staging-site`, `1minitman-staging-admin`, `1minitman-staging-web` and the CMS
+preview project `1minitman-staging-site-preview` (P-1444, TRX-1203), with production branch
+`develop`. Nothing is uploaded to the preview project until its route (P-1443) and its deploy step
+exist; production has no preview project until the owner decides. A host in `pages_hosts` gets its Pages custom domain and a proxied
 CNAME to `<project>.pages.dev`; a host may live in another zone (the console's own domain,
 1MM-ADR-0028) by naming `zone_name`. That zone's settings come from its own `envs/edge` apply
-(one root per zone). The three origins are added to the API's `CORS_ALLOWED_ORIGINS`.
+(one root per zone). The site, admin and web origins are added to the API's
+`CORS_ALLOWED_ORIGINS`; the preview project's is not (it reads the API server-side only), and its
+first origin is the API's `CMS_PREVIEW_ORIGIN`.
 
 **Why Direct Upload and not Cloudflare's Git integration** (GAP-MOD00-44 (a)). CI builds the
 apps exactly as `verify` tested them, with the pinned Node and lock file and the settings of
