@@ -3,4 +3,4 @@
 // the command again.
 
 /** The newest migration file this code knows, as `schema_migrations.name` records it. */
-export const LATEST_MIGRATION = '0370_lapse_hide_from_lapse.sql';
+export const LATEST_MIGRATION = '0371_lapse_choice_current_subscription.sql';

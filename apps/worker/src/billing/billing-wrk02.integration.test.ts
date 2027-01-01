@@ -416,6 +416,47 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10-WRK-02 billing job
          WHERE user_id = ANY(${`{${old},${recent},${held}}`}::uuid[])`;
       expect(left.map((r) => r.user_id).sort()).toEqual([recent, held].sort());
     });
+
+    test('P-1398: the choice a coming lapse would use waits for it; superseded, earlier-period and lapsed ones keep the clock', async () => {
+      const [live, earlier, lapsed] = [await member(), await member(), await member()];
+      const price = await priceOf('premium_monthly', 'flutterwave');
+      // A yearly plan cancelled early: the period began 300 days ago and ends in 65.
+      const sub = async (user: string, status: string) =>
+        (
+          await owner<{ id: string }[]>`
+            INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                       status, current_period_start, current_period_end,
+                                       cancel_at_period_end, lapsed_at)
+            VALUES (${user}, 'premium', ${price.id}, 'flutterwave', ${`w2-${user}`},
+                    ${status}::subscription_status_t, ${new Date(NOW.getTime() - 300 * DAY)},
+                    ${new Date(NOW.getTime() + 65 * DAY)}, true,
+                    ${status === 'lapsed' ? NOW : null})
+            RETURNING id::text AS id`
+        )[0]!.id;
+      // As the API writes it: hide_until 90 days from the save, so each is past its 90-day clock.
+      const choice = async (user: string, subId: string, savedDaysAgo: number) =>
+        (
+          await owner<{ id: string }[]>`
+            INSERT INTO lapse_choices (user_id, subscription_id, from_plan, to_role, hide_until,
+                                       saved_at, created_at)
+            VALUES (${user}, ${subId}, 'premium', 'ACTIVE',
+                    ${new Date(NOW.getTime() - (savedDaysAgo - 90) * DAY)},
+                    ${new Date(NOW.getTime() - savedDaysAgo * DAY)},
+                    ${new Date(NOW.getTime() - savedDaysAgo * DAY)})
+            RETURNING id::text AS id`
+        )[0]!.id;
+      const liveSub = await sub(live, 'cancelled');
+      const kept = await choice(live, liveSub, 280);
+      const superseded = await choice(live, liveSub, 290);
+      const beforePeriod = await choice(earlier, await sub(earlier, 'cancelled'), 310);
+      const afterLapse = await choice(lapsed, await sub(lapsed, 'lapsed'), 280);
+      const outcome = await runLapsePurge(worker, { onlyUsers: [live, earlier, lapsed] });
+      expect(outcome.choicesDeleted).toBe(3);
+      const left = await owner<{ id: string }[]>`
+        SELECT id::text AS id FROM lapse_choices
+         WHERE id = ANY(${`{${kept},${superseded},${beforePeriod},${afterLapse}}`}::uuid[])`;
+      expect(left.map((r) => r.id)).toEqual([kept]);
+    });
   });
 
   describe('briefing.refresh (rule 21)', () => {
