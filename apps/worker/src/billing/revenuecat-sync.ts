@@ -697,7 +697,7 @@ const processOne = async (
   let refundId: unknown = null;
   let creditsFailed: string | null = null;
   /** The event this call holds the lock of, once claimed. */
-  let locked: string | null = null;
+  const lock: { event: string | null } = { event: null };
   let reads = new VendorReads();
   try {
     let result: 'done' | 'empty' | 'deferred' | 'skipped' = 'empty';
@@ -708,7 +708,7 @@ const processOne = async (
       reads.begin();
       const vendors = vendorsOf(deps, reads);
       try {
-        result = await applyAttempt(vendors, locked);
+        result = await applyAttempt(vendors, lock.event);
         break;
       } catch (error) {
         if (error instanceof EventBusy) {
@@ -721,7 +721,7 @@ const processOne = async (
         // No transaction is open here: the read waits on the vendor alone.
         await reads.fetch(error);
         // The lock's session died: another run may have the event now. It stays `received`.
-        if (!(await deps.eventLock.held(locked as unknown as string))) return 'skipped';
+        if (!lock.event || !(await deps.eventLock.held(lock.event))) return 'skipped';
       }
     }
     return await afterCommit(result);
@@ -738,8 +738,7 @@ const processOne = async (
     }
     return 'failed';
   } finally {
-    const held = locked as string | null;
-    if (held) await deps.eventLock.release(held);
+    if (lock.event) await deps.eventLock.release(lock.event);
   }
 
   /** One attempt: the event applied in one transaction, or rolled back for a vendor read. */
@@ -761,7 +760,7 @@ const processOne = async (
         claimedId = claimed.id;
         if (!held) {
           if (!(await deps.eventLock.take(claimed.id))) throw new EventBusy(claimed.id);
-          locked = claimed.id;
+          lock.event = claimed.id;
         }
         // P-1036 (TRX-812): a hand-off (`payload.source`) acts only from a row we wrote, whose id takes
         // one of our prefixes; the webhook intake refuses those ids from outside. A signed vendor body

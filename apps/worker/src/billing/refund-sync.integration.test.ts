@@ -695,4 +695,53 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for refunds'
       answer = 'succeeded';
     }
   });
+
+  // P-1405 (TRX-1180): the attempt is replayed for a vendor read it lacks, and the refund's marker is
+  // committed outside the attempt. So the re-verify is answered before the marker, and nothing is
+  // read between the marker and the refund call (refund-sync.ts, `mark`).
+  test('P-1405: the re-verify is answered before the refund is marked; the refund is asked once, right after the marker', async () => {
+    answer = 'succeeded';
+    const paid = await subscribed();
+    const { refundId, eventId } = await requested(paid.transactionId, 250);
+    const order: string[] = [];
+    const marker = async () => {
+      const [row] = await owner<{ marked: boolean }[]>`
+        SELECT submitted_at IS NOT NULL AS marked FROM refunds WHERE id = ${refundId}::uuid`;
+      return row!.marked ? 'marked' : 'unmarked';
+    };
+    const tracing: FlutterwaveClient = {
+      ...flutterwave,
+      verifyByReference: async (ref) => {
+        order.push(`verify, ${await marker()}`);
+        return flutterwave.verifyByReference(ref);
+      },
+    };
+    const tracingRefunds: FlutterwaveRefunds = {
+      ...flutterwaveRefunds,
+      refund: async (input) => {
+        order.push(`refund, ${await marker()}`);
+        return flutterwaveRefunds.refund(input);
+      },
+    };
+    const outcome = await syncRevenueCatEvents(
+      {
+        database: worker,
+        eventLock,
+        revenueCat: { subscriber: () => Promise.resolve(null) },
+        flutterwave: tracing,
+        deployment: 'sandbox',
+        refunds: { flutterwaveRefunds: tracingRefunds, revenueCatRefunds },
+        logger,
+        notify: () => Promise.resolve(),
+      },
+      { onlyEvents: [eventId] },
+    );
+    expect(outcome).toMatchObject({ processed: 1, failed: 0 });
+    expect(order).toEqual(['verify, unmarked', 'refund, marked']);
+    expect(await refund(refundId)).toMatchObject({ status: 'succeeded', done: true });
+    const [stop] = await worker.sql<{ id: string }[]>`
+      SELECT id::text AS id FROM webhook_events
+       WHERE event_id = ${`stop:${(await ledger(paid.user)).provider}`}`;
+    if (stop) events.push(stop.id);
+  });
 });
