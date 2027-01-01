@@ -10,15 +10,16 @@ import {
 } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useAdminNames, useHolds } from '../access/rbac-queries';
 import { LoadFailed, Loading, SentNotices, useSent } from '../access/rbac-ui';
 import { formatDay } from '../auth/format';
 import { useCursorStack } from '../lib/cursor-stack';
-import { t } from '../lib/i18n';
+import { t, type MessageKey } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
 import {
   LEGAL_HOLDS_PERMISSION,
+  PRIVACY_TABS,
   LEGAL_HOLD_SCOPES,
   LEGAL_HOLD_STATUSES,
   holdBadge,
@@ -32,9 +33,12 @@ import {
   type LegalHold,
   type LegalHoldScope,
   type LegalHoldStatus,
+  type PrivacyTab,
 } from '../lib/legal-holds';
+import { DELETIONS_PERMISSION } from '../lib/privacy-deletions';
 import { adminName, shortId } from '../lib/rbac';
 import { useValidSearch } from '../lib/route-search';
+import { DeletionsTab } from '../privacy/deletions-tab';
 import { PlaceHoldDialog } from '../privacy/legal-hold-dialogs';
 import { HOLDS_PAGE_SIZE, holdsQuery } from '../privacy/legal-hold-queries';
 import { PageHeader } from '../shell/page-header';
@@ -45,16 +49,76 @@ import { breadcrumbsFor } from '../shell/page-title';
 // (`privacy.legal_holds`): the register, LH-nnn, with its status, scope, requester and review date,
 // and "Place a hold" as an approval request. The status, scope kind and "review due" filters are
 // in the URL; the scope id is not (it can be a member id) and stays in the page. The reason shows
-// in full only on the hold's page.
+// in full only on the hold's page. P-1418 (TRX-1193) adds Deletions (`privacy.requests`), read
+// only; each tab shows only to an admin with its permission, and the open tab is in the URL
+// (`tab=deletions`; Legal holds is the default).
 
 export const Route = createFileRoute('/members/privacy')({
   validateSearch: privacySearch,
   component: PrivacyPage,
 });
 
+const TAB_PERMISSION: Record<PrivacyTab, string> = {
+  deletions: DELETIONS_PERMISSION,
+  holds: LEGAL_HOLDS_PERMISSION,
+};
+
+const TAB_LABEL: Record<PrivacyTab, MessageKey> = {
+  deletions: 'admin.deletions.tab',
+  holds: 'admin.legal_holds.tab_holds',
+};
+
 function PrivacyPage() {
   const { holds } = useHolds();
   const { sent, add } = useSent();
+  const search = useValidSearch(Route);
+  const navigate = Route.useNavigate();
+  const open = PRIVACY_TABS.filter((tab) => holds(TAB_PERMISSION[tab]));
+  const asked = search.tab ?? 'holds';
+  // A tab named in the URL that the admin cannot open says so; the default falls to one they can.
+  const tab = open.includes(asked) ? asked : search.tab ? null : (open[0] ?? null);
+  const choose = (next: PrivacyTab) =>
+    void navigate({ search: next === 'holds' ? {} : { tab: next }, replace: true });
+
+  let body: ReactNode;
+  if (open.length === 0) {
+    body = (
+      <div data-testid="privacy.no_tabs">
+        <EmptyState
+          title={t('admin.legal_holds.no_tabs_title')}
+          body={t('admin.legal_holds.no_tabs_body')}
+        />
+      </div>
+    );
+  } else {
+    body = (
+      <PrivacyTabs open={open} tab={tab} onChoose={choose}>
+        {tab === null ? (
+          <div data-testid="privacy.tab_no_access">
+            <EmptyState
+              title={t('admin.member360.tab_no_access')}
+              body={t('admin.member360.tab_no_access_body', {
+                permission: TAB_PERMISSION[asked],
+              })}
+            />
+          </div>
+        ) : tab === 'deletions' ? (
+          <DeletionsTab
+            search={search}
+            onFilter={(status) =>
+              void navigate({
+                search: privacySearch({ tab: 'deletions', deletion_status: status }),
+                replace: true,
+              })
+            }
+          />
+        ) : (
+          <HoldsTab onSent={(request) => add([request])} />
+        )}
+      </PrivacyTabs>
+    );
+  }
+
   return (
     <>
       <PageHeader
@@ -63,16 +127,83 @@ function PrivacyPage() {
         crumbs={breadcrumbsFor('/members/privacy')}
       />
       <SentNotices sent={sent} />
-      {holds(LEGAL_HOLDS_PERMISSION) ? (
-        <HoldsTab onSent={(request) => add([request])} />
-      ) : (
-        <div data-testid="privacy.no_tabs">
-          <EmptyState
-            title={t('admin.legal_holds.no_tabs_title')}
-            body={t('admin.legal_holds.no_tabs_body')}
-          />
-        </div>
-      )}
+      {body}
+    </>
+  );
+}
+
+/** The tabs the admin may open, with arrow keys, Home and End between them (WAI-ARIA tabs). */
+function PrivacyTabs({
+  open,
+  tab,
+  onChoose,
+  children,
+}: {
+  open: PrivacyTab[];
+  tab: PrivacyTab | null;
+  onChoose: (tab: PrivacyTab) => void;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const refs = useRef<Partial<Record<PrivacyTab, HTMLButtonElement | null>>>({});
+  const focusable = tab ?? open[0];
+  const move = (event: KeyboardEvent) => {
+    const at = open.indexOf(focusable ?? 'holds');
+    const index =
+      event.key === 'ArrowRight'
+        ? (at + 1) % open.length
+        : event.key === 'ArrowLeft'
+          ? (at - 1 + open.length) % open.length
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? open.length - 1
+              : -1;
+    const next = open[index];
+    if (!next) return;
+    event.preventDefault();
+    onChoose(next);
+    refs.current[next]?.focus();
+  };
+  return (
+    <>
+      <div
+        role="tablist"
+        aria-label={t('admin.deletions.tabs_label')}
+        className="mb-4 flex gap-1 border-b border-border"
+      >
+        {open.map((value) => (
+          <button
+            key={value}
+            ref={(element) => {
+              refs.current[value] = element;
+            }}
+            type="button"
+            role="tab"
+            id={`${id}-${value}`}
+            aria-selected={tab === value}
+            aria-controls={`${id}-panel`}
+            tabIndex={focusable === value ? 0 : -1}
+            onClick={() => onChoose(value)}
+            onKeyDown={move}
+            data-testid={`privacy.tab-${value}`}
+            className={`-mb-px h-11 border-b-[3px] px-3.5 text-body-sm font-bold ${
+              tab === value ? 'border-fg text-fg' : 'border-transparent text-fg-2'
+            }`}
+          >
+            {t(TAB_LABEL[value])}
+          </button>
+        ))}
+      </div>
+      <div
+        role="tabpanel"
+        id={`${id}-panel`}
+        {...(tab
+          ? { 'aria-labelledby': `${id}-${tab}` }
+          : { 'aria-label': t('admin.deletions.tabs_label') })}
+      >
+        {children}
+      </div>
     </>
   );
 }
