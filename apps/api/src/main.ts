@@ -1,3 +1,4 @@
+import { createExpoPushSender } from '@1minitman/messaging';
 import {
   createDetectionStore,
   createIpRuleReads,
@@ -206,6 +207,9 @@ import {
   createBroadcastRepository,
   createDeliveryLogs,
   createTemplatePreview,
+  adminTestCodeText,
+  createTestDestinationStore,
+  redisPendingTestCodes,
   createTemplateRepository,
   registerAnnouncementExecutors,
   registerBroadcastExecutors,
@@ -258,6 +262,7 @@ import {
 } from './modules/waitlist';
 import { CONTACT_KEYS, parseContactLimits, postgresContactStore } from './modules/contact';
 import {
+  argon2CodeHasher,
   accessTokenIssuer,
   accessTokenKeysFromEnv,
   createAccessTokens,
@@ -2364,6 +2369,19 @@ const app = createApp({
       preview: createTemplatePreview({
         database: adminDatabase,
         email: notifications.email,
+        // P-1423 (TRX-1198): push and SMS test sends, to the admin's own destinations.
+        sms: notifications.sms,
+        push: createExpoPushSender({
+          ...(env.EXPO_PUSH_ACCESS_TOKEN ? { accessToken: env.EXPO_PUSH_ACCESS_TOKEN } : {}),
+        }),
+        ...(fieldKeys
+          ? {
+              destinations: createTestDestinationStore({
+                database: adminDatabase,
+                cipher: createFieldCipher(fieldKeys),
+              }),
+            }
+          : {}),
         links: { site: env.PUBLIC_SITE_URL, console: env.ADMIN_CONSOLE_ORIGIN },
         icuCheck: (value) => {
           const problem = icuProblem(value);
@@ -2372,6 +2390,22 @@ const app = createApp({
             : null;
         },
       }),
+      // P-1423 (TRX-1198; GAP-MOD11-02): the admin's own push and SMS test destinations; an SMS
+      // number kept only after its code, the code's hash in Redis behind P-1298's guard.
+      ...(fieldKeys
+        ? {
+            testDestinations: {
+              store: createTestDestinationStore({
+                database: adminDatabase,
+                cipher: createFieldCipher(fieldKeys),
+              }),
+              pending: redisPendingTestCodes(redis, redisCommandTimeout),
+              sms: notifications.sms,
+              hasher: argon2CodeHasher,
+              codeText: adminTestCodeText(adminDatabase),
+            },
+          }
+        : {}),
     },
     notificationBroadcasts: {
       repository: createBroadcastRepository(adminDatabase),

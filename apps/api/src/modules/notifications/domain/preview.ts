@@ -181,30 +181,53 @@ const partMessage = (problem: PartProblem): string => {
   }
 };
 
+/**
+ * A test send in one locale on one channel (P-1423 adds push and SMS to e-mail), or the first part
+ * that does not render. E-mail and push have a title (`subject`) and a body; an SMS is its body
+ * alone, as delivery sends it, and its text starts with the prefix instead.
+ */
+export type TestMessage =
+  { ok: true; subject: string; text: string } | { ok: false; path: string; message: string };
+
+export const testMessage = (
+  template: PreviewTemplate,
+  strings: readonly CopyRow[],
+  input: Omit<PreviewInput, 'locales' | 'channels'> & {
+    locale: string;
+    channel: 'email' | 'push' | 'sms';
+  },
+  icuCheck: IcuCheck,
+): TestMessage => {
+  const [item] = previewItems(
+    template,
+    strings,
+    { ...input, locales: [input.locale], channels: [input.channel] },
+    icuCheck,
+  );
+  const parts = [
+    ...(item!.title ? ([['title', item!.title]] as const) : []),
+    ['body', item!.body] as const,
+  ];
+  for (const [field, part] of parts) {
+    if (part.problem) {
+      const path = part.problem.code === 'missing_value' ? `params.${part.problem.name}` : field;
+      return { ok: false, path, message: partMessage(part.problem) };
+    }
+  }
+  if (input.channel === 'sms') {
+    const text = `${TEST_PREFIX}${item!.body.text!}`;
+    return { ok: true, subject: text, text };
+  }
+  return { ok: true, subject: `${TEST_PREFIX}${item!.title!.text}`, text: item!.body.text! };
+};
+
 /** The e-mail of a test send in one locale, or the first part that does not render. */
 export const testEmail = (
   template: PreviewTemplate,
   strings: readonly CopyRow[],
   input: Omit<PreviewInput, 'locales' | 'channels'> & { locale: string },
   icuCheck: IcuCheck,
-): TestEmail => {
-  const [item] = previewItems(
-    template,
-    strings,
-    { ...input, locales: [input.locale], channels: ['email'] },
-    icuCheck,
-  );
-  for (const [field, part] of [
-    ['title', item!.title!],
-    ['body', item!.body],
-  ] as const) {
-    if (part.problem) {
-      const path = part.problem.code === 'missing_value' ? `params.${part.problem.name}` : field;
-      return { ok: false, path, message: partMessage(part.problem) };
-    }
-  }
-  return { ok: true, subject: `${TEST_PREFIX}${item!.title!.text}`, text: item!.body.text! };
-};
+): TestEmail => testMessage(template, strings, { ...input, channel: 'email' }, icuCheck);
 
 /** Every key the copy of a template may be read from: its title and body, and its e-mail pair. */
 export const copyKeysOf = (template: Pick<PreviewTemplate, 'code' | 'title_key' | 'body_key'>) => {

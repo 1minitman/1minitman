@@ -504,7 +504,8 @@ describe.skipIf(!url)('template preview and test send on PostgreSQL', () => {
     const plural = await call(editor, '/N83/test-send', { locale: 'fr', params: noCount, reason });
     expect([plural.status, await fieldOf(plural)]).toEqual([422, 'params.count']);
     const noEmail = await call(editor, '/N84/test-send', { locale: 'en', params, reason });
-    expect([noEmail.status, await fieldOf(noEmail)]).toEqual([422, 'code']);
+    // Since P-1423 the request names the channel, so a template not sent by it is refused there.
+    expect([noEmail.status, await fieldOf(noEmail)]).toEqual([422, 'channel']);
     const noBase = await call(
       editor,
       '/N83/test-send',
