@@ -503,6 +503,9 @@ GRANT EXECUTE ON FUNCTION record_email_suppression(citext, text) TO app_worker;
 -- minutes, from startSession and refresh. Granted here too: a fresh cluster runs the migrations
 -- before this file creates app_api, so the migration's own grant is skipped there.
 GRANT EXECUTE ON FUNCTION touch_member_activity() TO app_api;
+-- P-1384 (TRX-1159; migration 0372): a member's tap on their own push (sent or delivered to opened);
+-- app_api keeps no UPDATE on notifications.
+GRANT EXECUTE ON FUNCTION mark_notification_opened(uuid) TO app_api;
 -- The unattached-evidence purge (migration 0114, P-0505): the worker claims evidence nothing uses,
 -- deletes the objects, then the rows. The shared reference check is called by those two alone.
 GRANT EXECUTE ON FUNCTION claim_unattached_evidence(timestamptz, int, uuid[]) TO app_worker;

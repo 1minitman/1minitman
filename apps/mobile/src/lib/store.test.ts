@@ -12,7 +12,7 @@ import {
   storeSdk,
   storeSignIn,
   storeSignOut,
-  storeTrialDays,
+  storeTrialPeriod,
   storeTrialEligible,
   useStoreMember,
 } from './store';
@@ -256,21 +256,48 @@ describe("the store's own trial (reviewer, pull request 1285)", () => {
       periodNumberOfUnits: units,
     },
   });
-  const free = (unit: string, value: number) => ({
-    defaultOption: { freePhase: { billingPeriod: { unit, value }, billingCycleCount: 1 } },
+  const free = (unit: string, value: number, billingCycleCount = 1) => ({
+    defaultOption: { freePhase: { billingPeriod: { unit, value }, billingCycleCount } },
   });
 
-  test('iOS: a free introductory price, in days; a paid one or none is no trial', () => {
-    expect(storeTrialDays(product(intro(0, 'DAY', 3)), 'ios')).toBe(3);
-    expect(storeTrialDays(product(intro(0, 'WEEK', 1)), 'ios')).toBe(7);
-    expect(storeTrialDays(product(intro(0.99, 'DAY', 3)), 'ios')).toBeNull();
-    expect(storeTrialDays(product({}), 'ios')).toBeNull();
-    expect(storeTrialDays(product(intro(0, 'UNKNOWN', 3)), 'ios')).toBeNull();
+  test('iOS: a free introductory price, in its own unit; a paid one or none is no trial', () => {
+    expect(storeTrialPeriod(product(intro(0, 'DAY', 3)), 'ios')).toEqual({ unit: 'day', count: 3 });
+    expect(storeTrialPeriod(product(intro(0, 'WEEK', 1)), 'ios')).toEqual({
+      unit: 'week',
+      count: 1,
+    });
+    expect(storeTrialPeriod(product(intro(0.99, 'DAY', 3)), 'ios')).toBeNull();
+    expect(storeTrialPeriod(product({}), 'ios')).toBeNull();
+    expect(storeTrialPeriod(product(intro(0, 'UNKNOWN', 3)), 'ios')).toBeNull();
+    expect(storeTrialPeriod(product(intro(0, 'DAY', 0)), 'ios')).toBeNull();
+  });
+
+  test('a month stays a month, never 30 days (P-1364); cycles count in the same unit', () => {
+    expect(storeTrialPeriod(product(intro(0, 'MONTH', 1)), 'ios')).toEqual({
+      unit: 'month',
+      count: 1,
+    });
+    expect(storeTrialPeriod(product(intro(0, 'YEAR', 1)), 'ios')).toEqual({
+      unit: 'year',
+      count: 1,
+    });
+    expect(storeTrialPeriod(product(intro(0, 'WEEK', 1, 3)), 'ios')).toEqual({
+      unit: 'week',
+      count: 3,
+    });
+    expect(storeTrialPeriod(product(free('MONTH', 1)), 'android')).toEqual({
+      unit: 'month',
+      count: 1,
+    });
+    expect(storeTrialPeriod(product(free('WEEK', 1, 2)), 'android')).toEqual({
+      unit: 'week',
+      count: 2,
+    });
   });
 
   test("Google Play: the default option's free phase", () => {
-    expect(storeTrialDays(product(free('DAY', 3)), 'android')).toBe(3);
-    expect(storeTrialDays(product({}), 'android')).toBeNull();
+    expect(storeTrialPeriod(product(free('DAY', 3)), 'android')).toEqual({ unit: 'day', count: 3 });
+    expect(storeTrialPeriod(product({}), 'android')).toBeNull();
   });
 
   test("iOS asks the store whether this account can have it; Play's offer already says so", async () => {

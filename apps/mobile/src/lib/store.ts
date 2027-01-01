@@ -190,28 +190,35 @@ export const storeBuy = async (pack: PurchasesPackage): Promise<BuyOutcome> => {
   }
 };
 
-const DAYS: Record<string, number> = { DAY: 1, WEEK: 7, MONTH: 30, YEAR: 365 };
+/** A trial's length as the store states it: "1 month" stays a month, never 30 days (P-1364). */
+export type TrialUnit = 'day' | 'week' | 'month' | 'year';
+export type TrialPeriod = { unit: TrialUnit; count: number };
+
+const UNITS: Record<string, TrialUnit> = { DAY: 'day', WEEK: 'week', MONTH: 'month', YEAR: 'year' };
 
 /**
- * The free trial the store itself would give on this product, in days; null when it has none.
- * The store decides the offer, not the API (reviewer, #1285): on iOS the product's introductory
- * price when it is free; on Google Play the default option's free phase, which Play includes only
- * for an account that can have it.
+ * The free trial the store itself would give on this product, in the store's own unit; null when
+ * it has none. The store decides the offer, not the API (reviewer, #1285): on iOS the product's
+ * introductory price when it is free; on Google Play the default option's free phase, which Play
+ * includes only for an account that can have it. A period repeated over several cycles is counted
+ * in its unit (3 cycles of 1 week: 3 weeks).
  */
-export const storeTrialDays = (
+export const storeTrialPeriod = (
   product: PurchasesStoreProduct,
   os: PlatformOSType = Platform.OS,
-): number | null => {
+): TrialPeriod | null => {
   if (os === 'ios') {
     const intro = product.introPrice;
-    const unit = intro ? DAYS[intro.periodUnit] : undefined;
+    const unit = intro ? UNITS[intro.periodUnit] : undefined;
     if (!intro || intro.price !== 0 || !unit) return null;
-    return unit * intro.periodNumberOfUnits * Math.max(1, intro.cycles);
+    const count = intro.periodNumberOfUnits * Math.max(1, intro.cycles);
+    return count > 0 ? { unit, count } : null;
   }
   const free = product.defaultOption?.freePhase;
-  const unit = free ? DAYS[free.billingPeriod.unit] : undefined;
+  const unit = free ? UNITS[free.billingPeriod.unit] : undefined;
   if (!free || !unit) return null;
-  return unit * free.billingPeriod.value * Math.max(1, free.billingCycleCount ?? 1);
+  const count = free.billingPeriod.value * Math.max(1, free.billingCycleCount ?? 1);
+  return count > 0 ? { unit, count } : null;
 };
 
 // INTRO_ELIGIBILITY_STATUS_ELIGIBLE.

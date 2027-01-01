@@ -1,16 +1,18 @@
 /**
  * Accessibility lint for React Native (P-1383, TRX-1158; GAP-STD04-02, 1MM-STD-04 section 13).
- * Three rules, all errors, loaded by the root `eslint.config.mjs` for `apps/mobile` and
+ * Four rules, all errors, loaded by the root `eslint.config.mjs` for `apps/mobile` and
  * `packages/ui-native`. They are written here rather than taken from a community plugin: the one
  * that exists (eslint-plugin-react-native-a11y 3.5.1) supports ESLint 8 at most and crashed on this
  * app's code (coordinator, 31 Dec 2026). Tests: `eslint-native-a11y.test.mjs` (RuleTester).
  *
- * A screen reader needs three things the type checker does not enforce:
+ * A screen reader needs four things the type checker does not enforce:
  *  1. `pressable-role-and-label`: something you can press says what it is (a role) and what it does
  *     (a label, or a `Text` inside it that is read as the label).
  *  2. `image-label-or-hidden`: an image is described, or deliberately hidden from screen readers,
  *     or sits inside an element that carries a label.
  *  3. `text-input-label`: a text field has a label of its own; a placeholder is not one.
+ *  4. `tab-screen-label` (P-1403, TRX-1178): a tab screen sets `tabBarAccessibilityLabel` in
+ *     options written out in place; without it iOS builds the label from the button's parts.
  *
  * An element whose props come partly from a spread (`{...props}`) is not checked: the spread may
  * carry the props. An element hidden from screen readers (`accessible={false}`,
@@ -201,11 +203,77 @@ const textInputLabel = {
   },
 };
 
+/** `Tabs.Screen`, `Tab.Screen`, `BottomTab.Screen`: a screen of a tab navigator. */
+const TAB_NAVIGATOR = /Tabs?$/;
+
+/** The object an `options` value spells out: `{…}`, or `() => ({…})`. Anything else is unknown. */
+const optionsObject = (attribute) => {
+  const e = attribute?.value?.type === 'JSXExpressionContainer' ? attribute.value.expression : null;
+  if (e?.type === 'ObjectExpression') return e;
+  if (
+    (e?.type === 'ArrowFunctionExpression' || e?.type === 'FunctionExpression') &&
+    e.body.type === 'ObjectExpression'
+  ) {
+    return e.body;
+  }
+  return null;
+};
+
+const tabScreenLabel = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'A tab screen sets its tab button’s accessibility label itself.' },
+    schema: [],
+    messages: {
+      label:
+        '{{name}} needs tabBarAccessibilityLabel in its options, written out there (not from a spread): without it iOS builds a label from the button’s parts, such as ", , Groups" (P-1403).',
+    },
+  },
+  create(context) {
+    return {
+      JSXElement(node) {
+        const opening = node.openingElement;
+        const n = opening.name;
+        if (
+          n.type !== 'JSXMemberExpression' ||
+          n.property.name !== 'Screen' ||
+          n.object.type !== 'JSXIdentifier' ||
+          !TAB_NAVIGATOR.test(n.object.name)
+        ) {
+          return;
+        }
+        const options = optionsObject(attr(opening, ['options']));
+        const label = options?.properties.find(
+          (p) =>
+            p.type === 'Property' &&
+            !p.computed &&
+            ((p.key.type === 'Identifier' && p.key.name === 'tabBarAccessibilityLabel') ||
+              (p.key.type === 'Literal' && p.key.value === 'tabBarAccessibilityLabel')),
+        );
+        const empty =
+          label &&
+          ((label.value.type === 'Identifier' && label.value.name === 'undefined') ||
+            (label.value.type === 'Literal' &&
+              (label.value.value === null ||
+                (typeof label.value.value === 'string' && label.value.value.trim() === ''))));
+        if (!label || empty) {
+          context.report({
+            node: opening,
+            messageId: 'label',
+            data: { name: `${n.object.name}.Screen` },
+          });
+        }
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: '1minitman-native-a11y' },
   rules: {
     'pressable-role-and-label': pressableRoleAndLabel,
     'image-label-or-hidden': imageLabelOrHidden,
     'text-input-label': textInputLabel,
+    'tab-screen-label': tabScreenLabel,
   },
 };

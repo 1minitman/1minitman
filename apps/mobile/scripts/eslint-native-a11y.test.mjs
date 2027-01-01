@@ -136,7 +136,43 @@ tester.run('text-input-label', rules['text-input-label'], {
   ],
 });
 
-// The root config turns the three rules on as errors for app and ui-native code, and leaves tests
+tester.run('tab-screen-label', rules['tab-screen-label'], {
+  valid: [
+    // The label written out in the options, as a value or from a function of the route.
+    '<Tabs.Screen name="groups" options={{ title: t, tabBarAccessibilityLabel: label }} />',
+    '<Tabs.Screen name="groups" options={() => ({ tabBarAccessibilityLabel: label })} />',
+    // A spread beside the label is fine: the label itself is written out.
+    '<Tab.Screen name="me" options={{ ...rest, tabBarAccessibilityLabel: labelOf(tab) }} />',
+    // Not a tab screen: a stack's screen is not checked.
+    '<Stack.Screen name="settings" options={{ title: t }} />',
+  ],
+  invalid: [
+    // P-1403: no label, so iOS reads ", , Groups".
+    {
+      code: '<Tabs.Screen name="groups" options={{ title: t, tabBarLabel: render }} />',
+      errors: [{ messageId: 'label' }],
+    },
+    // A label only from a spread cannot be seen: it may be missing (it was, for tabs without a badge).
+    {
+      code: '<Tabs.Screen name="groups" options={{ title: t, ...badgeOf(tab) }} />',
+      errors: [{ messageId: 'label' }],
+    },
+    // Options that are not written out, or none at all.
+    { code: '<Tabs.Screen name="groups" options={opts} />', errors: [{ messageId: 'label' }] },
+    { code: '<BottomTab.Screen name="groups" />', errors: [{ messageId: 'label' }] },
+    // An empty label is no label.
+    {
+      code: '<Tabs.Screen name="groups" options={{ tabBarAccessibilityLabel: undefined }} />',
+      errors: [{ messageId: 'label' }],
+    },
+    {
+      code: '<Tabs.Screen name="groups" options={{ tabBarAccessibilityLabel: "" }} />',
+      errors: [{ messageId: 'label' }],
+    },
+  ],
+});
+
+// The root config turns the four rules on as errors for app and ui-native code, and leaves tests
 // out: dropping or weakening the block fails here.
 describe('the root eslint.config.mjs', () => {
   const root = fileURLToPath(new URL('../../..', import.meta.url));
@@ -147,8 +183,9 @@ describe('the root eslint.config.mjs', () => {
     'apps/mobile/src/app/profile/edit.tsx',
     'apps/mobile/src/components/set-up/birthday-screen.tsx',
     'packages/ui-native/src/button.tsx',
+    'apps/mobile/src/app/(tabs)/_layout.tsx',
   ]) {
-    it(`checks ${file} with all three rules as errors`, async () => {
+    it(`checks ${file} with all four rules as errors`, async () => {
       const config = await eslint.calculateConfigForFile(join(root, file));
       for (const name of names) {
         const setting = config.rules?.[name];

@@ -74,6 +74,15 @@ export {
   type PushTokenMemberDeps,
 } from './http/push-token-member-routes';
 export { createMemberPushTokens, type MemberPushTokens } from './infrastructure/member-push-tokens';
+// P-1384 (GAP-STD18-04): a tap on a push.
+export {
+  mountNotificationMemberRoutes,
+  type NotificationMemberDeps,
+} from './http/notification-member-routes';
+export {
+  createMemberNotificationOpens,
+  type MemberNotificationOpens,
+} from './infrastructure/member-notification-opens';
 // P-0560: the member e-mail unsubscribe under /public/v1.
 export {
   mountEmailUnsubscribeRoutes,

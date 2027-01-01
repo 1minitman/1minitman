@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { ANDROID_PUSH_CHANNELS } from '@1minitman/contracts';
 import { createDatabase, withWorkerTx, type Database } from '@1minitman/db';
 import type { TestTemplateCode } from '@1minitman/db/test-support';
 import {
@@ -21,6 +22,7 @@ import {
   type PendingSms,
   type RunTx,
 } from '../notifications/deliver';
+import { contractCheckedSender } from '../notifications/push-contract.test-support';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 
 // notifications.deliver, push (MOD-11-WRK-02a; TRX-191; MOD-11 rules 4, 5, 7, 9, 12) as
@@ -54,6 +56,8 @@ describe.skipIf(!ready)('notifications.deliver: push', () => {
   const run = crypto.randomUUID().slice(0, 8);
   const made: string[] = [];
   const members: string[] = [];
+  /** Every push a test sends is checked against the payload contract (P-1400, TRX-1175). */
+  const contractProblems: string[] = [];
 
   const clearTest = async () => {
     await owner`DELETE FROM inbox_items WHERE template_code IN ${owner(CODES)}`;
@@ -94,6 +98,8 @@ describe.skipIf(!ready)('notifications.deliver: push', () => {
   afterEach(async () => {
     if (made.length > 0) await owner`DELETE FROM notifications WHERE id IN ${owner(made)}`;
     made.length = 0;
+    const problems = contractProblems.splice(0);
+    expect(problems).toEqual([]);
   });
 
   afterAll(async () => {
@@ -200,7 +206,7 @@ describe.skipIf(!ready)('notifications.deliver: push', () => {
       smsSenders: {},
       smsVendor: () => Promise.resolve(null),
       cipher: null,
-      push,
+      push: push && contractCheckedSender(push, contractProblems),
     };
   };
   const inTx: RunTx = (fn) => withWorkerTx(worker, fn);
@@ -262,11 +268,19 @@ describe.skipIf(!ready)('notifications.deliver: push', () => {
       to: expect.stringMatching(/^ExpoPushToken\[/),
       title: 'New like',
       body: 'Ada likes you',
-      data: { deep_link: 'D5-Match', notification_id: id },
+      data: {
+        v: 1,
+        notification_id: id,
+        template: 'N85',
+        deep_link: 'D5-Match',
+        target: {},
+        silent: false,
+      },
       priority: 'high',
       sound: 'default',
       // Nothing unread: the iOS badge is 0, sent so the icon clears (GAP-STD18-03).
       badge: 0,
+      interruptionLevel: 'active',
     });
     expect(await state(id)).toEqual({
       status: 'sent',
@@ -453,10 +467,79 @@ describe.skipIf(!ready)('notifications.deliver: push', () => {
     const expo = allOk();
     expect((await deliver(deps(expo)))?.outcome).toEqual({ kind: 'sent' });
     expect(expo.calls[0]![0]!.data).toEqual({
-      deep_link: 'D5-Match',
+      v: 1,
       notification_id: row!.id,
+      template: 'N85',
+      deep_link: 'D5-Match',
+      target: {},
       collapse_key: 'chat-7',
+      silent: false,
     });
+  });
+
+  test('the payload (P-1400): iOS levels by bypass and quiet hours; ids only in target; no Android channel yet', async () => {
+    const m = await member({ tokens: [{ platform: 'ios' }, { platform: 'android' }] });
+    const conversation = '01890f4e-7a3b-7c2d-9e4f-0123456789ac';
+    // No known time zone with quiet hours on: N85 goes silently, N86 bypasses.
+    const quiet = await pushRow(m.id, 'N85', { name: 'Ada', conversation_id: conversation });
+    const expo = allOk();
+    expect((await deliver(deps(expo)))?.outcome).toEqual({ kind: 'sent' });
+    const loud = await pushRow(m.id, 'N86');
+    expect((await deliver(deps(expo)))?.outcome).toEqual({ kind: 'sent' });
+    const platforms = await owner<{ token: string; platform: string }[]>`
+      SELECT token, platform::text AS platform FROM push_tokens WHERE user_id = ${m.id}`;
+    const on = (call: PushMessage[], platform: string) =>
+      call.find((message) => platforms.find((t) => t.token === message.to)!.platform === platform)!;
+    const [first, second] = [expo.calls[0]!, expo.calls[1]!];
+    expect(on(first, 'ios')).toMatchObject({ interruptionLevel: 'passive' });
+    expect(on(second, 'ios')).toMatchObject({ interruptionLevel: 'timeSensitive' });
+    for (const call of [first, second]) {
+      expect(on(call, 'android')).not.toHaveProperty('interruptionLevel');
+      for (const message of call) expect(message).not.toHaveProperty('channelId');
+    }
+    expect(on(first, 'ios').data).toEqual({
+      v: 1,
+      notification_id: quiet,
+      template: 'N85',
+      deep_link: 'D5-Match',
+      target: { conversation_id: conversation },
+      silent: true,
+    });
+    expect(JSON.stringify(first.map((message) => message.data))).not.toContain('Ada');
+    expect(on(second, 'android').data).toMatchObject({ notification_id: loud, silent: false });
+  });
+
+  test('the Android channels the app creates are exactly the notification categories (P-1400)', async () => {
+    const categories = await owner<{ key: string }[]>`
+      SELECT key FROM notification_categories ORDER BY key`;
+    expect(ANDROID_PUSH_CHANNELS.map((channel) => channel.id).sort()).toEqual(
+      categories.map((category) => category.key),
+    );
+  });
+
+  test('the Android channel (P-1400): the category key, only on a device whose app creates the channels', async () => {
+    const m = await member({
+      tokens: [{ platform: 'android' }, { platform: 'android' }, { platform: 'android' }, {}],
+      settings: { quiet: false },
+    });
+    // Devices: one new enough, one too old; the third token has no device, the fourth is iOS.
+    const [newer, older] = await owner<{ id: string }[]>`
+      INSERT INTO devices (user_id, fingerprint_hash, platform, app_version)
+      VALUES (${m.id}, decode(${'a'.repeat(64)}, 'hex'), 'android', '1.4.0'),
+             (${m.id}, decode(${'b'.repeat(64)}, 'hex'), 'android', '1.3.9')
+      RETURNING id`;
+    await owner`UPDATE push_tokens SET device_id = ${newer!.id} WHERE id = ${m.tokens[0]!}`;
+    await owner`UPDATE push_tokens SET device_id = ${older!.id} WHERE id = ${m.tokens[1]!}`;
+    await pushRow(m.id, 'N85', { name: 'Ada' });
+    const expo = allOk();
+    const gated = { ...deps(expo), androidChannelsFromAppVersion: '1.4.0' };
+    expect((await deliver(gated))?.outcome).toEqual({ kind: 'sent' });
+    const tokens = await owner<{ id: string; token: string }[]>`
+      SELECT id, token FROM push_tokens WHERE user_id = ${m.id}`;
+    const to = (id: string) => tokens.find((t) => t.id === id)!.token;
+    const channelOf = (id: string) =>
+      expo.calls[0]!.find((message) => message.to === to(id))!.channelId;
+    expect(m.tokens.map(channelOf)).toEqual(['likes', undefined, undefined, undefined]);
   });
 
   test('a sealed param is cleared after a send and after a vendor failure', async () => {

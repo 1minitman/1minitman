@@ -9,7 +9,7 @@ import {
   storeAvailable,
   storeBuy,
   storePackageFor,
-  storeTrialDays,
+  storeTrialPeriod,
   storeTrialEligible,
   useStoreMember,
 } from '@/lib/store';
@@ -47,7 +47,7 @@ jest.mock('@/lib/store', () => {
     storeBuy: jest.fn(),
     storePackageFor: jest.fn(),
     storeProviderFor: () => 'app_store',
-    storeTrialDays: jest.fn(() => 3),
+    storeTrialPeriod: jest.fn(() => ({ unit: 'day', count: 3 })),
     storeTrialEligible: jest.fn(async () => true),
     useStoreMember: create<{ id: string | null }>()(() => ({ id: 'member-1' })),
   };
@@ -91,7 +91,7 @@ beforeEach(() => {
   entitlements.mockResolvedValue({ plan: 'free' } as never);
   jest.mocked(billingCalls.trial).mockResolvedValue(NOT_ELIGIBLE);
   jest.mocked(storeAvailable).mockReturnValue(true);
-  jest.mocked(storeTrialDays).mockReturnValue(3);
+  jest.mocked(storeTrialPeriod).mockReturnValue({ unit: 'day', count: 3 });
   jest.mocked(storeTrialEligible).mockResolvedValue(true);
   useStoreMember.setState({ id: 'member-1' });
   PAY_TIMING.pollMs = 10;
@@ -235,7 +235,7 @@ describe('the trial needs the API and the store to agree (reviewer, pull request
   });
 
   test('the store gives no free trial on the trial product: the plain price', async () => {
-    jest.mocked(storeTrialDays).mockReturnValue(null);
+    jest.mocked(storeTrialPeriod).mockReturnValue(null);
     await mount();
     expect(screen.getByTestId('pay.price')).toHaveTextContent('$9.99 a month');
     expect(screen.getByTestId('pay.price')).not.toHaveTextContent(/Free/);
@@ -251,11 +251,22 @@ describe('the trial needs the API and the store to agree (reviewer, pull request
   });
 
   test("the store's trial is not the API's length: the store's days, which is what runs", async () => {
-    jest.mocked(storeTrialDays).mockReturnValue(7);
+    jest.mocked(storeTrialPeriod).mockReturnValue({ unit: 'day', count: 7 });
     await mount();
     expect(screen.getByTestId('pay.price')).toHaveTextContent(
       'Free for 7 days, then $9.99 a month',
     );
+  });
+
+  test.each([
+    [{ unit: 'month', count: 1 }, 'Free for 1 month, then $9.99 a month'],
+    [{ unit: 'week', count: 2 }, 'Free for 2 weeks, then $9.99 a month'],
+    [{ unit: 'year', count: 1 }, 'Free for 1 year, then $9.99 a month'],
+    [{ unit: 'day', count: 1 }, 'Free for 1 day, then $9.99 a month'],
+  ] as const)("the store's own unit, never turned into days (P-1364): %o", async (period, text) => {
+    jest.mocked(storeTrialPeriod).mockReturnValue(period);
+    await mount();
+    expect(screen.getByTestId('pay.price')).toHaveTextContent(text);
   });
 });
 

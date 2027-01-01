@@ -23,6 +23,7 @@ export * from './admin-queue-counts';
 export * from './admin-overview';
 export * from './announcements';
 export * from './member-announcements';
+export * from './member-notifications';
 export * from './member-push-tokens';
 export * from './member-notification-preferences';
 export * from './platform-admin';
