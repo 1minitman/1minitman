@@ -115,10 +115,11 @@ export interface CmsPublishingAdminDeps {
   /** Absent (documents, tests of other modules): every route refuses with 503. */
   store?: PublishingStore;
   /**
-   * Whether the worker has a site deployer. None exists until MOD-15-OPS-01 (P-0853), so false
-   * unless wired; OPS-01 wires the same setting the worker reads.
+   * Whether the worker's `site.publish` has the real website deployer. P-1426 (TRX-1201): read at
+   * each request from the worker's heartbeat (`createSiteDeployerCheck`), since the deployer's
+   * settings live on the worker only; a fixed value in tests. Absent: not configured.
    */
-  deployerConfigured?: boolean;
+  deployerConfigured?: boolean | (() => Promise<boolean>);
   nowSeconds?: () => number;
 }
 
@@ -200,7 +201,10 @@ export const mountCmsPublishingAdminRoutes = (router: Router, deps: CmsPublishin
     const last = page.at(-1);
     const more = rows.length > query.limit && last !== undefined;
     const items = page.map(({ cursorAt: _cursor, ...run }) => run);
-    const configured = deps.deployerConfigured ?? false;
+    const configured =
+      typeof deps.deployerConfigured === 'function'
+        ? await deps.deployerConfigured()
+        : (deps.deployerConfigured ?? false);
     return c.json(
       {
         items,

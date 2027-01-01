@@ -40,6 +40,10 @@ export const ReadinessSchema = z
   .meta({ id: 'Readiness' });
 export type Readiness = z.infer<typeof ReadinessSchema>;
 
+/** P-1426: what the worker's site deployer is, as its heartbeat says. */
+export const SITE_DEPLOYER_STATES = ['configured', 'placeholder'] as const;
+export type SiteDeployerState = (typeof SITE_DEPLOYER_STATES)[number];
+
 /**
  * The worker's heartbeat (P-1087, TRX-863): every `WORKER_HEARTBEAT_INTERVAL_MS` the worker sets
  * `WORKER_HEARTBEAT_KEY` in the API's Redis to this value, expiring after
@@ -50,6 +54,13 @@ export const WorkerHeartbeatSchema = z.object({
   at: z.iso.datetime(),
   /** The worker's `APP_VERSION`. */
   version: z.string().max(64),
+  /**
+   * P-1426 (TRX-1201): whether the worker's `site.publish` has the real website deployer
+   * (`configured`: every setting and the Cloudflare zone id are in) or the placeholder. Absent when
+   * the worker could not tell this beat (or is older than this field): read as not configured.
+   * A29's publish runs list shows it; never a setting's value.
+   */
+  site_deployer: z.enum(SITE_DEPLOYER_STATES).optional(),
 });
 export type WorkerHeartbeat = z.infer<typeof WorkerHeartbeatSchema>;
 export const WORKER_HEARTBEAT_KEY = 'worker:heartbeat';

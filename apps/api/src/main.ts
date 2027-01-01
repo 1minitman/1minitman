@@ -370,6 +370,7 @@ import {
 import {
   createCheckReadiness,
   createCheckWorker,
+  createSiteDeployerCheck,
   migrationsProbe,
   postgresProbe,
   redisProbe,
@@ -2448,6 +2449,11 @@ const app = createApp({
       // MOD-15-API-07 (P-0856): preview links (no secret: 503) and the publish runs list.
       publishing: postgresPublishingStore(adminDatabase),
       previewSecret: env.CMS_PREVIEW_SECRET,
+      // P-1426 (TRX-1201): A29's runs list says what the worker's site deployer is, from its
+      // heartbeat (the deployer's settings live on the worker only).
+      deployerConfigured: createSiteDeployerCheck(
+        workerHeartbeatReader(redis, redisCommandTimeout),
+      ),
     },
   },
 });

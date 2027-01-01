@@ -54,6 +54,7 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)(
     let owner: postgres.Sql;
     let access: AdminAccess;
     let app: ReturnType<typeof createApp>;
+    let deployerOn = false;
     let unset: ReturnType<typeof createApp>;
     let editor: Who;
     let outsider: Who;
@@ -159,7 +160,12 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)(
         ...base,
         surfaces: {
           ...surfaces,
-          cms: { publishing: postgresPublishingStore(adminDb), previewSecret: PREVIEW_SECRET },
+          cms: {
+            publishing: postgresPublishingStore(adminDb),
+            previewSecret: PREVIEW_SECRET,
+            // P-1426: what the worker's heartbeat says, read at each request.
+            deployerConfigured: () => Promise.resolve(deployerOn),
+          },
           publicContent: {
             buildToken: BUILD_TOKEN,
             previewSecret: PREVIEW_SECRET,
@@ -383,6 +389,15 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)(
       const first = await adminCall(editor, 'GET', '/cms/publish-runs?limit=25');
       const page1 = (await expectContract(adminCmsPublishRunListRoute, first, 200)) as Json;
       expect(page1.deployer).toEqual({ configured: false, notice: DEPLOYER_NOT_CONFIGURED });
+      // P-1426 (TRX-1201): once the worker's heartbeat says its deployer is the real one, the
+      // list says so on the next request, with no notice.
+      deployerOn = true;
+      try {
+        const configured = await json(await adminCall(editor, 'GET', '/cms/publish-runs?limit=25'));
+        expect(configured.deployer).toEqual({ configured: true, notice: null });
+      } finally {
+        deployerOn = false;
+      }
       expect((page1.items as Json[]).map((r) => r.id)).toEqual(byN.slice(0, 25).map((r) => r.id));
       expect(page1.has_more).toBe(true);
       const second = await json(

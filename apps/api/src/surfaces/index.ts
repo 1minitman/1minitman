@@ -686,6 +686,11 @@ export interface SurfaceDeps {
     publishing?: PublishingStore;
     /** CMS_PREVIEW_SECRET; empty or absent: creating a preview link answers 503. */
     previewSecret?: string;
+    /**
+     * P-1426 (TRX-1201): whether the worker's site deployer is the real one, read from its
+     * heartbeat at each request; absent, the runs list says not configured.
+     */
+    deployerConfigured?: () => Promise<boolean>;
   };
   /**
    * MOD-15-API-09 part a (P-0859, TRX-633): the website's job application (member API login,
@@ -1381,6 +1386,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.cms?.publishing ? { store: deps.cms.publishing } : {}),
       ...(deps.cms?.previewSecret ? { previewSecret: deps.cms.previewSecret } : {}),
+      ...(deps.cms?.deployerConfigured ? { deployerConfigured: deps.cms.deployerConfigured } : {}),
     });
     // MOD-15-API-09 part a (P-0859, TRX-633): A29's applications and CV access.
     mountApplicationsAdminRoutes(router, {

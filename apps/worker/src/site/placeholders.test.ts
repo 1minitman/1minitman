@@ -13,6 +13,7 @@ import {
   placeholderSiteDeployer,
   SITE_DEPLOYER_ENV,
   siteDeployerFromProcess,
+  siteDeployerState,
 } from './placeholders';
 
 // MOD-15-OPS-01 (P-1128, TRX-902; coordinator rulings of 27 Dec 2026): the placeholder refuses in
@@ -114,6 +115,50 @@ describe('MOD-15-OPS-01: the site deployer placeholder and its source', () => {
     const fallback = await createSiteDeployerSource({ env: {} })(database);
     expect(await fallback.smokeTest(['/'])).toEqual([]);
     expect(typeof siteDeployerFromProcess).toBe('function');
+  });
+
+  // P-1426 (TRX-1201): the heartbeat's `site_deployer` says what a run would get, by the same test.
+  test('P-1426: siteDeployerState is configured exactly when the source gives the real adapter', async () => {
+    const zone = (id: string | null) => () => Promise.resolve(id);
+    expect(await siteDeployerState(database, { env: FULL, zoneId: zone('zone-1') })).toBe(
+      'configured',
+    );
+    expect(await siteDeployerState(database, { env: FULL, zoneId: zone(null) })).toBe(
+      'placeholder',
+    );
+    for (const name of SITE_DEPLOYER_ENV) {
+      let read = false;
+      expect(
+        await siteDeployerState(database, {
+          env: { ...FULL, [name]: ' ' },
+          zoneId: () => ((read = true), Promise.resolve('zone-1')),
+        }),
+      ).toBe('placeholder');
+      // As the source: a missing setting never reads the zone.
+      expect(read).toBe(false);
+    }
+    expect(await siteDeployerState(database, { env: {} })).toBe('placeholder');
+    // Agreement with the source, case by case: the real adapter has no placeholder refusal.
+    for (const [env, id] of [
+      [FULL, 'zone-1'],
+      [FULL, null],
+      [{ ...FULL, CLOUDFLARE_SITE_TOKEN: '' }, 'zone-1'],
+    ] as const) {
+      const state = await siteDeployerState(database, { env, zoneId: zone(id) });
+      const port = await createSiteDeployerSource({
+        env,
+        zoneId: zone(id),
+        fetch: () => Promise.resolve(Response.json({ result: { canonical_deployment: null } })),
+      })(database);
+      const placeholder = await port.liveDeployment().then(
+        () => false,
+        (error: unknown) => error instanceof SiteDeployPlaceholderError,
+      );
+      expect({ state, placeholder }).toEqual({
+        state,
+        placeholder: state === 'placeholder',
+      });
+    }
   });
 
   test('deployErrorCode: fixed codes for every error, server_error for anything else', () => {
