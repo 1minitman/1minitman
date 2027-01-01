@@ -18,6 +18,15 @@ import { syncRevenueCatEvents } from './revenuecat-sync';
 // grant functions: a Flutterwave payment, asked about again through a fake client, applied once
 // whichever of its webhook and the verify hand-off arrives first, or both at once.
 
+// The payments' calendar, moved with the clock (P-1391): written around 24 Dec 2026, a payment's
+// `createdAt` starts its month-long period, and the plan is read against the database's `now()`,
+// so a fixed 14 Dec payment lapsed the asserted Premium on 15 Jan 2027. Each payment date keeps its
+// distance from 24 Dec noon, replayed from the current hour.
+const WRITTEN_AT = Date.parse('2026-12-24T12:00:00Z');
+const HOUR_NOW = Math.floor(Date.now() / 3_600_000) * 3_600_000;
+/** `iso` of the payments' calendar, at the same distance from now as it was from WRITTEN_AT. */
+const at = (iso: string) => new Date(Date.parse(iso) - WRITTEN_AT + HOUR_NOW).toISOString();
+
 describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterwave', () => {
   let worker: Database;
   let owner: postgres.Sql;
@@ -112,7 +121,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
       card: { token: `flw-t1-${txRef}`, last4: '4081', brand: 'VISA', expiry: '09/31' },
       memberId: user,
       priceId: prices[product]!,
-      createdAt: '2026-12-14T10:00:00.000Z',
+      createdAt: at('2026-12-14T10:00:00.000Z'),
       ...extra,
     });
     return txRef;
@@ -546,7 +555,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
     const ref = paid(user, 'gold_monthly', 808, {
       change: { kind: 'upgrade', fromSubscription: premium.id, amountDueUsdCents: 808 },
       // Ten days into the period: a change is always paid after the plan began.
-      createdAt: '2026-12-24T10:00:00.000Z',
+      createdAt: at('2026-12-24T10:00:00.000Z'),
     });
     expect(await run([await stored(ref, 'verify')])).toMatchObject({ processed: 1 });
     expect(await subRow(user)).toEqual([
@@ -800,7 +809,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
       fromSubscription: premium.id,
       amountDueUsdCents: 250,
     };
-    const later = '2027-01-14T10:00:00.000Z';
+    const later = at('2027-01-14T10:00:00.000Z');
     expect(
       await run([
         await stored(paid(user, 'premium_monthly', 250, { change, createdAt: later }), 'verify'),
@@ -843,7 +852,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
     ).toMatchObject({ processed: 1 });
     const late = paid(scheduled, 'premium_monthly', 100, {
       change: { kind: 'upgrade', fromSubscription: gold.id, amountDueUsdCents: 100 },
-      createdAt: '2026-12-24T10:00:00.000Z',
+      createdAt: at('2026-12-24T10:00:00.000Z'),
     });
     expect(await run([await stored(late, 'verify')])).toMatchObject({ processed: 1 });
     expect((await ledger(scheduled)).at(-1)?.code).toBe('subscription_changed');
@@ -853,7 +862,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
     const premium = await subscribed(same);
     const ref = paid(same, 'premium_monthly', 120, {
       change: { kind: 'upgrade', fromSubscription: premium.id, amountDueUsdCents: 120 },
-      createdAt: '2026-12-24T10:00:00.000Z',
+      createdAt: at('2026-12-24T10:00:00.000Z'),
     });
     expect(await run([await stored(ref, 'verify')])).toMatchObject({ processed: 1 });
     expect((await ledger(same)).at(-1)?.code).toBe('subscription_changed');
@@ -937,16 +946,16 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
             FROM transactions WHERE user_id = ${user}::uuid ORDER BY created_at, id`
       ).map((r) => ({ ...r }));
 
-    // Paid 14 Dec 10:00: of the terms accepted on 1 and 5 Dec, the later counts; those of 20 Dec
-    // do not, and a newer consent of another kind changes nothing.
+    // Paid 14 Dec 10:00 (story dates, `at`): of the terms accepted on 1 and 5 Dec, the later counts;
+    // those of 20 Dec do not, and a newer consent of another kind changes nothing.
     const user = await member();
-    await consent(user, await terms('2026-12-01T00:00:00Z'));
-    const before = await terms('2026-12-05T00:00:00Z');
+    await consent(user, await terms(at('2026-12-01T00:00:00Z')));
+    const before = await terms(at('2026-12-05T00:00:00Z'));
     await consent(user, before);
-    await consent(user, await terms('2026-12-20T00:00:00Z'));
+    await consent(user, await terms(at('2026-12-20T00:00:00Z')));
     await owner`
       INSERT INTO consent_records (user_id, kind, action, version, screen_code, created_at)
-      VALUES (${user}::uuid, 'marketing', 'granted', '1.0', 'B1', '2026-12-10T00:00:00Z')`;
+      VALUES (${user}::uuid, 'marketing', 'granted', '1.0', 'B1', ${at('2026-12-10T00:00:00Z')})`;
     const mine = await device(user);
     const ref = paid(user, 'black_badge', 100, { deviceId: mine });
     expect(await run([await stored(ref, 'webhook')])).toMatchObject({ processed: 1 });
@@ -956,9 +965,9 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
 
     // Terms accepted, then withdrawn before the payment: none in force.
     const withdrew = await member();
-    const accepted = await terms('2026-12-01T00:00:00Z');
+    const accepted = await terms(at('2026-12-01T00:00:00Z'));
     await consent(withdrew, accepted);
-    await consent(withdrew, { id: accepted.id, at: '2026-12-03T00:00:00Z' }, 'withdrawn');
+    await consent(withdrew, { id: accepted.id, at: at('2026-12-03T00:00:00Z') }, 'withdrawn');
     const w = paid(withdrew, 'black_badge', 100);
     expect(await run([await stored(w, 'webhook')])).toMatchObject({ processed: 1 });
     expect((await evidence(withdrew))[0]?.terms).toBeNull();
@@ -976,7 +985,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
     // A declined attempt keeps the evidence; a paid retry on the same reference takes the retry's:
     // its checkout device, and the terms accepted since.
     const retrier = await member();
-    const doc = await terms('2026-12-01T00:00:00Z');
+    const doc = await terms(at('2026-12-01T00:00:00Z'));
     await consent(retrier, doc);
     const own = await device(retrier);
     const retry = paid(retrier, 'black_badge', 100, { deviceId: own, status: 'failed' });
@@ -984,7 +993,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
     expect(await evidence(retrier)).toEqual([
       { device: own, terms: doc.id, three_ds: null, country: null, policy: null },
     ]);
-    const newer = await terms('2026-12-10T00:00:00Z');
+    const newer = await terms(at('2026-12-10T00:00:00Z'));
     await consent(retrier, newer);
     const another = await device(retrier);
     payments.set(retry, {

@@ -59,7 +59,13 @@ export interface MemberPlanChoicesTx {
   /** The role's `media.photos_max`, `media.clips_max` and `chat.open_conversations`. */
   limitsOf(role: MemberRole): Promise<LapseLimits>;
   /** `lapse.hide_extras_days`; `null` while not set. */
-  hideExtrasDays(): Promise<number | null>;
+  /**
+   * P-1380 (TRX-1155): when a lapse at `from` ends its hide, by the database's own formula
+   * (`lapse_hide_end`, migration 0370: `from` + GREATEST(LEAST(`lapse.hide_extras_days`, 90), 1)
+   * days), the one apply_plan_lapse() uses; ISO 8601, null while the key is missing. Both the read
+   * and the save use it (P-1380).
+   */
+  hideEnd(from: Date): Promise<string | null>;
   /** The member's own profile media among `ids`, with their kind and whether main. */
   ownMedia(
     ids: readonly string[],

@@ -1,5 +1,12 @@
 import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
-import { enqueueNotification, type Database, type Tx } from '@1minitman/db';
+import {
+  allowIdle,
+  enqueueNotification,
+  idleAllowanceMs,
+  STATEMENT_TIMEOUT_MS,
+  type Database,
+  type Tx,
+} from '@1minitman/db';
 import { moderationCases } from '@1minitman/db/schema';
 import { sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
@@ -703,6 +710,9 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
         }
         const [target] = await tx.execute<{ status: string }>(sql`
           SELECT status::text AS status FROM admin_users WHERE id = ${adminId}::uuid`);
+        // P-1390: the scopes are read on another connection of the admin pool while this
+        // transaction waits; P-1396 reads them before it opens.
+        await allowIdle(tx, idleAllowanceMs(STATEMENT_TIMEOUT_MS.admin), 'scopes read on the pool');
         const scopes =
           target?.status === 'active' ? await deps.scopesOf(adminId, 'cases.claim') : [];
         const covered = caseVisible(

@@ -1,4 +1,4 @@
-import { withWorkerTx, type Database } from '@1minitman/db';
+import { allowIdle, idleAllowanceMs, withWorkerTx, type Database } from '@1minitman/db';
 import { deleteObject } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
 import { cmsRenditionKey } from '../jobs/cms-media-process';
@@ -254,6 +254,13 @@ const purgeOne = (
     // The raw query hands jsonb back as text.
     const renditions: unknown =
       typeof row.renditions === 'string' ? JSON.parse(row.renditions) : row.renditions;
+    // P-1390: the R2 deletes and the CDN purge run back to back inside this transaction, each
+    // bounded by the run's R2 timeout; P-1393 runs them after it.
+    await allowIdle(
+      tx,
+      idleAllowanceMs(timeoutMs, 2 + variantKeys(renditions).length),
+      'R2 deletes and CDN purge',
+    );
     for (const key of variantKeys(renditions)) await remove(targets.variants, key);
     // An abandoned upload was never ready, so never published: no CDN copy to purge.
     if (site && row.cohort !== 'abandoned') {
