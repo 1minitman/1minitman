@@ -5,6 +5,10 @@
 #   bash apps/mobile/.maestro/run-journeys.sh <env file> [journey …]
 #
 # FAIL_SHOTS=<dir> saves a screenshot of the device for each failed journey.
+# `a11y` (P-1387, GAP-STD04-02), after b-suspended: the welcome, sign-in,
+# D1, tab, D17, D9, D6 and P5 controls found and tapped by their accessible names, at the normal
+# text size and again at the largest (Android font scale 2.0, iOS accessibility XXXL). It leaves the
+# device signed in, at the normal size (also reset on every exit).
 # Journeys, in this order by default: signup onboarding smoke tab-shell d4-report-block d1-react
 # d7-match pm-edit restart offline-banner offline-banner-retry offline-relaunch offline-start
 # offline-start-settings. P-0974: the airplane-mode flows run on an Android emulator only, and are
@@ -51,7 +55,7 @@ if [ ${#JOURNEYS[@]} -eq 0 ]; then
     chat-details group-info discovery-settings profile-more security help states-by-link
     b-grace b-trial b-received b-intro b-article-group b-restricted direct-spec request-accept
     intro-decide es1-empty as6-capped chat-replay chat-unmatch b-suspended
-    age-blocked auth-sign-in auth-reset auth-locked restart offline-banner
+    a11y age-blocked auth-sign-in auth-reset auth-locked restart offline-banner
     offline-banner-retry offline-relaunch offline-start offline-start-settings)
 fi
 
@@ -102,6 +106,7 @@ clean_states() {
     --partner "$PARTNER" --clean >/dev/null 2>&1)
 }
 cleanup() {
+  [ "${SCALED:-0}" = 0 ] || text_size normal || true
   [ "$B_STATES" = 0 ] || clean_states || echo "dev-fixtures --clean failed: run it by hand" >&2
   [ -z "$API_PID" ] || kill "$API_PID" 2>/dev/null || true
   [ -z "$WORKER_PID" ] || kill "$WORKER_PID" 2>/dev/null || true
@@ -129,6 +134,21 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 curl -fsS "http://localhost:${API_PORT}/health" >/dev/null || { echo "the API did not start" >&2; exit 1; }
+
+# P-1387: the device's text size, normal or the largest (reset on exit when changed).
+text_size() { # normal | large
+  case "$DEVICE" in
+    emulator-*)
+      adb -s "$DEVICE" shell settings put system font_scale "$([ "$1" = large ] && echo 2.0 || echo 1.0)"
+      ;;
+    *)
+      xcrun simctl ui "$DEVICE" content_size \
+        "$([ "$1" = large ] && echo accessibility-extra-extra-extra-large || echo large)"
+      ;;
+  esac
+  SCALED=$([ "$1" = large ] && echo 1 || echo 0)
+  sleep 2
+}
 
 maestro_run() { # <flow path> [-e KEY=VALUE …]
   local flow=$1
@@ -426,6 +446,31 @@ for journey in "${JOURNEYS[@]}"; do
         fail "$journey"
       fi
       clean_states
+      ;;
+    a11y)
+      # P-1387: the signed-out screens (a clean install), then signed in with an unstarted intro,
+      # each at both text sizes. Fails on the first size that fails, and puts the size back.
+      a11y_ok=1
+      signed_in=0
+      for scale in normal large; do
+        text_size "$scale"
+        maestro_run signed-out/a11y-signed-out -e SCALE="$scale" || { a11y_ok=0; break; }
+      done
+      text_size normal
+      if [ $a11y_ok = 1 ]; then
+        sign_in
+        B_STATES=1
+        more_fixtures w --intro
+        MATCH_ID=$(sed -nE 's/.*intro [0-9a-f-]{36} match ([0-9a-f-]{36}).*/\1/p' "$IDS")
+        for scale in normal large; do
+          text_size "$scale"
+          maestro_run signed-in/a11y -e SCALE="$scale" -e CONVERSATION_ID="$CONVERSATION_ID" \
+            -e MATCH_ID="$MATCH_ID" || { a11y_ok=0; break; }
+        done
+        text_size normal
+        clean_states
+      fi
+      if [ $a11y_ok = 1 ]; then pass a11y; else fail a11y "at the ${scale} text size"; fi
       ;;
     b-suspended)
       # Suspended (fixture only, not the sanction path): signed out everywhere, so the member
