@@ -1,7 +1,7 @@
-import type { Database } from '@1minitman/db';
+import { allowIdleSql, type Database } from '@1minitman/db';
 import { createHash } from 'node:crypto';
 import { stripJpegMetadata } from '../media/placeholders';
-import { defineJob } from '../platform/job';
+import { defineJob, DEFAULT_JOB_EXPIRY_MS } from '../platform/job';
 import { documentProblem } from '../media/document-check';
 import { matchesDeclaredType } from '../web-uploads/magic-bytes';
 import type { UploadScanner } from '../web-uploads/scanner';
@@ -64,6 +64,12 @@ export const scanUpload = (
   { scanner, appEnv, signal }: Pick<ScanOptions, 'scanner' | 'appEnv' | 'signal'>,
 ): Promise<ScanResult> =>
   database.sql.begin(async (tx): Promise<ScanResult> => {
+    // P-1397 (TRX-1172): the worker login's idle limit (120 s) would end a stalled R2 call.
+    await allowIdleSql(
+      tx,
+      DEFAULT_JOB_EXPIRY_MS,
+      'R2 read, scan and write inside the transaction, no per-call timeout yet (P-1406 moves them out)',
+    );
     const [row] = await tx<PendingRow[]>`
       SELECT storage_key, mime_type, attached_to_type, attached_to_id::text AS attached_to_id
         FROM web_uploads

@@ -1,5 +1,5 @@
-import type { Database } from '@1minitman/db';
-import { defineJob, type RetentionOutput } from '../platform/job';
+import { allowIdleSql, type Database } from '@1minitman/db';
+import { defineJob, type RetentionOutput, DEFAULT_JOB_EXPIRY_MS } from '../platform/job';
 import {
   openWebUploadStore,
   uuidList,
@@ -97,6 +97,12 @@ export const purgeWebUploads = async (
     for (const { id } of due) {
       if (signal?.aborted) break;
       const status = await database.sql.begin(async (tx) => {
+        // P-1397 (TRX-1172): the worker login's idle limit (120 s) would end a stalled R2 call.
+        await allowIdleSql(
+          tx,
+          DEFAULT_JOB_EXPIRY_MS,
+          'R2 delete inside the transaction, no per-call timeout yet (P-1406 moves it out)',
+        );
         // Still due and not held: another run, a submit or a new hold may have come between.
         const [row] = await tx<ClaimedRow[]>`
           SELECT w.storage_key, w.scan_status, w.attached_to_type, w.attached_to_id::text AS attached_to_id

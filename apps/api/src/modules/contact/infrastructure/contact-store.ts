@@ -1,7 +1,8 @@
-import { enqueueNotification, type Database, type Tx } from '@1minitman/db';
+import { allowIdle, enqueueNotification, type Database, type Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { HELD_RATE_LIMIT, type ContactStore, type SubmissionTx } from '../application/submit';
 import type { UploadRow } from '../domain/rules';
+import { FIELD_CIPHER_IDLE_MS } from '../../../platform/crypto';
 
 // `contact_submissions` on the member API login (MOD-14-API-07, P-0565; TRX-350): no row-level
 // security on it, `web_uploads` or `notifications`. The row is written first; its uploads and
@@ -79,5 +80,10 @@ const statements = (tx: Tx): SubmissionTx => ({
 });
 
 export const postgresContactStore = (database: Database): ContactStore => ({
-  transaction: (fn) => database.db.transaction((tx) => fn(statements(tx))),
+  // P-1397: the submission encrypts its fields inside the transaction (submit.ts).
+  transaction: (fn) =>
+    database.db.transaction(async (tx) => {
+      await allowIdle(tx, FIELD_CIPHER_IDLE_MS, 'field encryption (KMS data key)');
+      return fn(statements(tx));
+    }),
 });

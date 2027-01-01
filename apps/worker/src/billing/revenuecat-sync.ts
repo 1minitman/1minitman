@@ -1,4 +1,4 @@
-import { isInternalEventId, type Database } from '@1minitman/db';
+import { allowIdleSql, isInternalEventId, vendorIdleMs, type Database } from '@1minitman/db';
 import type postgres from 'postgres';
 import type { FailureNotifier } from '../platform/failure-notifier';
 import { errorLabel, type Logger } from '../platform/logger';
@@ -744,6 +744,11 @@ const processOne = async (
   /** One attempt: the event applied in one transaction, or rolled back for a vendor read. */
   async function applyAttempt(vendors: Vendors, held: string | null) {
     return deps.database.sql.begin(async (tx) => {
+      // P-1397 (TRX-1172): since P-1405 the vendor reads come from the memo, so only the vendor
+      // writes still wait inside this transaction (P-1407 moves them out). The longest single
+      // write is a Flutterwave re-activation, or a cancel that checks it was already cancelled:
+      // a PUT and up to 10 list pages, 11 calls at the key's upper bound.
+      await allowIdleSql(tx, vendorIdleMs('vendors.flutterwave.timeout_ms', 11), 'vendor writes');
       const handled = await (async () => {
         const [claimed] = await tx<(Claimed & { provider: Provider })[]>`
         SELECT id::text AS id, event_id, provider, payload FROM webhook_events

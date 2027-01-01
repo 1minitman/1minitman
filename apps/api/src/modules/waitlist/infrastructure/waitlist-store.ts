@@ -1,7 +1,7 @@
 import type { AppLocale, Environment } from '@1minitman/contracts';
-import { enqueueNotification, type Database, type Tx } from '@1minitman/db';
+import { allowIdle, enqueueNotification, type Database, type Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import type { FieldCipher } from '../../../platform/crypto';
+import { FIELD_CIPHER_IDLE_MS, type FieldCipher } from '../../../platform/crypto';
 import { ProblemError } from '../../../platform/errors';
 import { addressHash, newToken, textHash, tokenHash } from '../../newsletter';
 
@@ -97,6 +97,7 @@ export const postgresWaitlistStore = (deps: WaitlistStoreDeps): WaitlistStore =>
       const email = input.email.trim().toLowerCase();
       try {
         return await database.db.transaction(async (tx) => {
+          await allowIdle(tx, FIELD_CIPHER_IDLE_MS, 'field encryption (KMS data key)');
           const consent = await requireConsent(tx, input.locale);
           const [made] = (await tx.execute(sql`SELECT uuid_v7()::text AS id`)) as unknown as {
             id: string;
