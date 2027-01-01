@@ -5,4 +5,7 @@
 preload = ["./src/test-preload.ts"]
 coverage = true
 coverageThreshold = { lines = 0.8, functions = 0.8 }
-coveragePathIgnorePatterns = ["../../packages/**"]
+# Another workspace's files are measured by its own suite, where the floor applies to them: the
+# packages, and the worker's files a parity test loads (P-1414: the broadcast fan-out, whose
+# coverage is the worker run's).
+coveragePathIgnorePatterns = ["../../packages/**", "../worker/**"]

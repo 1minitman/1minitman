@@ -68,6 +68,13 @@ export {
 } from './push-tokens';
 export type { PushOutcome, PushTokenRecord, RegisterPushTokenInput } from './push-tokens';
 export { markNotificationOpened } from './notification-opened';
+export {
+  BROADCAST_MAX_PER_DAY_KEY,
+  broadcastAudienceWhere,
+  broadcastRuleSixteen,
+  readBroadcastRuleFacts,
+} from './broadcast-audience';
+export type { BroadcastAudienceFilter, BroadcastRuleFacts } from './broadcast-audience';
 export { pushBadgeCount, unreadActivitySql, unreadChatsSql } from './unread-badge';
 export {
   INTERNAL_EVENT_PREFIXES,

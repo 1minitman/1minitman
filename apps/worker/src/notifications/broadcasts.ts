@@ -1,5 +1,10 @@
-import { BroadcastAudienceSchema, type BroadcastAudience } from '@1minitman/contracts';
-import type { Tx } from '@1minitman/db';
+import { BroadcastAudienceSchema } from '@1minitman/contracts';
+import {
+  broadcastAudienceWhere,
+  broadcastRuleSixteen,
+  readBroadcastRuleFacts,
+  type Tx,
+} from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 
 // The broadcast fan-out of `notifications.deliver` (MOD-11-API-05b; plan section 4.2, [ADM A26];
@@ -11,8 +16,9 @@ import { sql, type SQL } from 'drizzle-orm';
 // the next batch sees it. `stats.fan_out.cursor` is the last member looked at, so a run that dies
 // resumes after it, and the dedupe key makes a repeated batch write nothing (GAP-MOD11-52).
 //
-// Rule 16 is applied when each batch is written, as the estimate counts it (05a's estimateReach;
-// GAP-MOD11-31, -35): only `active` members; for a marketing category, the latest `marketing`
+// Rule 16 is applied when each batch is written, with the same conditions the estimate counts
+// (05a's estimateReach; GAP-MOD11-31, -35; P-1414: both take them from `@1minitman/db`'s
+// `broadcast-audience.ts`, and a parity test holds their counts equal): only `active` members; for a marketing category, the latest `marketing`
 // consent is a grant; fewer than `notifications.broadcast_max_per_day` other broadcasts in the
 // last 24 hours; the category is on for the channel (the member's switch, else the default; in-app
 // on); and the channel reaches them (an active push token; a verified e-mail that is not
@@ -39,7 +45,6 @@ export const FAN_OUT_BATCH_SETTING = {
 export const BROADCAST_CANCELLED = 'broadcast_cancelled';
 
 const RATE_KEY = 'notifications.broadcast_rate_per_minute';
-const MAX_PER_DAY_KEY = 'notifications.broadcast_max_per_day';
 /** One fan-out batch at a time, across every worker, so the minutes fill in order. */
 const FAN_OUT_LOCK = 'notifications.broadcast_fan_out';
 /** The statuses `stats.by_channel` counts (GAP-MOD11-52); `batched` and `throttled` are queued. */
@@ -62,29 +67,6 @@ export type FanOutBatch =
   | { kind: 'batch'; id: string; members: number; written: number; done: boolean }
   /** Seeded data is missing (a config key or the category), or the stored audience is unreadable. */
   | { kind: 'waiting'; id: string; reason: 'config_missing' | 'audience_invalid' };
-
-/** Each value of `list` as text: `ANY(SELECT jsonb_array_elements_text(…))`. */
-const anyOf = (list: readonly (string | number)[]) =>
-  sql`ANY (SELECT jsonb_array_elements_text(${JSON.stringify(list.map(String))}::jsonb))`;
-
-/** GAP-MOD11-27: every key narrows; `{}` is every member. The same filter as 05a's estimate. */
-export const audienceWhere = (audience: BroadcastAudience): SQL => {
-  const where: SQL[] = [sql`true`];
-  if (audience.countries) where.push(sql`u.country::text = ${anyOf(audience.countries)}`);
-  if (audience.city_ids) {
-    where.push(sql`EXISTS (SELECT 1 FROM profiles p
-                            WHERE p.user_id = u.id AND p.city_id::text = ${anyOf(audience.city_ids)})`);
-  }
-  if (audience.roles) where.push(sql`u.role::text = ${anyOf(audience.roles)}`);
-  if (audience.plans) where.push(sql`u.plan::text = ${anyOf(audience.plans)}`);
-  if (audience.locales) where.push(sql`u.locale::text = ${anyOf(audience.locales)}`);
-  if (audience.active_within_days !== undefined) {
-    where.push(
-      sql`u.last_active_at >= now() - make_interval(days => ${audience.active_within_days})`,
-    );
-  }
-  return sql.join(where, sql` AND `);
-};
 
 /**
  * Where the next row goes under the ceiling: the newest minute any broadcast filled, with how
@@ -138,15 +120,13 @@ export const fanOutNext = async (
   if (!audience.success) return { kind: 'waiting', id: due.id, reason: 'audience_invalid' };
 
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${FAN_OUT_LOCK}))`);
-  const [facts] = await rows(
+  const [rateRow] = await rows(
     tx,
-    sql`SELECT (SELECT (value #>> '{}')::int FROM remote_config WHERE key = ${RATE_KEY}) AS rate,
-               (SELECT (value #>> '{}')::int FROM remote_config WHERE key = ${MAX_PER_DAY_KEY}) AS cap,
-               c.is_transactional, c.is_marketing, c.default_push, c.default_email
-          FROM notification_categories c WHERE c.key = ${due.category_key}`,
+    sql`SELECT (value #>> '{}')::int AS rate FROM remote_config WHERE key = ${RATE_KEY}`,
   );
-  const rate = Number(facts?.rate ?? 0);
-  if (!facts || facts.cap === null || !(rate > 0)) {
+  const facts = await readBroadcastRuleFacts(tx, due.category_key);
+  const rate = Number(rateRow?.rate ?? 0);
+  if (!facts || !(rate > 0)) {
     return { kind: 'waiting', id: due.id, reason: 'config_missing' };
   }
 
@@ -168,18 +148,9 @@ export const fanOutNext = async (
   const used = filled ? Number(filled.used) : 0;
 
   const cursor = due.fan_out?.cursor ?? null;
-  const pref = (channel: string, fallback: boolean) =>
-    sql`coalesce((SELECT np.enabled FROM notification_preferences np
-                   WHERE np.user_id = u.id AND np.category_key = ${due.category_key}
-                     AND np.channel = ${channel}::notif_channel_t), ${fallback})`;
-  const consent = facts.is_marketing
-    ? sql`coalesce((SELECT c.action = 'granted' FROM consent_records c
-                     WHERE c.user_id = u.id AND c.kind = 'marketing'
-                     ORDER BY c.created_at DESC, c.id DESC LIMIT 1), false)`
-    : sql`true`;
-  const suppressedReasons = facts.is_transactional
-    ? sql`AND s.reason <> 'unsubscribe_marketing'`
-    : sql``;
+  // The broadcast's own rows already written do not count against the daily cap (a batch written
+  // again after a crash sees them); the estimate, before any row, counts the same way.
+  const rule = broadcastRuleSixteen(due.category_key, facts, due.id);
   const chosen = `{${due.channels.join(',')}}`;
   const dedupe = `broadcast:${due.id}:`;
 
@@ -187,28 +158,16 @@ export const fanOutNext = async (
     tx,
     sql`WITH cand AS (
           SELECT u.id FROM users u
-           WHERE ${audienceWhere(audience.data)}
+           WHERE ${broadcastAudienceWhere(audience.data)}
              AND (${cursor}::uuid IS NULL OR u.id > ${cursor}::uuid)
            ORDER BY u.id
            LIMIT ${batch}
         ), m AS (
           SELECT u.id, u.locale,
-                 u.status = 'active'
-                   AND ${consent}
-                   AND (SELECT count(DISTINCT n.broadcast_id) FROM notifications n
-                         WHERE n.user_id = u.id AND n.broadcast_id IS NOT NULL
-                           AND n.broadcast_id <> ${due.id}::uuid
-                           AND n.created_at > now() - interval '24 hours') < ${facts.cap as number}
-                   AS base,
-                 ${pref('push', facts.default_push as boolean)}
-                   AND EXISTS (SELECT 1 FROM push_tokens t
-                                WHERE t.user_id = u.id AND t.is_active AND t.invalidated_at IS NULL
-                                  AND t.os_permission <> 'denied') AS push_ok,
-                 ${pref('email', facts.default_email as boolean)}
-                   AND u.email_verified_at IS NOT NULL
-                   AND NOT EXISTS (SELECT 1 FROM email_suppressions s
-                                    WHERE s.email = u.email ${suppressedReasons}) AS email_ok,
-                 ${pref('in_app', true)} AS in_app_ok
+                 ${rule.active} AND ${rule.consentOk} AND ${rule.capOk} AS base,
+                 ${rule.pushOn} AND ${rule.pushReach} AS push_ok,
+                 ${rule.emailOn} AND ${rule.emailReach} AND NOT ${rule.emailSuppressed} AS email_ok,
+                 ${rule.inAppOn} AS in_app_ok
             FROM users u JOIN cand ON cand.id = u.id
         ), planned AS (
           SELECT m.id AS user_id, m.locale, ch.channel,
