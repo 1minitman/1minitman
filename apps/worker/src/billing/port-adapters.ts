@@ -3,6 +3,7 @@ import {
   paidDaysBetween,
   requestWebBillingHandoff,
   type Database,
+  type Tx,
 } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import {
@@ -57,7 +58,8 @@ export interface WorkerBillingPort {
   applyCredit(creditId: string): Promise<{ applied: boolean }>;
   pauseWebSubscription(memberId: string): Promise<void>;
   resumeWebSubscription(memberId: string): Promise<void>;
-  lostPaidDays(memberId: string, since: Date): Promise<number>;
+  /** On the caller's transaction (P-1411): the count runs inside the lift that credits it. */
+  lostPaidDays(tx: Tx, memberId: string, since: Date): Promise<number>;
   cancelWebSubscriptionAtPeriodEnd(memberId: string): Promise<void>;
 }
 
@@ -77,7 +79,7 @@ export const billingWorkerPort = (
     pauseWebSubscription: (memberId) => handOff(memberId, 'pause'),
     resumeWebSubscription: (memberId) => handOff(memberId, 'resume'),
     cancelWebSubscriptionAtPeriodEnd: (memberId) => handOff(memberId, 'cancel_at_period_end'),
-    lostPaidDays: (memberId, since) =>
-      paidDaysBetween(database.db, { memberId, from: since, to: new Date() }),
+    lostPaidDays: (tx, memberId, since) =>
+      paidDaysBetween(tx, { memberId, from: since, to: new Date() }),
   };
 };

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, type Database } from '@1minitman/db';
+import { createDatabase, outsideTransaction, type Database } from '@1minitman/db';
 import { setMemberRoleForTest } from '@1minitman/db/test-support';
 import postgres from 'postgres';
 import { createBillingPeriodEnd } from '../jobs/billing-jobs';
@@ -353,7 +353,10 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.period_end (P-128
     await worker.sql.begin(async (tx) => {
       await applyUncancel(tx, control(activated), { subscription_id: id, member_id: user });
       // The job's clock is past the end, but the member is busy: the row is left for later.
-      during.push(await run([user], new Date(ends.getTime() + 5 * 60_000)));
+      // A second actor on purpose (P-1411): the job must meet the lock held here.
+      during.push(
+        await outsideTransaction(() => run([user], new Date(ends.getTime() + 5 * 60_000))),
+      );
     });
     expect(during).toEqual([{ cancels: 0, downgrades: 0, busy: 1 }]);
     expect(activated).toHaveLength(1);

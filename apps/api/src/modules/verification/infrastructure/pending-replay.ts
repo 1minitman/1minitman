@@ -40,6 +40,10 @@ export const postgresPendingReplay = (
       let replayed = 0;
       let failed = 0;
       if (kinds.length === 0) return { replayed, failed };
+      // P-1411 (TRX-1186): each replay writes on this transaction, in a savepoint of its own, so a
+      // failed one rolls back alone and no replay takes a second connection of the pool; its
+      // after-commit effects run once this transaction has committed.
+      const effects: (() => Promise<void>)[] = [];
       try {
         await withMemberTx(database, memberId, async (tx) => {
           const rows = await tx.execute<Row>(sql`
@@ -59,10 +63,17 @@ export const postgresPendingReplay = (
               targetUserId: row.target_user_id,
               targetRef: row.target_ref,
             };
+            const mine: (() => Promise<void>)[] = [];
             try {
-              await byKind.get(row.kind)!.replay(action, { idempotencyKey: row.id });
-              await tx.execute(sql`
-                UPDATE pending_actions SET completed_at = now() WHERE id = ${row.id}::uuid`);
+              await tx.transaction(async (savepoint) => {
+                await byKind.get(row.kind)!.replay(action, {
+                  idempotencyKey: row.id,
+                  on: { tx: savepoint, afterCommit: (effect) => mine.push(effect) },
+                });
+                await savepoint.execute(sql`
+                  UPDATE pending_actions SET completed_at = now() WHERE id = ${row.id}::uuid`);
+              });
+              effects.push(...mine);
               replayed += 1;
             } catch (error) {
               failed += 1;
@@ -72,7 +83,16 @@ export const postgresPendingReplay = (
         });
       } catch (error) {
         onError(error, '');
-        failed += 1;
+        // Nothing committed: every replay of this pass rolled back with the transaction.
+        return { replayed: 0, failed: failed + 1 };
+      }
+      for (const effect of effects) {
+        try {
+          await effect();
+        } catch (error) {
+          // Committed already: a cache or a frame that fails changes nothing stored.
+          onError(error, '');
+        }
       }
       return { replayed, failed };
     },

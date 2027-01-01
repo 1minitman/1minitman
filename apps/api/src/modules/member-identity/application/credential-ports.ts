@@ -1,3 +1,4 @@
+import type { Tx } from '@1minitman/db';
 import type { RateLimitCheck } from '../../../platform/rate-limit/middleware';
 import type { IntegrityVerdict } from '../domain/device';
 import type { OtpChannel, OtpPurpose } from '../domain/otp';
@@ -87,8 +88,8 @@ export interface ResendCooldown {
 export interface CredentialConfig {
   /** `auth.password_min_length`. */
   passwordMinLength(): Promise<number>;
-  /** `otp.ttl_minutes`, at most 10. */
-  otpTtlMinutes(): Promise<number>;
+  /** `otp.ttl_minutes`, at most 10; on `tx` when the caller has a transaction open (P-1411). */
+  otpTtlMinutes(tx?: Tx): Promise<number>;
   /** `otp.resend_seconds`. */
   otpResendSeconds(): Promise<number>;
   /** P-1050: `login.wrong_password_delay_ms`; absent (test fakes), no wait. */

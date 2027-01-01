@@ -23,6 +23,11 @@ import {
 // instead of storing a JSON string (the guard's header says why and how to fix one).
 await installJsonbSerializerGuard(import.meta.dir);
 
+// P-1412 (TRX-1187): a query on a pool while a transaction of that pool is open in the same
+// context fails the test (packages/db same-pool-guard). `log` or any other value set by the caller
+// wins; a pool is guarded when it is created, which is after this line.
+process.env.DB_SAME_POOL_GUARD ??= 'throw';
+
 // P-1223 (TRX-997): an adapter built without the live `vendors.redis.command_timeout_ms` waits
 // this long in tests, not production's 100 ms, so a loaded machine's slow Redis reply does not
 // fail a test about something else. Timeout and fail-closed tests pass their own small timeout.

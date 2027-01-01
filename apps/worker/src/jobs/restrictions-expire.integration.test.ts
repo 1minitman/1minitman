@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, type Database } from '@1minitman/db';
+import { createDatabase, outsideTransaction, type Database, type Tx } from '@1minitman/db';
 import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
@@ -87,7 +87,7 @@ describe('the job', () => {
       expired: 0,
       rounds: 0,
     });
-    expect(await noExpiryBilling.lostPaidDays('m', new Date())).toBe(0);
+    expect(await noExpiryBilling.lostPaidDays({} as Tx, 'm', new Date())).toBe(0);
     expect(await noExpiryBilling.resumeWebSubscription('m')).toBeUndefined();
   });
 });
@@ -287,7 +287,8 @@ describe.skipIf(!databaseTestsReady)('restrictions.expire on PostgreSQL', () => 
     await worker.sql.begin(async (tx) => {
       await tx`SELECT 1 FROM account_restrictions WHERE id = ${held} FOR UPDATE`;
       // The member's row is free, the sanction is locked: the run skips it and ends.
-      outcome = await expireRestrictions(worker, { onlyIds: [held] });
+      // A second actor on purpose (P-1411): the run must meet the lock held here.
+      outcome = await outsideTransaction(() => expireRestrictions(worker, { onlyIds: [held] }));
     });
     expect(outcome!.expired).toEqual([]);
     expect((await rowOf(held)).lifted).toBe(false);
@@ -336,10 +337,13 @@ describe.skipIf(!databaseTestsReady)('restrictions.expire on PostgreSQL', () => 
       // FOR NO KEY UPDATE, as an admin's status write holds it: the lift's own FOR UPDATE waits
       // for it, while the foreign-key checks of its inserts (KEY SHARE) would not.
       await tx`SELECT 1 FROM users WHERE id = ${userId} FOR NO KEY UPDATE`;
-      pending = expireRestrictions(worker, { onlyIds: [ended] }).then((outcome) => {
-        settled = true;
-        return outcome;
-      });
+      // A second actor on purpose (P-1411): the lift must wait for the lock held here.
+      pending = outsideTransaction(() =>
+        expireRestrictions(worker, { onlyIds: [ended] }).then((outcome) => {
+          settled = true;
+          return outcome;
+        }),
+      );
       await Bun.sleep(750);
       expect(settled).toBe(false);
     });

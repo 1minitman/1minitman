@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { createDatabase, type Database } from './client';
 import { enqueueNotification, UnknownTemplateError } from './notification-outbox';
 import { OutboxInputError } from './outbox';
+import { outsideTransaction } from './same-pool-guard';
 import { databaseReady, withSharedTablesLock } from './test-env';
 import { withMemberTx, withWorkerTx, type Tx } from './transactions';
 
@@ -63,11 +64,14 @@ describe.skipIf(!ready)('enqueueNotification() on PostgreSQL', () => {
     return id;
   };
 
+  // A second connection on purpose: it checks what other sessions see (P-1412).
   const rowsFor = (userId: string) =>
-    worker.sql<
-      { channel: string; locale: string; dedupe_key: string | null; status: string }[]
-    >`SELECT channel::text, locale::text, dedupe_key, status::text
-      FROM notifications WHERE user_id = ${userId} ORDER BY channel::text`;
+    outsideTransaction(
+      () => worker.sql<
+        { channel: string; locale: string; dedupe_key: string | null; status: string }[]
+      >`SELECT channel::text, locale::text, dedupe_key, status::text
+      FROM notifications WHERE user_id = ${userId} ORDER BY channel::text`,
+    );
 
   const nonMember = (channel: 'email' | 'sms', hashByte = 5) =>
     ({

@@ -177,7 +177,7 @@ export const createSignInModule = (deps: {
   });
   const pending = createRedisPendingSignIns({
     redis: deps.redis,
-    ttlMinutes: () => createCredentialConfig(deps.database).otpTtlMinutes(),
+    ttlMinutes: (tx) => createCredentialConfig(deps.database).otpTtlMinutes(tx),
     timeoutMs: deps.redisTimeoutMs,
   });
   const service = createMemberSignIn({

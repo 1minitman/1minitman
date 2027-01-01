@@ -22,13 +22,16 @@ const isReplayedKind = (kind: string): kind is (typeof REPLAYED_REACTION_KINDS)[
  */
 export const reactionReplayer = (reactions: Reactions): PendingActionReplayer => ({
   kinds: REPLAYED_REACTION_KINDS,
-  async replay(action: PendingActionToReplay, { idempotencyKey }): Promise<ReplayOutcome> {
+  async replay(action: PendingActionToReplay, { idempotencyKey, on }): Promise<ReplayOutcome> {
     if (!isReplayedKind(action.kind) || action.targetUserId === null) return 'dropped';
-    return reactions.replayPending({
-      memberId: action.memberId,
-      kind: action.kind,
-      targetId: action.targetUserId,
-      clientReactionId: idempotencyKey,
-    });
+    return reactions.replayPending(
+      {
+        memberId: action.memberId,
+        kind: action.kind,
+        targetId: action.targetUserId,
+        clientReactionId: idempotencyKey,
+      },
+      on,
+    );
   },
 });

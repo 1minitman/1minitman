@@ -94,7 +94,7 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
       const sendTimeoutMs = await readVendorTimeoutSql(database.sql, 'vendors.default.timeout_ms');
       const twilioTimeoutMs = await readVendorTimeoutSql(database.sql, 'vendors.twilio.timeout_ms');
       const settings: DeliveryDeps = {
-        smsVendor: () => otpSmsVendor(database.sql),
+        smsVendor: (tx) => otpSmsVendor(tx),
         sendTimeoutMs,
         ...deps.settings(sendTimeoutMs),
         unsubscribeBaseMissing: () => {

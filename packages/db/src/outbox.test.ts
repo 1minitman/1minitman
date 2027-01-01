@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
 import { createDatabase, type Database } from './client';
 import { OutboxInputError, writeOutbox, type OutboxNotification } from './outbox';
+import { outsideTransaction } from './same-pool-guard';
 import { databaseReady, withSharedTablesLock } from './test-env';
 import { withMemberTx, withWorkerTx, type Tx } from './transactions';
 
@@ -86,9 +87,12 @@ describe.skipIf(!ready)('writeOutbox() on PostgreSQL', () => {
     return id;
   };
 
+  // A second connection on purpose: it checks what other sessions see (P-1412).
   const countFor = async (userId: string) => {
-    const rows = await worker.sql<{ n: number }[]>`
-      SELECT count(*)::int AS n FROM notifications WHERE user_id = ${userId}`;
+    const rows = await outsideTransaction(
+      () => worker.sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM notifications WHERE user_id = ${userId}`,
+    );
     return rows[0]?.n ?? 0;
   };
 

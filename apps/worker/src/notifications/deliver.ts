@@ -108,8 +108,11 @@ export interface DeliveryDeps {
    * `ANDROID_CHANNELS_FROM_APP_VERSION`. Tests name one to prove the gate.
    */
   androidChannelsFromAppVersion?: string | null;
-  /** The vendor code that sends one-time codes now (`otpSmsVendor`, GAP-MOD02-33), or null. */
-  smsVendor: () => Promise<string | null>;
+  /**
+   * The vendor code that sends one-time codes now (`otpSmsVendor`, GAP-MOD02-33), or null: read
+   * on the row's transaction (P-1411, TRX-1186), never on a second connection of the pool.
+   */
+  smsVendor: (tx: Tx) => Promise<string | null>;
   /**
    * The bound on one SMS or push send: `vendors.default.timeout_ms`, read when the run starts
    * (P-1005, TRX-781); `SMS_SEND_TIMEOUT_MS` when absent.
@@ -809,7 +812,7 @@ const deliverSms = async (
   if (!number.ok) return settle(tx, row, done, number.outcome);
   const message = await render(tx, deps, row);
   if (!message.ok) return settle(tx, row, done, message.outcome);
-  const vendor = await deps.smsVendor();
+  const vendor = await deps.smsVendor(tx);
   const sender = vendor === null ? undefined : deps.smsSenders[vendor];
   if (vendor === null || !sender) return done({ kind: 'waiting', reason: 'sender_not_configured' });
   const marked = await one<{ attempts: number }>(

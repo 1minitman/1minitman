@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, type Database } from '@1minitman/db';
+import { createDatabase, outsideTransaction, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   createFieldCipher,
@@ -186,12 +186,15 @@ describe.skipIf(!databaseTestsReady)('faces.reconcile on PostgreSQL (P-1368)', (
             id,
             new TextEncoder().encode('kept-moving'),
           );
-          await worker.sql.begin(async (tx) => {
-            await tx`INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc)
+          // Another connection on purpose (P-1411): the move commits outside the job's snapshot.
+          await outsideTransaction(() =>
+            worker.sql.begin(async (tx) => {
+              await tx`INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc)
                      VALUES (${id}, ${AWS_REKOGNITION_VENDOR}, ${Buffer.from(template)})`;
-            await tx`UPDATE liveness_sessions SET vendor_face_ref_enc = NULL
+              await tx`UPDATE liveness_sessions SET vendor_face_ref_enc = NULL
                       WHERE id = ${session!.id}::uuid`;
-          });
+            }),
+          );
           moved = true;
         },
       },

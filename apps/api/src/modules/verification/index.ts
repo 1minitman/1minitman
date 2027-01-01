@@ -44,6 +44,7 @@ export {
 export {
   type PendingActionReplayer,
   type PendingActionToReplay,
+  type ReplayOn,
   type ReplayOutcome,
 } from './application/pending-replay';
 export { isClientKind, SERVER_REPLAY_KINDS } from './domain/pending-replay';
