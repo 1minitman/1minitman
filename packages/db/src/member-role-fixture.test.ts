@@ -75,7 +75,12 @@ describe.skipIf(!ready)('setMemberRoleForTest', () => {
     const { grantId } = await setMemberRoleForTest(id, {
       role: 'CLASSIC',
       plan: 'premium',
-      grant: { source: 'admin_comp', plan: 'premium', endsAt: new Date('2027-01-01T00:00:00Z') },
+      // A live grant: its end relative to the clock, never a fixed date that passes (P-1389).
+      grant: {
+        source: 'admin_comp',
+        plan: 'premium',
+        endsAt: new Date(Date.now() + 30 * 86_400_000),
+      },
       history: { reason: 'admin_comp', actorKind: 'admin', createdAt: at },
     });
     const [grant] = await worker<{ id: string; source: string; plan: string; live: boolean }[]>`
