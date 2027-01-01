@@ -9,6 +9,9 @@
 # D1, tab, D17, D9, D6 and P5 controls found and tapped by their accessible names, at the normal
 # text size and again at the largest (Android font scale 2.0, iOS accessibility XXXL). It leaves the
 # device signed in, at the normal size (also reset on every exit).
+# `a11y-tabs` (P-1403), after a11y: a new active member with nothing unread (member:dev-seed), so
+# no tab has a badge, and every tab is tapped by its whole name (iOS read an unlabelled tab as
+# ", , Groups").
 # Journeys, in this order by default: signup onboarding smoke tab-shell d4-report-block d1-react
 # d7-match pm-edit restart offline-banner offline-banner-retry offline-relaunch offline-start
 # offline-start-settings. P-0974: the airplane-mode flows run on an Android emulator only, and are
@@ -55,7 +58,7 @@ if [ ${#JOURNEYS[@]} -eq 0 ]; then
     chat-details group-info discovery-settings profile-more security help states-by-link
     b-grace b-trial b-received b-intro b-article-group b-restricted direct-spec request-accept
     intro-decide es1-empty as6-capped chat-replay chat-unmatch b-suspended
-    a11y age-blocked auth-sign-in auth-reset auth-locked restart offline-banner
+    a11y a11y-tabs age-blocked auth-sign-in auth-reset auth-locked restart offline-banner
     offline-banner-retry offline-relaunch offline-start offline-start-settings)
 fi
 
@@ -471,6 +474,17 @@ for journey in "${JOURNEYS[@]}"; do
         clean_states
       fi
       if [ $a11y_ok = 1 ]; then pass a11y; else fail a11y "at the ${scale} text size"; fi
+      ;;
+    a11y-tabs)
+      # P-1403: a new active member, nothing unread, so no tab has a badge.
+      link=$(bun --env-file="$ENV_FILE" src/cli/dev-member-seed.ts --email "tabs.${TAG}@example.test" \
+        --status active 2>"$IDS" | grep '^oneminitman://dev-session?rt=' || true)
+      [ -n "$link" ] || { cat "$IDS" >&2; exit 1; }
+      open_link "$link"
+      unset link
+      # The device is now this member's; the signed-in journeys sign their own member in.
+      signed_in=0
+      if maestro_run signed-in/a11y-tabs; then pass "$journey"; else fail "$journey"; fi
       ;;
     b-suspended)
       # Suspended (fixture only, not the sanction path): signed out everywhere, so the member
