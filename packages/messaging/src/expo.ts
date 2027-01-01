@@ -1,6 +1,7 @@
 import { isRecord, sendTimeoutOf, type SendTimeout, postJson, trimTrailingSlashes } from './http';
 import {
   SenderError,
+  type PushMessage,
   type PushReceipt,
   type PushSender,
   type PushTicket,
@@ -12,6 +13,16 @@ import {
 // error is the vendor's code, read by value only; its message text can quote the token.
 
 export const EXPO_PROVIDER = 'expo';
+
+/**
+ * Expo's wire names for the iOS interruption levels (Expo push API `interruptionLevel`, after
+ * `UNNotificationInterruptionLevel`); `critical` is never sent (1MM-STD-18 section 2.3).
+ */
+const EXPO_INTERRUPTION_LEVELS = {
+  active: 'active',
+  passive: 'passive',
+  timeSensitive: 'time-sensitive',
+} as const satisfies Record<NonNullable<PushMessage['interruptionLevel']>, string>;
 export const EXPO_PUSH_URL = 'https://exp.host';
 /** The most messages Expo takes in one send call; `send` refuses more. */
 export const EXPO_BATCH_MAX = 100;
@@ -97,6 +108,10 @@ export const createExpoPushSender = (config: ExpoConfig = {}): PushSender => {
           ...(message.priority === undefined ? {} : { priority: message.priority }),
           ...(message.sound === undefined ? {} : { sound: message.sound }),
           ...(message.badge === undefined ? {} : { badge: message.badge }),
+          ...(message.channelId === undefined ? {} : { channelId: message.channelId }),
+          ...(message.interruptionLevel === undefined
+            ? {}
+            : { interruptionLevel: EXPO_INTERRUPTION_LEVELS[message.interruptionLevel] }),
           ...(message.contentAvailable ? { _contentAvailable: true } : {}),
         })),
         timeoutMs: await sendTimeoutOf(config.timeoutMs),

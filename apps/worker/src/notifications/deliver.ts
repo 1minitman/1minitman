@@ -18,11 +18,17 @@ import {
   type SmsSender,
 } from '@1minitman/messaging';
 import { DISCREET_COPY } from '@1minitman/i18n';
-import type { BroadcastContent } from '@1minitman/contracts';
+import { pushInterruptionLevel, type BroadcastContent } from '@1minitman/contracts';
 import { FieldEncryptionUnavailableError, type FieldCipher } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
 import { BROADCAST_CANCELLED } from './broadcasts';
-import { pushIsSilent, ticketsOutcome } from './push';
+import {
+  ANDROID_CHANNELS_FROM_APP_VERSION,
+  androidChannelFor,
+  pushDataOf,
+  pushIsSilent,
+  ticketsOutcome,
+} from './push';
 import { decide, groupKeyOf, nowOf, type Throttle } from './throttle';
 
 // One row of `notifications.deliver` v1: e-mail (MOD-11-WRK-01a, TRX-149), SMS and in-app
@@ -95,6 +101,11 @@ export interface DeliveryDeps {
   smsSenders: Readonly<Record<string, SmsSender>>;
   /** Expo (TRX-191); null or absent: push rows wait (`sender_not_configured`). */
   push?: PushSender | null;
+  /**
+   * The first app version that creates the Android channels (TRX-1175); absent:
+   * `ANDROID_CHANNELS_FROM_APP_VERSION`. Tests name one to prove the gate.
+   */
+  androidChannelsFromAppVersion?: string | null;
   /** The vendor code that sends one-time codes now (`otpSmsVendor`, GAP-MOD02-33), or null. */
   smsVendor: () => Promise<string | null>;
   /**
@@ -814,12 +825,14 @@ const deliverSms = async (
 /** The member's tokens a push may go to: active, not invalidated, allowed by the phone. */
 const pushTargets = (tx: Tx, userId: string) =>
   tx.execute(sql`
-    SELECT id, token, platform::text AS platform FROM push_tokens
-     WHERE user_id = ${userId} AND is_active AND invalidated_at IS NULL
-       AND os_permission IN ('granted', 'provisional')
-     ORDER BY created_at DESC, id DESC
+    SELECT p.id, p.token, p.platform::text AS platform, d.app_version
+      FROM push_tokens p
+      LEFT JOIN devices d ON d.id = p.device_id
+     WHERE p.user_id = ${userId} AND p.is_active AND p.invalidated_at IS NULL
+       AND p.os_permission IN ('granted', 'provisional')
+     ORDER BY p.created_at DESC, p.id DESC
      LIMIT ${PUSH_TOKENS_MAX}`) as unknown as Promise<
-    { id: string; token: string; platform: string }[]
+    { id: string; token: string; platform: string; app_version: string | null }[]
   >;
 
 /**
@@ -933,19 +946,43 @@ const deliverPush = async (
   const badge = targets.some((target) => target.platform === 'ios')
     ? await pushBadgeCount(tx, row.user_id)
     : null;
-  const messages: PushMessage[] = targets.map((target) => ({
-    to: target.token,
-    title: message.value.subject,
-    body: message.value.text,
-    data: {
-      deep_link: row.deep_link,
-      notification_id: row.id,
-      ...(row.collapse_key ? { collapse_key: row.collapse_key } : {}),
+  // The payload (1MM-STD-18 section 5; TRX-1175): `data` to `PushDataSchema`, the iOS
+  // interruption level, and the Android channel for an app that creates the channels.
+  const data = pushDataOf(
+    {
+      id: row.id,
+      templateCode: row.template_code,
+      broadcastId: row.broadcast_id,
+      deepLink: row.deep_link,
+      collapseKey: row.collapse_key,
+      params: row.params,
     },
-    priority: silent ? 'normal' : 'high',
-    ...(silent ? {} : { sound: 'default' as const }),
-    ...(badge !== null && target.platform === 'ios' ? { badge } : {}),
-  }));
+    silent,
+  );
+  const interruptionLevel = pushInterruptionLevel({
+    bypassQuietHours: row.bypass_quiet_hours,
+    silent,
+  });
+  const messages: PushMessage[] = targets.map((target) => {
+    const channelId = androidChannelFor(
+      { platform: target.platform, appVersion: target.app_version },
+      row.category_key,
+      deps.androidChannelsFromAppVersion === undefined
+        ? ANDROID_CHANNELS_FROM_APP_VERSION
+        : deps.androidChannelsFromAppVersion,
+    );
+    return {
+      to: target.token,
+      title: message.value.subject,
+      body: message.value.text,
+      data,
+      priority: silent ? 'normal' : 'high',
+      ...(silent ? {} : { sound: 'default' as const }),
+      ...(badge !== null && target.platform === 'ios' ? { badge } : {}),
+      ...(target.platform === 'ios' ? { interruptionLevel } : {}),
+      ...(channelId === undefined ? {} : { channelId }),
+    };
+  });
   // The result, unless the row moved on meanwhile (only possible past the lease).
   const result = (run: RunTx, tickets: readonly PushTicket[] | null, failure?: string) =>
     run(async (next) => {
