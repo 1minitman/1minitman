@@ -133,7 +133,7 @@ describe.skipIf(!ready)('console exports', () => {
         INSERT INTO admin_audit_log
           (actor_kind, action, target_type, target_id, reason, after, ip, user_agent, request_id)
         VALUES ('system', ${action}, 'wrk02_test', ${marker}, ${reason},
-                ${after}::jsonb,
+                ${after}::text::jsonb,
                 '192.0.2.10', 'Test, "agent"', ${`req-${action}`})
         RETURNING to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at`;
       times.push(written!.at);

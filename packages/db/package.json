@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./schema": "./src/schema/index.ts",
-    "./test-support": "./src/test-env.ts"
+    "./test-support": "./src/test-env.ts",
+    "./testing/jsonb-serializer-guard": "./src/testing/jsonb-serializer-guard.ts"
   },
   "scripts": {
     "migrate": "bun --env-file=../../.env.development src/cli/migrate.ts up",

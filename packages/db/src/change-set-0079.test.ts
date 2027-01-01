@@ -148,7 +148,7 @@ describe.skipIf(!ready)('migration 0079: open_intro()', () => {
           [900, 300],
           [90, 90],
         ] as const) {
-          await owner`UPDATE remote_config SET value = ${JSON.stringify(seconds)}::jsonb WHERE key = 'intro.seconds'`;
+          await owner`UPDATE remote_config SET value = ${JSON.stringify(seconds)}::text::jsonb WHERE key = 'intro.seconds'`;
           const i = await intro({ aOpened: true });
           const opened = await open(i.b, i.b, i.id, true);
           expect(opened.result).toEqual({ outcome: 'ok', first_open: true, started: true });

@@ -145,7 +145,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
       VALUES (${user}::uuid, ${kind}::media_kind_t, ${key},
               ${kind === 'voice_prompt' ? 'audio/ogg' : 'image/jpeg'}, 9,
               ${kind === 'voice_prompt' ? 4000 : null},
-              ${status}::media_status_t, ${JSON.stringify(variants)}::jsonb,
+              ${status}::media_status_t, ${JSON.stringify(variants)}::text::jsonb,
               ${deleted}, ${purge}, ${created}, ${rawDeleted}, ${values.purgeReason ?? null})
       RETURNING id::text AS id`;
     s3.seed('media-quarantine', key, bytes, 'image/jpeg');
@@ -271,13 +271,14 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
     try {
       const result = await runMediaPurge(
         {
-          storage: watchedStorage(prefix, look, seen, ['640.avif']),
+          storage: watchedStorage(prefix, look, seen, ['review.jpg']),
           appEnv: 'test',
           now: () => NOW,
         },
         { database: worker, logger: recordingLogger() },
       );
       expect(result!.deletesFailed).toBe(1);
+      // jsonb keeps object keys shortest first, so w640 goes before review: the last one fails.
       // Upload, original, two renditions: each after the commit, its own row listed until it went.
       expect(seen).toEqual([
         { row: false, listed: 4 },
@@ -289,12 +290,12 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
       expect(
         listed.map(({ bucket, source, attempts, key }) => ({ bucket, source, attempts, key })),
       ).toEqual([
-        { bucket: 'variants', source: 'media_purge', attempts: 1, key: due.variantKeys[1]! },
+        { bucket: 'variants', source: 'media_purge', attempts: 1, key: due.variantKeys[0]! },
       ]);
       expect(has('media-quarantine', due.key)).toBe(false);
       expect(has('media-originals', due.key)).toBe(false);
-      expect(has('media-variants', due.variantKeys[0]!)).toBe(false);
-      expect(has('media-variants', due.variantKeys[1]!)).toBe(true);
+      expect(has('media-variants', due.variantKeys[1]!)).toBe(false);
+      expect(has('media-variants', due.variantKeys[0]!)).toBe(true);
       // The retry (the cms-media part) deletes it, and its row goes.
       const ready = storage();
       if (!ready.ok) throw new Error('expected storage');
@@ -304,7 +305,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
         deleteTimeoutMs: 1_000,
       });
       expect([retried.retriedDeleted, retried.retryFailed]).toEqual([1, 0]);
-      expect(has('media-variants', due.variantKeys[1]!)).toBe(false);
+      expect(has('media-variants', due.variantKeys[0]!)).toBe(false);
       expect([...(await listedUnder(prefix))]).toEqual([]);
     } finally {
       await owner`DELETE FROM media_object_deletions WHERE storage_key LIKE ${`${prefix}%`}`;

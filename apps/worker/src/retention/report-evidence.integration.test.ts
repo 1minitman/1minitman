@@ -137,7 +137,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)(
       const [row] = await owner<{ id: string }[]>`
       INSERT INTO report_evidence (report_id, kind, conversation_id, media_id, snapshot)
       VALUES (${reportId}::uuid, ${kind}, ${values.conversationId ?? null}::uuid,
-              ${values.mediaId ?? null}::uuid, ${snapshot}::jsonb)
+              ${values.mediaId ?? null}::uuid, ${snapshot}::text::jsonb)
       RETURNING id::text AS id`;
       return row!.id;
     };

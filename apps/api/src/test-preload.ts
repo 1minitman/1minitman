@@ -1,5 +1,6 @@
 import { afterAll } from 'bun:test';
 import * as contractRouteExports from '@1minitman/contracts/routes';
+import { installJsonbSerializerGuard } from '@1minitman/db/testing/jsonb-serializer-guard';
 import { installResponseCheck } from './platform/http/contract-check';
 import {
   setRedisCommandTimeoutFallback,
@@ -17,6 +18,10 @@ import {
  * Loaded before every API test file (bunfig.toml): installs the response check of GAP-MOD19-11
  * (P-0616, TRX-401) and, when the run ends, holds what it saw against the baseline.
  */
+
+// P-1413 (TRX-1188): a raw postgres() client given JSON text for a json/jsonb parameter throws,
+// instead of storing a JSON string (the guard's header says why and how to fix one).
+await installJsonbSerializerGuard(import.meta.dir);
 
 // P-1223 (TRX-997): an adapter built without the live `vendors.redis.command_timeout_ms` waits
 // this long in tests, not production's 100 ms, so a loaded machine's slow Redis reply does not
