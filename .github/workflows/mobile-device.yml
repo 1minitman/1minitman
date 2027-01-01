@@ -1,0 +1,210 @@
+name: Mobile device
+
+# The member app on a real Android emulator (P-1388, TRX-1163; owner-reserved CI change).
+#
+# `android-device`: builds the development client from this commit, installs it on an Android 14
+# emulator and checks that it starts and reaches its first screen (the welcome screen). It then
+# runs the `a11y` journey (P-1387, GAP-STD04-02): the main screens reached only by accessible
+# labels, at the normal text size and at the largest. The start-up check catches a build that
+# crashes on start, as #1232 did on Android 14 after a permission was removed; nothing else in CI
+# starts the app.
+#
+# It needs a native build and an emulator, which take far longer than anything in `verify`, so it
+# runs only when started by hand, or on a pull request that changes what the native app is built
+# from: the app's config (app.config.ts, which also holds the config plugins), its package.json
+# (native modules), or this job's own flows and workflow. It is not a required check.
+#
+# The development build loads its JavaScript from Metro on the runner, as the local journeys do:
+# the journey signs in through the development session link, which a release build leaves out.
+# Nothing here uses a secret. The journey's env file is made from .env.example with random local
+# keys, in the runner's temp directory, and is never uploaded.
+on:
+  pull_request:
+    branches: [develop, production]
+    paths:
+      - apps/mobile/app.config.ts
+      - apps/mobile/package.json
+      - apps/mobile/.maestro/run-journeys.sh
+      - apps/mobile/.maestro/flows/signed-out/startup.yaml
+      - apps/mobile/.maestro/flows/signed-out/a11y-signed-out.yaml
+      - apps/mobile/.maestro/flows/signed-in/a11y.yaml
+      - .github/workflows/mobile-device.yml
+  workflow_dispatch:
+
+concurrency:
+  group: mobile-device-${{ github.ref }}
+  cancel-in-progress: true
+
+# Least privilege: the workflow token can only read the code.
+permissions:
+  contents: read
+
+jobs:
+  android-device:
+    name: android-device
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    services:
+      postgres:
+        # Tag for readers, digest decides (P-1125): the same image as `verify-db`; change both together.
+        image: postgis/postgis:16-3.4@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5
+        env:
+          POSTGRES_USER: minitman
+          POSTGRES_PASSWORD: minitman
+          POSTGRES_DB: minitman
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U minitman -d minitman"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      APP_ID: dev.local.oneminitman
+      DEVICE: emulator-5554
+      AVD_IMAGE: system-images;android-34;google_apis;x86_64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The API, the worker and the journey's helpers run with bun, from the workspace's own package.
+      - name: Workspace tools on PATH (bun)
+        run: echo "$GITHUB_WORKSPACE/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Build the workspace packages
+        run: pnpm turbo run build --filter='./packages/*' --output-logs=errors-only
+      # The database, as `verify-db` makes it: CI's file layout is a laptop's, with the example values.
+      - run: cp .env.example .env.development
+      - name: Schema, roles and legal placeholders
+        run: |
+          pnpm db:migrate
+          pnpm db:roles
+          pnpm db:seed:legal-drafts
+      # The journey's own env file: .env.example's names and local values, never a vendor key, with
+      # a fresh signing key pair and field key made here for this run alone.
+      - name: Journey env file (local values, random keys)
+        run: |
+          env_file="$RUNNER_TEMP/journey.env"
+          grep -v '^TWILIO' .env.example \
+            | grep -vE '^(JWT_(PRIVATE|PUBLIC)_KEY|FIELD_ENCRYPTION_KEY|RESEND_API_KEY)=' > "$env_file"
+          key=$(openssl genpkey -algorithm ed25519)
+          priv=$(printf '%s\n' "$key" | awk 'BEGIN{ORS="\\n"} {print}')
+          pub=$(printf '%s\n' "$key" | openssl pkey -pubout | awk 'BEGIN{ORS="\\n"} {print}')
+          printf 'JWT_PRIVATE_KEY=%s\nJWT_PUBLIC_KEY=%s\nFIELD_ENCRYPTION_KEY=%s\n' \
+            "$priv" "$pub" "$(openssl rand -base64 32)" >> "$env_file"
+          chmod 600 "$env_file"
+          grep -q '^APP_ENV=local$' "$env_file"
+      # The native project is generated, never committed. APP_ENV=local gives the build the
+      # simulator-only application id (GAP-MOD00-53).
+      - name: Generate the Android project
+        env:
+          APP_ENV: local
+        run: pnpm --filter @1minitman/mobile exec expo prebuild --platform android --no-install
+      # The same Gradle download cache as `app-size` (mobile-health.yml), read only: that job's
+      # develop runs write it.
+      - name: Restore the Gradle downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/wrapper/dists
+            ~/.gradle/caches/modules-2
+          key: gradle-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/android/**/*.gradle', 'apps/mobile/android/gradle.properties', 'apps/mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+      # The emulator's processor type only, so the build takes a quarter of the time.
+      - name: Development client (Android, x86_64)
+        working-directory: apps/mobile/android
+        env:
+          APP_ENV: local
+        run: |
+          JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew :app:assembleDebug --console=plain \
+            -PreactNativeArchitectures=x86_64
+          ls -la app/build/outputs/apk/debug/
+      # Maestro's release zip, checked against a pinned hash before it is run, as bundletool is:
+      # never the install script, never a moving tag. The version and the hash change together.
+      - name: Install Maestro
+        env:
+          MAESTRO_VERSION: 2.8.0
+          MAESTRO_SHA256: b3e561161904fb391875ca5834d5b22cf0b01c052dd1b408ad83e30d8f8951b3
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/maestro/releases/download/cli-${MAESTRO_VERSION}/maestro.zip"
+          echo "${MAESTRO_SHA256}  $RUNNER_TEMP/maestro.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      # Hardware acceleration for the emulator, which the hosted Linux runners allow.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # Android 14 (API 34), the version #1232 crashed on, from the runner's own SDK tools.
+      - name: Start the emulator
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$sdk/sdkmanager" --install emulator "$AVD_IMAGE" > /dev/null
+          echo no | "$sdk/avdmanager" create avd --name ci34 --package "$AVD_IMAGE" --device pixel_6
+          nohup "$ANDROID_HOME/emulator/emulator" -avd ci34 -no-window -no-audio -no-boot-anim \
+            -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb wait-for-device
+          for i in $(seq 1 150); do
+            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            sleep 2
+          done
+          [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+      - name: Install the app and start Metro
+        run: |
+          adb install -r apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          adb reverse tcp:4000 tcp:4000
+          adb reverse tcp:8081 tcp:8081
+          cd apps/mobile
+          APP_ENV=local EXPO_PUBLIC_API_URL=http://localhost:4000 \
+            nohup npx expo start --dev-client --port 8081 > "$RUNNER_TEMP/metro.log" 2>&1 &
+          for i in $(seq 1 60); do
+            [ "$(curl -s --max-time 3 http://localhost:8081/status)" = packager-status:running ] && break
+            sleep 3
+          done
+          curl -sSf --max-time 900 -o /dev/null \
+            "http://localhost:8081/.expo/.virtual-metro-entry.bundle?platform=android&dev=true"
+          adb shell am start -W -a android.intent.action.VIEW \
+            -d "'$APP_ID://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081'" "$APP_ID"
+          sleep 60
+      # Start-up (a clean install reaches the welcome screen; it needs the API that
+      # run-journeys.sh starts), then the accessibility journey at normal and largest text.
+      # Either fails the job, and so does any crash of the app's process on the way.
+      - name: Start-up check and accessibility journey
+        run: |
+          adb logcat -c
+          rc=0
+          FAIL_SHOTS="$RUNNER_TEMP/shots" bash apps/mobile/.maestro/run-journeys.sh \
+            "$RUNNER_TEMP/journey.env" startup a11y || rc=$?
+          if adb logcat -d -b crash | grep -q "Process: $APP_ID"; then
+            adb logcat -d -b crash
+            echo "::error::The app crashed."
+            rc=1
+          fi
+          exit "$rc"
+      # What a failure needs to be read: the failed screens, the crash buffer, Metro's and the
+      # emulator's logs. Never the env file.
+      - name: Keep the failure evidence
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence"
+          cp -r "$RUNNER_TEMP/shots" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
+          cp "$RUNNER_TEMP/metro.log" "$RUNNER_TEMP/emulator.log" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
+          adb logcat -d -b crash > "$RUNNER_TEMP/evidence/crash.txt" 2>/dev/null || true
+      - name: Upload the failure evidence
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-device-evidence
+          path: ${{ runner.temp }}/evidence
+          retention-days: 7

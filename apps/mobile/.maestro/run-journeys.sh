@@ -9,6 +9,8 @@
 # D1, tab, D17, D9, D6 and P5 controls found and tapped by their accessible names, at the normal
 # text size and again at the largest (Android font scale 2.0, iOS accessibility XXXL). It leaves the
 # device signed in, at the normal size (also reset on every exit).
+# `startup` (P-1388), only when named: a clean install reaches the welcome screen. It needs the
+# API this script starts (without it the app stops at "You're offline").
 # Journeys, in this order by default: signup onboarding smoke tab-shell d4-report-block d1-react
 # d7-match pm-edit restart offline-banner offline-banner-retry offline-relaunch offline-start
 # offline-start-settings. P-0974: the airplane-mode flows run on an Android emulator only, and are
@@ -446,6 +448,9 @@ for journey in "${JOURNEYS[@]}"; do
         fail "$journey"
       fi
       clean_states
+      ;;
+    startup)
+      if maestro_run signed-out/startup; then pass "$journey"; else fail "$journey"; fi
       ;;
     a11y)
       # P-1387: the signed-out screens (a clean install), then signed in with an unstarted intro,

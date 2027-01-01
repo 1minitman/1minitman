@@ -1,0 +1,15 @@
+# Start-up check (P-1388, TRX-1163): a clean install opens and reaches its first screen, the
+# welcome screen. The mobile-device workflow runs it before the a11y journey, so a build that
+# crashes on start (as #1232 did on Android 14 after a permission was removed) fails here, by name.
+appId: ${APP_ID}
+name: Start-up · a clean install reaches the welcome screen
+tags:
+  - signed-out
+  - startup
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: 'Get started'
+    timeout: 120000
+- takeScreenshot: startup
