@@ -217,7 +217,7 @@ describe.skipIf(!ready)('migration 0232: a lapse hides, a grant shows again (rul
     expect(fn!.body).not.toMatch(/FROM \(SELECT[^;]*LIMIT v_free/);
   });
 
-  test('rule 10: a saved BL6 choice is kept as chosen, until its hide_until; the partner is never made read-only', async () => {
+  test('rule 10: a saved BL6 choice is kept as chosen, hidden for the key period from the lapse (P-1378); the partner is never made read-only', async () => {
     const id = await member();
     const photosMax = (await limitOf('ACTIVE', 'media.photos_max'))!;
     const chatMax = (await limitOf('ACTIVE', 'chat.open_conversations'))!;
@@ -252,8 +252,13 @@ describe.skipIf(!ready)('migration 0232: a lapse hides, a grant shows again (rul
     expect(hiddenIds(result.media).sort()).toEqual(
       photos.filter((p) => !keptPhotos.includes(p)).sort(),
     );
+    // P-1378 (TRX-1153, migration 0370): the hide runs lapse.hide_extras_days (seeded 90) from the
+    // lapse, not to the choice's own hide_until; the choice is re-stamped to the same end.
     const until = result.media.find((m) => m.reason === 'plan_lapsed')!.until!;
-    expect(new Date(until).getTime()).toBe(hideUntil.getTime());
+    expect(new Date(until).getTime()).toBeGreaterThan(hideUntil.getTime());
+    expect(Math.abs(new Date(until).getTime() - (Date.now() + 90 * 86_400_000))).toBeLessThan(
+      120_000,
+    );
     expect(convs.filter((c) => result.convs[c] === null)).toEqual(keptConvs);
     expect(result.partner).toBe(0);
   });

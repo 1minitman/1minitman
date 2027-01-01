@@ -112,7 +112,7 @@ const GATE_RULES: Record<number, Row> = {
       `${W02} › rule 10: due extras above the limit are deleted; the main photo and the shown slots stay`,
       `${W02} › a member entitled again (re-subscribed) gets the due slots back instead`,
       // The hide at the lapse itself (P-0820, migration 0232).
-      `${CS232} › rule 10: a saved BL6 choice is kept as chosen, until its hide_until; the partner is never made read-only`,
+      `${CS232} › rule 10: a saved BL6 choice is kept as chosen, hidden for the key period from the lapse (P-1378); the partner is never made read-only`,
       `${CS232} › rule 10: a saved choice that leaves out the main photo still keeps it; the photos not chosen are hidden`,
       `${CS232} › rule 10: another reason is never touched: a moderation hide stays and does not count; a restricted read-only stays`,
       `${CS232} › rule 10: applied twice it changes nothing more; a role change without a plan drop hides nothing`,
