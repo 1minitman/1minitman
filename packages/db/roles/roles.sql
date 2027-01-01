@@ -266,6 +266,9 @@ GRANT EXECUTE ON FUNCTION group_member_status(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION is_group_manager(uuid) TO app_api;
 -- Migration 0137 (TRX-321): one page of GET /v1/groups, for the calling member only.
 GRANT EXECUTE ON FUNCTION list_groups(uuid, text, text, text, text, uuid, int) TO app_api;
+-- P-1415 (TRX-1190): the activity inbox shows a row's actor only while member_listed() (0302,
+-- P-1031) holds. An invoker function: as the member, profiles_read applies inside it too.
+GRANT EXECUTE ON FUNCTION member_listed(uuid) TO app_api;
 -- Migration 0144 (TRX-330): the one write path of a new group, for the calling member only.
 GRANT EXECUTE ON FUNCTION create_group(uuid, text, text, text, text, group_join_rule_t,
                                        group_post_rule_t, text[]) TO app_api;

@@ -12954,6 +12954,9 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/ThreadOther"
           }
         },
         "required": [
@@ -12965,7 +12968,8 @@
           "deep_link",
           "group_key",
           "read_at",
-          "created_at"
+          "created_at",
+          "actor"
         ]
       }
     }

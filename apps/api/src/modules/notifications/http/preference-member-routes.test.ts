@@ -77,6 +77,7 @@ const PAGE: ActivityPage = {
       group_key: null,
       read_at: null,
       created_at: '2026-12-11T10:00:00.000Z',
+      actor: null,
     },
   ],
   next_cursor: null,

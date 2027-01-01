@@ -1,4 +1,5 @@
 import { z } from '@hono/zod-openapi';
+import { ThreadOtherSchema } from './messaging';
 import { CursorQuerySchema, cursorPage } from './pagination';
 
 // D16: a member's activity inbox (MOD-11-API-03; MOD-11 rule 3; TRX-151, TRX-190;
@@ -6,8 +7,8 @@ import { CursorQuerySchema, cursorPage } from './pagination';
 
 /**
  * One row of `inbox_items`. The client renders the title and body from the template's keys and
- * `params` (TRX-190 (9), correcting the plan's "rendered title, body"). The actor is not in the
- * contract until a module writes `actor_user_id` (GAP-MOD11-71).
+ * `params` (TRX-190 (9), correcting the plan's "rendered title, body"). P-1415 (TRX-1190;
+ * GAP-MOD11-71): `actor` is the member the row is about, as the chat thread shows another member.
  */
 export const ActivityItemSchema = z
   .object({
@@ -22,6 +23,12 @@ export const ActivityItemSchema = z
     group_key: z.string().nullable(),
     read_at: z.iso.datetime().nullable(),
     created_at: z.iso.datetime(),
+    /**
+     * The member the row is about (the liker, the sender, the inviter), as the chat thread's
+     * header shows them. Null when the row names no one, or when the viewer may not see them: a
+     * block either way, the viewer's own Hide, a hidden profile, or an account that is not live.
+     */
+    actor: ThreadOtherSchema.nullable(),
   })
   .openapi('ActivityItem');
 export type ActivityItem = z.infer<typeof ActivityItemSchema>;

@@ -341,6 +341,7 @@ import {
   postgresActionsStore,
   postgresChatReader,
   redisIntroPresence,
+  signChatPhoto,
 } from './modules/messaging';
 import { blockedListCodec, createBlockService, postgresBlockStore } from './modules/safety-blocks';
 import {
@@ -2263,7 +2264,10 @@ const app = createApp({
       }),
       deckChanged,
     }),
-    memberActivity: createMemberActivity(database),
+    // P-1415 (TRX-1190): the actor's photo is signed as the chat thread signs the other member's.
+    memberActivity: createMemberActivity(database, (userId, mediaId) =>
+      signChatPhoto(chatSigner, userId, mediaId),
+    ),
     // D16 read-all: as the worker after an inbox row (TRX-151 (3)), the cached count first.
     inboxChanged: async (memberId) => {
       try {

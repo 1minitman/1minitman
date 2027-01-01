@@ -617,6 +617,7 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'meetup_visible(p_meetup uuid)': 'definer',
   'member_email(p_user uuid)': 'definer',
   'member_id_by_email(p_email citext)': 'definer',
+  'member_listed(p_user uuid)': 'invoker',
   'member_profile_shown(p_owner uuid)': 'invoker',
   'migration_applied(p_name text)': 'definer',
   'monthly_partition_retention(p_parent text)': 'invoker',

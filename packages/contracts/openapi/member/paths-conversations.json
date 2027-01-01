@@ -1563,50 +1563,6 @@
           "last_read_message_id"
         ]
       },
-      "ThreadOther": {
-        "type": [
-          "object",
-          "null"
-        ],
-        "properties": {
-          "user_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "nickname": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "photo_url": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uri"
-          },
-          "photo_media_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "photo_variants": {
-            "$ref": "#/components/schemas/PhotoVariants"
-          },
-          "is_verified": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "user_id",
-          "nickname",
-          "photo_url",
-          "is_verified"
-        ]
-      },
       "Message": {
         "type": "object",
         "properties": {
