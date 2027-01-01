@@ -15,8 +15,9 @@ export const needsApproval = (key: string): boolean =>
   (CMS_APPROVAL_SETTINGS as readonly string[]).includes(key);
 
 /**
- * A settings value for a change: its key's schema (TRX-355), and for `emergency_numbers` a number
- * only with who verified it and when (rule 14). Answers the parsed value or the refusal.
+ * A settings value for a change: its key's schema (TRX-355). `emergency_numbers` holds no number
+ * since P-1429 (TRX-1204): `countries` is the number's source, verified there (TRX-022). Answers
+ * the parsed value or the refusal.
  */
 export const checkSetting = (
   key: string,
@@ -39,21 +40,6 @@ export const checkSetting = (
             ),
           ];
     return { ok: false, code: 'validation', errors };
-  }
-  if (key === 'emergency_numbers') {
-    const errors = (
-      checked.value as { number?: string; verified_by?: unknown; verified_at?: unknown }[]
-    )
-      .map((entry, i) => ({ entry, i }))
-      .filter(({ entry }) => entry.number && (!entry.verified_by || !entry.verified_at))
-      .map(({ i }) =>
-        contentIssue(
-          `value.${i}`,
-          'unverified_number',
-          'A number needs verified_by and verified_at',
-        ),
-      );
-    if (errors.length > 0) return { ok: false, code: 'validation', errors };
   }
   return { ok: true, value: checked.value };
 };
