@@ -319,27 +319,45 @@ describe.skipIf(!ready)('change set 0007 · profiles_read and is_blocked_pair (S
 describe.skipIf(!ready)('change set 0007 · tables, indexes and seeds', () => {
   // P-1391: no month is named. Which monthly partitions exist moves with the clock wherever the
   // worker's partitions jobs run on the same database (`partitions.retain` detaches the months
-  // past retention, 90 days here; `partitions.ensure` adds the coming ones), so a fixed month
-  // (202611 and 202612 before, the row's 2027-03) fails a shared local database from March 2027.
-  test('edge_security_events is a default partition and monthly ones; a row lands in its month (SC-01)', async () => {
-    const named = await worker<{ name: string }[]>`
-      SELECT inhrelid::regclass::text AS name FROM pg_inherits
-       WHERE inhparent = 'edge_security_events'::regclass`;
-    const names = named.map((row) => row.name);
-    expect(names).toContain('edge_security_events_default');
-    const months = names.filter((name) => name !== 'edge_security_events_default').sort();
-    expect(months.length).toBeGreaterThanOrEqual(1);
-    for (const name of months) expect(name).toMatch(/^edge_security_events_p\d{4}(0[1-9]|1[0-2])$/);
-    // A row in the middle of the newest month goes to that month's partition, not the default.
-    const newest = months.at(-1)!;
-    const [, year, month] = /p(\d{4})(\d{2})$/.exec(newest)!;
-    await rolledBack(worker, async (tx) => {
-      const [row] = await tx<{ part: string }[]>`
-        INSERT INTO edge_security_events (occurred_at, rule_id, action)
-        VALUES (${`${year}-${month}-15T12:00:00Z`}, 'synthetic-rule', 'log')
-        RETURNING tableoid::regclass::text AS part`;
-      expect(row?.part).toBe(newest);
-    });
+  // past retention; `partitions.ensure` adds the current month and the 3 ahead), and a fresh
+  // database holds migration 0007's fixed window only (Nov 2026 to Dec 2027). So the test does what
+  // `partitions.ensure` does, inside a transaction it rolls back, and checks what it guarantees: the
+  // current UTC month and the 3 ahead exist, an unbroken run; every name is `_pYYYYMM`; a row in the
+  // middle of this month lands in this month's partition. Nothing is asserted about older months:
+  // between 0007's fixed window and the ensured one a fresh database has a hole from Feb 2028.
+  test('edge_security_events: the default, monthly partitions, this month and the 3 ahead; a row lands in its month (SC-01)', async () => {
+    const MONTHS_AHEAD = 3; // apps/worker partitions-ensure.ts
+    const monthKey = (at: Date, plus: number) => {
+      const d = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + plus, 1));
+      return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    };
+    await withSharedTablesLock(() =>
+      rolledBack(worker, async (tx) => {
+        const [clock] = await tx<{ now: Date }[]>`SELECT now() AS now`;
+        const now = clock!.now;
+        await tx`SELECT ensure_monthly_partitions('edge_security_events', current_date, ${MONTHS_AHEAD})`;
+        const named = await tx<{ name: string }[]>`
+          SELECT inhrelid::regclass::text AS name FROM pg_inherits
+           WHERE inhparent = 'edge_security_events'::regclass`;
+        const names = named.map((row) => row.name);
+        expect(names).toContain('edge_security_events_default');
+        const months = names.filter((name) => name !== 'edge_security_events_default').sort();
+        for (const name of months) {
+          expect(name).toMatch(/^edge_security_events_p\d{4}(0[1-9]|1[0-2])$/);
+        }
+        const keys = months.map((name) => name.slice(-6));
+        for (let plus = 0; plus <= MONTHS_AHEAD; plus += 1) {
+          expect(keys).toContain(monthKey(now, plus));
+        }
+        const current = `edge_security_events_p${monthKey(now, 0)}`;
+        const mid = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 15, 12));
+        const [row] = await tx<{ part: string }[]>`
+          INSERT INTO edge_security_events (occurred_at, rule_id, action)
+          VALUES (${mid}, 'synthetic-rule', 'log')
+          RETURNING tableoid::regclass::text AS part`;
+        expect(row?.part).toBe(current);
+      }),
+    );
   });
 
   test('a check-in accepts a response window up to 60 minutes and refuses others (SC-03)', async () => {
