@@ -127,11 +127,20 @@ describe('tab badges (P-0945)', () => {
     mockUnread = { chats: 0, likes: 0, activity: 0, requests: 0 };
     await render(<TabsLayout />);
     expect(mockShell.screens.likes?.tabBarBadge).toBeUndefined();
-    expect(mockShell.screens.likes?.tabBarAccessibilityLabel).toBeUndefined();
+    expect(mockShell.screens.likes?.tabBarAccessibilityLabel).toBe('en:tabs.likes');
     mockUnread = { chats: 99, likes: 250, activity: 0, requests: 1 };
     await render(<TabsLayout />);
     expect(mockShell.screens.likes?.tabBarBadge).toBe('99+');
     expect(mockShell.screens.chats?.tabBarBadge).toBe('99+');
+  });
+
+  it('every tab without a badge is named by its label alone, never left to iOS (P-1403)', async () => {
+    mockUnread = { chats: 0, likes: 0, activity: 0, requests: 0 };
+    await render(<TabsLayout />);
+    for (const tab of TABS) {
+      expect(mockShell.screens[tab.name]?.tabBarBadge).toBeUndefined();
+      expect(mockShell.screens[tab.name]?.tabBarAccessibilityLabel).toBe(`en:${tab.label}`);
+    }
   });
 });
 

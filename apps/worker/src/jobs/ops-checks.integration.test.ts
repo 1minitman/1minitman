@@ -1,15 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database, type QuerySql } from '@1minitman/db';
 import { readBoundedSettings } from '../config/settings';
-import { databaseTestsReady, workerUrl } from '../platform/test-database';
+import postgres from 'postgres';
+import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import {
   BADGE_SLA_TYPE,
   checkBadgeSla,
   checkDefaultPartitions,
+  checkMediaDeletesFailing,
   checkMfaGaps,
   checkNotificationFailures,
   checkSignatureSpikes,
   DEFAULT_PARTITION_TYPE,
+  MEDIA_DELETES_FAILING_TYPE,
   MFA_GAP_TYPE,
   NOTIFICATION_FAILURE_TYPE,
   OPS_SETTINGS,
@@ -185,6 +188,49 @@ describe.skipIf(!databaseTestsReady)('ops.checks on PostgreSQL (P-1089)', () => 
         dedupe_key: `${DEFAULT_PARTITION_TYPE}:t_p1089_parent:2026-12-28`,
       },
     ]);
+  });
+
+  test('P-1394 media.deletes_failing: raised once at three failed retries, priority 1, titled by the count; fewer raise nothing', async () => {
+    // The worker login cannot add rows (roles.sql): the owner adds them, dated first of all, so the
+    // episode key is this test's oldest row; they are removed after.
+    const owner = postgres(migrationUrl ?? '', { max: 1, onnotice: () => {} });
+    const tag = crypto.randomUUID();
+    try {
+      const [oldest] = await owner<{ id: string }[]>`
+        INSERT INTO media_object_deletions (bucket, storage_key, source, requested_at, attempts)
+        VALUES ('quarantine', ${`cms/${tag}/a.jpg`}, 'story_photo_unpromote',
+                '2000-01-01T00:00:00Z', 2)
+        RETURNING id::text AS id`;
+      await owner`
+        INSERT INTO media_object_deletions (bucket, storage_key, source, requested_at, attempts)
+        VALUES ('variants', ${`cms/${tag}/b.webp`}, 'story_photo_unpromote',
+                '2000-01-01T00:00:01Z', 3)`;
+      const out = await rolledBack(async (tx) => {
+        const watcher = await superAdmin(tx);
+        // Below the threshold for the first: only one row counts.
+        const first = await checkMediaDeletesFailing(tx);
+        const again = await checkMediaDeletesFailing(tx);
+        // A higher threshold: nothing is failing enough to raise.
+        const none = await checkMediaDeletesFailing(tx, { attempts: 99 });
+        return {
+          first,
+          again,
+          none,
+          bell: [...(await bell(tx, watcher, MEDIA_DELETES_FAILING_TYPE))],
+        };
+      });
+      expect(out.first.failing).toBeGreaterThanOrEqual(1);
+      expect(out.first.notified).toBeGreaterThanOrEqual(1);
+      expect(out.again.notified).toBe(0);
+      expect(out.none).toEqual({ failing: 0, notified: 0 });
+      expect(out.bell).toHaveLength(1);
+      expect(out.bell[0]).toMatchObject({ priority: 1, link: '/platform/jobs' });
+      expect(out.bell[0]!.dedupe_key.startsWith(`${MEDIA_DELETES_FAILING_TYPE}:`)).toBe(true);
+      expect(out.bell[0]!.dedupe_key).not.toBe(`${MEDIA_DELETES_FAILING_TYPE}:${oldest!.id}`);
+    } finally {
+      await owner`DELETE FROM media_object_deletions WHERE storage_key LIKE ${`cms/${tag}/%`}`;
+      await owner.end();
+    }
   });
 
   test('db.default_partition on a real table: a 2001 rollup lands in api_request_rollups_default and is raised', async () => {

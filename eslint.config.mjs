@@ -240,7 +240,8 @@ export default tseslint.config(
   },
   {
     // Accessibility for React Native (P-1383, GAP-STD04-02, 1MM-STD-04 section 13): a pressable has
-    // a role and a label, an image is described or hidden, a text field has a label. Errors, never
+    // a role and a label, an image is described or hidden, a text field has a label, a tab screen
+    // names its tab button (P-1403). Errors, never
     // warnings; an exception is an inline disable that says why. Tests render fixtures and are not
     // checked. The rules and their tests are in apps/mobile/scripts.
     name: '1minitman/native-a11y',
@@ -251,6 +252,7 @@ export default tseslint.config(
       '1minitman-a11y/pressable-role-and-label': 'error',
       '1minitman-a11y/image-label-or-hidden': 'error',
       '1minitman-a11y/text-input-label': 'error',
+      '1minitman-a11y/tab-screen-label': 'error',
     },
   },
   prettier,

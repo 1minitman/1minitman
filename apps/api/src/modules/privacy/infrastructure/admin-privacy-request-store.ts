@@ -3,6 +3,7 @@ import { maskEmail } from '@1minitman/contracts';
 import { formatMediumDate } from '@1minitman/i18n';
 import { sql, type SQL } from 'drizzle-orm';
 import { pgTable, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { denyAfterCommit } from '../../../platform/auth/deny-after-commit';
 import { ProblemError } from '../../../platform/errors';
 import { defineKeysetList } from '../../../platform/pagination';
 import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
@@ -184,7 +185,7 @@ const scheduleDeletion = async (
   memberId: string,
   adminId: string,
   sessions: EraseNowSessions,
-): Promise<{ id: string; scheduled: boolean }> => {
+): Promise<{ id: string; scheduled: boolean; ended?: string[] }> => {
   const [member] = await rows(
     tx,
     sql`SELECT status::text AS status, locale::text AS locale FROM users
@@ -219,7 +220,7 @@ const scheduleDeletion = async (
   await tx.execute(sql`
     UPDATE profiles SET is_hidden = true, hidden_reason = 'deletion_pending'
      WHERE user_id = ${memberId}::uuid AND NOT is_hidden`);
-  await endSessions(tx, memberId, sessions);
+  const ended = await endSessions(tx, memberId, sessions);
   const scheduledFor = new Date(made!.scheduled_for as string | Date);
   // N20 "Deletion requested", as the member path queues it (rule 15): its one argument is the date,
   // a medium date in the member's locale and zone (1MM-STD-17 §6; P-1083).
@@ -234,7 +235,7 @@ const scheduleDeletion = async (
     params: { date: formatMediumDate(scheduledFor, member.locale as string, zone!.tz as string) },
     dedupeKey: `n20:${memberId}:${scheduledFor.getTime()}`,
   });
-  return { id: made!.id as string, scheduled: true };
+  return { id: made!.id as string, scheduled: true, ended };
 };
 
 export const createAdminPrivacyRequestStore = (
@@ -392,8 +393,10 @@ export const createAdminPrivacyRequestStore = (
         return id;
       }),
 
-    complete: (context, id, note) =>
-      write(context, async (tx, audit) => {
+    complete: async (context, id, note) => {
+      let ended: string[] = [];
+      const done = await write(context, async (tx, audit) => {
+        ended = [];
         const row = await lockRequest(tx, id);
         if (!row) return stop('not_found');
         if (!OPEN.has(row.status as string))
@@ -408,12 +411,14 @@ export const createAdminPrivacyRequestStore = (
         let deletion: { id: string; scheduled: boolean } | null = null;
         if (row.kind === 'erase_account' && row.user_id !== null) {
           if (!deps.sessions) throw new ProblemError('dependency_unavailable');
-          deletion = await scheduleDeletion(
+          const scheduled = await scheduleDeletion(
             tx,
             row.user_id as string,
             adminOf(context),
             deps.sessions,
           );
+          deletion = scheduled;
+          ended = scheduled.ended ?? [];
         }
         await tx.execute(sql`
           UPDATE privacy_requests
@@ -436,7 +441,13 @@ export const createAdminPrivacyRequestStore = (
           plain: PLAIN,
         });
         return id;
-      }),
+      });
+      // P-1399 (TRX-1174): after the commit, retried; the revoke already refuses the sessions.
+      if (done.ok && deps.sessions) {
+        await denyAfterCommit(deps.sessions.deny, ended, deps.sessions.logger, 'a privacy request');
+      }
+      return done;
+    },
 
     async holdsRequests(adminId) {
       const [who] = await rows(

@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import type postgres from 'postgres';
 import type { Database, DatabaseSurface, Db } from './client';
 
 /** The transaction handle passed to the callback of every helper below. */
@@ -69,6 +70,22 @@ export const allowIdle = async (tx: Tx, ms: number, reason: string): Promise<voi
   await tx.execute(
     sql`SELECT set_config('idle_in_transaction_session_timeout', ${String(ms)}, true)`,
   );
+};
+
+/**
+ * `allowIdle` for a postgres.js transaction (`database.sql.begin`), as the worker opens them
+ * (P-1397, TRX-1172): the same checks and the same transaction-local setting.
+ */
+export const allowIdleSql = async (
+  tx: postgres.TransactionSql,
+  ms: number,
+  reason: string,
+): Promise<void> => {
+  if (!Number.isInteger(ms) || ms < 1) {
+    throw new TransactionContextError('allowIdle needs a whole number of milliseconds');
+  }
+  if (reason.trim().length === 0) throw new TransactionContextError('allowIdle needs a reason');
+  await tx`SELECT set_config('idle_in_transaction_session_timeout', ${String(ms)}, true)`;
 };
 
 /**

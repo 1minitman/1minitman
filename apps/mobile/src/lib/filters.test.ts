@@ -112,6 +112,11 @@ describe('P3 (P-0778)', () => {
     expect(relaxSuggested({ count: 5, more: false, few: false })).toBe(true);
     expect(relaxSuggested({ count: 10, more: false, few: false })).toBe(false);
     expect(relaxSuggested({ count: 999, more: true, few: false })).toBe(false);
+    // P-1408: preferences.pool_low_threshold moves the line; `more` and `few` still decide.
+    expect(relaxSuggested({ count: 10, more: false, few: false }, 15)).toBe(true);
+    expect(relaxSuggested({ count: 15, more: false, few: false }, 15)).toBe(false);
+    expect(relaxSuggested({ count: 0, more: false, few: true }, 1)).toBe(true);
+    expect(relaxSuggested({ count: 500, more: true, few: false }, 100)).toBe(false);
   });
 });
 

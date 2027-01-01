@@ -546,14 +546,19 @@ describe.skipIf(!ready)('member deletion, Keep and Erase now on PostgreSQL (MOD-
     expect(await deletionRow(code.id)).toMatchObject({ reauth_method: 'email_code' });
   });
 
-  test('fail closed: the deny list down is 503 and nothing is written', async () => {
+  test('P-1399: the deny list down after the commit: the request still schedules, and the database refuses the ended session', async () => {
     const { id, pair } = await reauthed();
     const res = await ask(pair, undefined, undefined, brokenApp);
-    expect(res.status).toBe(503);
-    expect(await rowCount(id)).toBe(0);
-    expect(await account(id)).toMatchObject({ status: 'active', is_hidden: false });
-    expect((await sessionsOf(id)).every((s) => !s.revoked)).toBe(true);
-    expect(await n20(id)).toEqual([]);
+    expect(res.status).toBe(201);
+    expect(await rowCount(id)).toBe(1);
+    expect(await account(id)).toMatchObject({ status: 'deletion_pending', is_hidden: true });
+    expect((await sessionsOf(id)).every((s) => s.revoked)).toBe(true);
+    expect(await n20(id)).toHaveLength(1);
+    // Never on the deny list; the guard's database read refuses the token all the same.
+    expect(await redis.exists(sessionDenyKey(pair.sessionId))).toBe(false);
+    const again = await ask(pair);
+    expect(again.status).toBe(401);
+    expect(await json(again)).toMatchObject({ reason: 'session_expired' });
   });
 
   test('the idempotent replay answers the first result and writes nothing more', async () => {
@@ -755,13 +760,13 @@ describe.skipIf(!ready)('member deletion, Keep and Erase now on PostgreSQL (MOD-
     expect(await account(late)).toMatchObject({ status: 'active', is_hidden: false });
   });
 
-  test('erase now: the deny list down at approval rolls the change back; the request is failed and can be retried', async () => {
+  test('P-1399: erase now with the deny list down: the approval runs, the sessions are revoked and the database refuses them', async () => {
     const id = await addMember();
     const pair = await signIn(id);
     const asked = await eraseNow(id);
     expect(asked.status).toBe(202);
     const approvalId = (await json(asked)).approval_id as string;
-    const broken = await brokenAccess.approvals.approve(
+    const done = await brokenAccess.approvals.approve(
       {
         caller: { ip: '203.0.113.9', userAgent: 'deletion-test' },
         adminId: decider.adminId,
@@ -770,19 +775,16 @@ describe.skipIf(!ready)('member deletion, Keep and Erase now on PostgreSQL (MOD-
       approvalId,
       null,
     );
-    expect(broken).toMatchObject({ ok: false, code: 'dependency_unavailable' });
-    const [approval] = (await database.db.execute(sql`
-      SELECT status::text AS status FROM admin_approvals WHERE id = ${approvalId}::uuid`)) as unknown as {
-      status: string;
-    }[];
-    expect(approval?.status).toBe('failed');
-    expect(await rowCount(id)).toBe(0);
-    expect(await account(id)).toMatchObject({ status: 'active', is_hidden: false });
-    expect(await sessionsOf(id)).toEqual([{ id: pair.sessionId, revoked: false, reason: null }]);
-    expect((await audits(id)).includes('privacy.erase_now')).toBe(false);
-    // Retried with the deny list back: it runs.
-    expect(await approve(approvalId)).toMatchObject({ ok: true });
-    expect((await sessionsOf(id))[0]).toMatchObject({ revoked: true, reason: 'deletion' });
+    expect(done).toMatchObject({ ok: true });
+    expect(await rowCount(id)).toBe(1);
+    expect(await account(id)).toMatchObject({ status: 'deletion_pending', is_hidden: true });
+    expect(await sessionsOf(id)).toEqual([
+      { id: pair.sessionId, revoked: true, reason: 'deletion' },
+    ]);
+    expect((await audits(id)).includes('privacy.erase_now')).toBe(true);
+    expect(await redis.exists(sessionDenyKey(pair.sessionId))).toBe(false);
+    const refused = await ask(pair);
+    expect(refused.status).toBe(401);
   });
 
   test('erase now: an expired approval is not decided and nothing changes', async () => {

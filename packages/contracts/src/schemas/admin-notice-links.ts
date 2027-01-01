@@ -50,7 +50,8 @@ export const ADMIN_NOTICE_LINKS = {
   /**
    * `db.default_partition`, `safety.checkin_escalate_stale` (P-1089): the Jobs page (A31), where
    * `partitions.ensure` and `checkin.escalate` are run and switched. `job.failed` (P-1316): the
-   * same page, with the job's last error.
+   * same page, with the job's last error. `media.deletes_failing` (P-1394): the same page, where
+   * `retention.purge` retries the listed deletes.
    */
   jobs: () => '/platform/jobs',
   /** `webhooks.signature_spike` (P-1099): the webhook health page (A31i). */

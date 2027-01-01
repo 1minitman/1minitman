@@ -1,6 +1,6 @@
-import { withWorkerTx, type Database } from '@1minitman/db';
+import { allowIdleSql, withWorkerTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import { defineJob } from '../platform/job';
+import { defineJob, DEFAULT_JOB_EXPIRY_MS } from '../platform/job';
 import {
   openWebUploadStore,
   uuidList,
@@ -177,6 +177,12 @@ export const purgeWithdrawnStoryUploads = async (
     for (const { id } of due) {
       if (signal?.aborted) break;
       const done = await database.sql.begin(async (tx) => {
+        // P-1397 (TRX-1172): the worker login's idle limit (120 s) would end a stalled R2 call.
+        await allowIdleSql(
+          tx,
+          DEFAULT_JOB_EXPIRY_MS,
+          'R2 delete inside the transaction, no per-call timeout yet (P-1406 moves it out)',
+        );
         // Still due and not held: another run or a new hold may have come between.
         const [row] = await tx<{ storage_key: string; attached_to_id: string }[]>`
           SELECT w.storage_key, w.attached_to_id::text AS attached_to_id FROM web_uploads w

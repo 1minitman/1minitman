@@ -6,7 +6,14 @@ import { useNetworkStore } from '../network';
 import { ENTITLEMENTS_KEY } from '../profile';
 import { STANDING_KEY } from '../standing';
 import { createEventBus } from './event-bus';
-import { pollWhileDown, REALTIME_POLL_MS, RealtimeProvider } from './realtime';
+import { useConfigStore } from '../config';
+import {
+  pollWhileDown,
+  REALTIME_POLL_MS,
+  RealtimeProvider,
+  useRealtimePoll,
+  useRealtimeStore,
+} from './realtime';
 import type { SocketClient } from './socket-client';
 
 // P-0810: the provider keeps the socket in step with the app; the socket itself is a stand-in.
@@ -123,6 +130,33 @@ test('screens poll every 15 s while the socket is not open, and not while it is'
   for (const state of ['idle', 'connecting', 'authenticating', 'backoff', 'paused'] as const) {
     expect(pollWhileDown(state)).toBe(15_000);
   }
+});
+
+describe('the poll interval from realtime.poll_seconds (P-1408, GAP-MOD08-60)', () => {
+  const Poll = () => <Text testID="poll">{String(useRealtimePoll())}</Text>;
+  const shown = async () => (await render(<Poll />)).getByTestId('poll').props.children;
+
+  afterEach(() => {
+    useConfigStore.setState({ config: null });
+    useRealtimeStore.setState({ state: 'idle' });
+  });
+
+  test('the key, in seconds, while the socket is down; nothing while it is open', async () => {
+    useConfigStore.setState({ config: { config: { 'realtime.poll_seconds': 30 } } as never });
+    useRealtimeStore.setState({ state: 'backoff' });
+    expect(await shown()).toBe('30000');
+    useRealtimeStore.setState({ state: 'open' });
+    expect(await shown()).toBe('false');
+  });
+
+  test('15 s when the key is absent, or not a whole number from 5 to 120', async () => {
+    useRealtimeStore.setState({ state: 'backoff' });
+    expect(await shown()).toBe('15000');
+    for (const value of [2, 600, 7.5, '30', null]) {
+      useConfigStore.setState({ config: { config: { 'realtime.poll_seconds': value } } as never });
+      expect(await shown()).toBe('15000');
+    }
+  });
 });
 
 test('the bus: handlers by type, unsubscribe, and one throwing handler does not stop the rest', () => {
