@@ -712,17 +712,55 @@ describe.skipIf(!ready)(
       );
     });
 
-    test('erasure’s DELETE FROM reactions WHERE target_id = $1 can use idx_reactions_target', async () => {
+    // P-1392 (TRX-1167): the plan is asked of a table with rows and statistics. On a near-empty,
+    // never-analysed table the planner may take the unique (actor_id, target_id) index and filter
+    // on its second column (CI 53069612209), which says nothing about the purge at volume.
+    /** 60 members reacting to one another (3,540 rows), analysed, in the caller's transaction. */
+    const seedReactions = async (tx: Tx) => {
+      const users = await tx<{ id: string }[]>`
+        INSERT INTO users (email, first_name, status, onboarding_step)
+        SELECT 'p1392-' || gen_random_uuid() || '@example.invalid', 'Synthetic', 'active', 10
+          FROM generate_series(1, 60)
+        RETURNING id::text AS id`;
+      const ids = users.map((u) => u.id);
+      await tx`
+        INSERT INTO reactions (actor_id, target_id, kind, client_reaction_id)
+        SELECT a, t, 'pass', gen_random_uuid()
+          FROM unnest(${ids}::uuid[]) a, unnest(${ids}::uuid[]) t WHERE a <> t`;
+      await tx`ANALYZE reactions`;
+      return ids;
+    };
+    const planOf = async (tx: Tx, target: string) =>
+      (
+        await tx<{ 'QUERY PLAN': string }[]>`
+          EXPLAIN DELETE FROM reactions WHERE target_id = ${target}::uuid`
+      )
+        .map((r) => r['QUERY PLAN'])
+        .join('\n');
+
+    test('erasure’s DELETE FROM reactions WHERE target_id = $1 uses idx_reactions_target', async () => {
       const plan = await rolledBack(async (tx) => {
         await reapply(tx);
-        // The table is tiny here, so the planner is told off sequential scans: the point is that
-        // the index matches the delete (its use at volume is in the P-1148 survey).
+        const ids = await seedReactions(tx);
+        // No sequential scan: the question is which index matches the delete.
         await tx`SET LOCAL enable_seqscan = off`;
-        const rows = await tx<{ 'QUERY PLAN': string }[]>`
-        EXPLAIN DELETE FROM reactions WHERE target_id = ${randomUUID()}::uuid`;
-        return rows.map((r) => r['QUERY PLAN']).join('\n');
+        return planOf(tx, ids[0]!);
       });
       expect(plan).toContain('idx_reactions_target');
+      expect(plan).not.toContain('reactions_actor_id_target_id_key');
+    });
+
+    test('control: without idx_reactions_target the delete falls to the unique index, target_id second', async () => {
+      const plan = await rolledBack(async (tx) => {
+        await reapply(tx);
+        const ids = await seedReactions(tx);
+        await tx`SET LOCAL enable_seqscan = off`;
+        await tx`DROP INDEX idx_reactions_target`;
+        return planOf(tx, ids[0]!);
+      });
+      // The (actor_id, target_id) index: target_id is its second column, so every entry is read.
+      expect(plan).toContain('reactions_actor_id_target_id_key');
+      expect(plan).not.toContain('idx_reactions_target');
     });
 
     test('pin: message_purge_held() keeps the definition pass a reads with a NULL message', async () => {
