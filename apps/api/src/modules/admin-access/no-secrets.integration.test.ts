@@ -1118,6 +1118,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             set: () => Promise.resolve('OK'),
             get: () => Promise.resolve(null),
             del: () => Promise.resolve(0),
+            incr: () => Promise.resolve(1),
+            expire: () => Promise.resolve(1),
           }),
           sms: testEmails.sms,
           hasher: argon2CodeHasher,

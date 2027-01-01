@@ -30,9 +30,14 @@ const utf8 = (value: string) => new TextEncoder().encode(value);
 const text = (value: Uint8Array) => new TextDecoder().decode(value);
 const rowOf = (adminId: string, channel: TestChannel) => `${adminId}:${channel}`;
 
-/** `+234•••••5678`: the country code and the last four digits. */
-export const maskNumber = (e164: string) =>
-  e164.length <= 7 ? '•••' : `${e164.slice(0, 4)}${'•'.repeat(e164.length - 8)}${e164.slice(-4)}`;
+/**
+ * `+••••••••••678`: the last three digits only, or the last two for a number of nine characters
+ * or fewer, so a short number is never shown near whole (the mask is audited in plain).
+ */
+export const maskNumber = (e164: string) => {
+  const shown = e164.length >= 10 ? 3 : 2;
+  return e164.length <= 4 ? '•••' : `+${'•'.repeat(e164.length - 1 - shown)}${e164.slice(-shown)}`;
+};
 /** `ExponentPushToken[…5f2a]`: the token's form and its last four characters. */
 export const maskToken = (token: string) => {
   const open = token.indexOf('[');
@@ -53,17 +58,20 @@ export interface TestCodeRedis {
   set(key: string, value: string, mode: 'EX', seconds: number): Promise<unknown>;
   get(key: string): Promise<string | null>;
   del(key: string): Promise<unknown>;
+  incr(key: string): Promise<number>;
+  expire(key: string, seconds: number): Promise<unknown>;
 }
 
 export const TEST_CODE_TIMEOUT_MS = 500;
 export const TEST_CODE_RETRY_AFTER_SECONDS = 2;
 export const testSmsCodeKey = (adminId: string) => `admin:test-sms:${adminId}`;
+/** The tries on the pending code, counted apart by INCR so parallel checks cannot share one. */
+export const testSmsTriesKey = (adminId: string) => `admin:test-sms-tries:${adminId}`;
 
-/** A pending SMS number: the number, the code's hash, the wrong codes so far and the deadline. */
+/** A pending SMS number: the number, the code's hash and the deadline. */
 export interface PendingTestSms {
   e164: string;
   codeHash: string;
-  attempts: number;
   expiresAt: string;
 }
 
@@ -93,7 +101,6 @@ const parsePending = (raw: string | null): PendingTestSms | null => {
     const value = JSON.parse(raw) as Partial<PendingTestSms>;
     return typeof value.e164 === 'string' &&
       typeof value.codeHash === 'string' &&
-      typeof value.attempts === 'number' &&
       typeof value.expiresAt === 'string'
       ? (value as PendingTestSms)
       : null;
@@ -103,31 +110,46 @@ const parsePending = (raw: string | null): PendingTestSms | null => {
 };
 
 export interface PendingTestCodes {
+  /** Keeps a new pending code and clears the tries of any earlier one. */
   put(adminId: string, pending: PendingTestSms): Promise<void>;
   get(adminId: string): Promise<PendingTestSms | null>;
+  /**
+   * Claims one try on the pending code before it is checked: an atomic INCR, so each parallel
+   * check holds its own number and no more than the cap are ever checked. The count lives as long
+   * as the code.
+   */
+  claimTry(adminId: string, pending: PendingTestSms): Promise<number>;
   drop(adminId: string): Promise<void>;
 }
 
 export const redisPendingTestCodes = (
   redis: TestCodeRedis,
   timeoutMs: LiveNumber = TEST_CODE_TIMEOUT_MS,
-): PendingTestCodes => ({
-  put: async (adminId, pending) => {
-    const seconds = Math.max(
-      1,
-      Math.ceil((new Date(pending.expiresAt).getTime() - Date.now()) / 1000),
-    );
-    await guarded(
-      redis.set(testSmsCodeKey(adminId), JSON.stringify(pending), 'EX', seconds),
-      timeoutMs,
-    );
-  },
-  get: async (adminId) =>
-    parsePending(await guarded(redis.get(testSmsCodeKey(adminId)), timeoutMs)),
-  drop: async (adminId) => {
-    await guarded(redis.del(testSmsCodeKey(adminId)), timeoutMs);
-  },
-});
+): PendingTestCodes => {
+  const secondsLeft = (pending: PendingTestSms) =>
+    Math.max(1, Math.ceil((new Date(pending.expiresAt).getTime() - Date.now()) / 1000));
+  return {
+    put: async (adminId, pending) => {
+      await guarded(redis.del(testSmsTriesKey(adminId)), timeoutMs);
+      await guarded(
+        redis.set(testSmsCodeKey(adminId), JSON.stringify(pending), 'EX', secondsLeft(pending)),
+        timeoutMs,
+      );
+    },
+    get: async (adminId) =>
+      parsePending(await guarded(redis.get(testSmsCodeKey(adminId)), timeoutMs)),
+    claimTry: async (adminId, pending) => {
+      const tries = await guarded(redis.incr(testSmsTriesKey(adminId)), timeoutMs);
+      // Every claim sets the life again, so a count never outlives its code.
+      await guarded(redis.expire(testSmsTriesKey(adminId), secondsLeft(pending)), timeoutMs);
+      return tries;
+    },
+    drop: async (adminId) => {
+      await guarded(redis.del(testSmsCodeKey(adminId)), timeoutMs);
+      await guarded(redis.del(testSmsTriesKey(adminId)), timeoutMs);
+    },
+  };
+};
 
 export interface TestDestinationStore {
   /** The admin's destinations, masked. */

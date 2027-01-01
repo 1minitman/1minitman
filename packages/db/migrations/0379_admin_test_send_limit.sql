@@ -9,7 +9,10 @@
 --
 --   admin.test_send   account   10 in 3600 s, no lockout, fail_closed
 --     POST /admin/v1/templates/{code}/test-send (e-mail, push, SMS) and
---     PUT /admin/v1/me/test-destinations/sms (the code sent to the new number).
+--     PUT /admin/v1/me/test-destinations/sms (the code sent to the new number) and
+--     POST /admin/v1/me/test-destinations/sms/verify (each check of that code).
+--
+-- A code sent and its five tries take six of the hour's ten.
 --
 -- fail_closed (0308, P-1050): it caps paid sends (SMS), as the other caps of paid sends do, so a
 -- Redis that cannot answer refuses a test send rather than letting it through uncounted.
@@ -23,8 +26,8 @@
 
 INSERT INTO rate_limit_policies (key, scope, max_requests, window_seconds, lockout_seconds, fail_closed, applies_to, description) VALUES
   ('admin.test_send', 'account', 10, 3600, NULL, true,
-   'POST /admin/v1/templates/{code}/test-send, PUT /admin/v1/me/test-destinations/sms',
-   'Test sends an admin may make an hour, every channel together, and the codes sent to a new SMS test number (P-1423, TRX-1198)')
+   'POST /admin/v1/templates/{code}/test-send, PUT /admin/v1/me/test-destinations/sms, POST /admin/v1/me/test-destinations/sms/verify',
+   'Test sends an admin may make an hour, every channel together, with the codes sent to a new SMS test number and their checks (P-1423, TRX-1198)')
 ON CONFLICT (key) DO NOTHING;
 
 INSERT INTO i18n_strings (key, locale, value, status, is_icu, description) VALUES

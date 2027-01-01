@@ -66,7 +66,13 @@ export const mountTestDestinationRoutes = (router: Router, deps: TestDestination
     ...(deps.rateLimits ? [rateLimit(deps.rateLimits, TEST_SEND_POLICY)] : []),
     write,
   );
-  router.on('POST', '/me/test-destinations/sms/verify', guards.requireAdmin(PERMISSION), write);
+  router.on(
+    'POST',
+    '/me/test-destinations/sms/verify',
+    guards.requireAdmin(PERMISSION),
+    ...(deps.rateLimits ? [rateLimit(deps.rateLimits, TEST_SEND_POLICY)] : []),
+    write,
+  );
   router.on('DELETE', '/me/test-destinations/:channel', guards.requireAdmin(PERMISSION), write);
 
   const view = async (adminId: string) => store().view(adminId, await pending().get(adminId));
@@ -101,7 +107,6 @@ export const mountTestDestinationRoutes = (router: Router, deps: TestDestination
     await pending().put(adminId, {
       e164: number,
       codeHash: await deps.hasher.hash(code),
-      attempts: 0,
       expiresAt,
     });
     const context = auditContextFrom(c, { permissionKey: PERMISSION, reason });
@@ -124,14 +129,19 @@ export const mountTestDestinationRoutes = (router: Router, deps: TestDestination
     if (!deps.hasher) return unavailable();
     const waiting = await pending().get(adminId);
     if (!waiting || new Date(waiting.expiresAt) <= now()) throw new ProblemError('code_expired');
+    // The try is claimed before the code is checked (an atomic count): parallel checks each hold
+    // their own number, and past the cap none is checked at all.
+    const tries = await pending().claimTry(adminId, waiting);
+    if (tries > TEST_SMS_CODE_ATTEMPTS) {
+      await pending().drop(adminId);
+      throw new ProblemError('code_expired');
+    }
     if (!(await deps.hasher.verify(code, waiting.codeHash))) {
-      const attempts = waiting.attempts + 1;
-      if (attempts >= TEST_SMS_CODE_ATTEMPTS) {
+      if (tries >= TEST_SMS_CODE_ATTEMPTS) {
         await pending().drop(adminId);
         throw new ProblemError('code_expired');
       }
-      await pending().put(adminId, { ...waiting, attempts });
-      throw new ProblemError('code_wrong', { tries_left: TEST_SMS_CODE_ATTEMPTS - attempts });
+      throw new ProblemError('code_wrong', { tries_left: TEST_SMS_CODE_ATTEMPTS - tries });
     }
     await pending().drop(adminId);
     await store().set(

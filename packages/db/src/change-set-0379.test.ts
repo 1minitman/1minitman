@@ -46,7 +46,7 @@ describe.skipIf(!ready)('migration 0379: admin.test_send', () => {
       fail_closed: true,
       active: true,
       applies_to:
-        'POST /admin/v1/templates/{code}/test-send, PUT /admin/v1/me/test-destinations/sms',
+        'POST /admin/v1/templates/{code}/test-send, PUT /admin/v1/me/test-destinations/sms, POST /admin/v1/me/test-destinations/sms/verify',
     });
   });
 

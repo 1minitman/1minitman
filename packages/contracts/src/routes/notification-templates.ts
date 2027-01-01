@@ -206,12 +206,13 @@ export const adminTestSmsDestinationVerifyRoute = createRoute({
   ...common,
   method: 'post',
   path: '/me/test-destinations/sms/verify',
+  [RATE_LIMIT_POLICY_EXTENSION]: TEST_SEND_POLICY,
   summary: 'Confirm your new SMS test number',
   description:
-    'Checks the code sent to the pending number; a right code keeps the number (sealed at rest) and ends the code. Five wrong codes end it; an ended or expired code is 410. Audited as `admin.test_destination.set`, masked.',
+    'Checks the code sent to the pending number; a right code keeps the number (sealed at rest) and ends the code. Each check claims one of five tries before the code is checked; past them, or expired, the code is ended (410). Counted under `admin.test_send`. Audited as `admin.test_destination.set`, masked.',
   request: { headers: IdempotencyHeadersSchema, body: json(AdminTestSmsVerifySchema) },
   responses: {
-    ...problemResponses(...WRITE_PROBLEMS, 'code_wrong', 'code_expired'),
+    ...problemResponses(...WRITE_PROBLEMS, 'code_wrong', 'code_expired', 'rate_limited'),
     200: { description: 'Kept.', content: body(AdminTestDestinationsSchema) },
   },
 });

@@ -1601,7 +1601,7 @@ export interface paths {
         put?: never;
         /**
          * Confirm your new SMS test number
-         * @description Checks the code sent to the pending number; a right code keeps the number (sealed at rest) and ends the code. Five wrong codes end it; an ended or expired code is 410. Audited as `admin.test_destination.set`, masked.
+         * @description Checks the code sent to the pending number; a right code keeps the number (sealed at rest) and ends the code. Each check claims one of five tries before the code is checked; past them, or expired, the code is ended (410). Counted under `admin.test_send`. Audited as `admin.test_destination.set`, masked.
          */
         post: {
             parameters: {
@@ -1692,6 +1692,15 @@ export interface paths {
                 };
                 /** @description `locked`: Locked */
                 423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
                     headers: {
                         [name: string]: unknown;
                     };

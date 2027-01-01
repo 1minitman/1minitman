@@ -32,6 +32,7 @@ import {
   redisPendingTestCodes,
   type TestCodeRedis,
 } from './index';
+import { maskNumber } from './infrastructure/test-destinations';
 
 // P-1423 (TRX-1198; GAP-MOD11-02; coordinator, 1 Jan 2027) on PostgreSQL: an admin's own push and
 // SMS test destinations, the one-time code that keeps an SMS number, and A25's push and SMS test
@@ -71,16 +72,33 @@ describe.skipIf(!url)('admin test destinations and push/SMS test sends on Postgr
       map.set(k, v);
       return Promise.resolve('OK');
     },
-    get: (k) => Promise.resolve(map.get(k) ?? null),
+    // A read that waits a turn, so parallel checks interleave as they would on a real Redis.
+    get: async (k) => {
+      await Bun.sleep(1);
+      return map.get(k) ?? null;
+    },
     del: (k) => {
       map.delete(k);
       return Promise.resolve(1);
     },
+    // One step, as Redis runs INCR: each caller gets its own number.
+    incr: (k) => {
+      const next = Number(map.get(k) ?? '0') + 1;
+      map.set(k, String(next));
+      return Promise.resolve(next);
+    },
+    expire: () => Promise.resolve(1),
   };
-  const downRedis: TestCodeRedis = {
-    set: () => Promise.reject(new Error('redis down')),
-    get: () => Promise.reject(new Error('redis down')),
-    del: () => Promise.reject(new Error('redis down')),
+  const down = () => Promise.reject(new Error('redis down'));
+  const downRedis: TestCodeRedis = { set: down, get: down, del: down, incr: down, expire: down };
+  // The codes actually checked against a hash.
+  let checked = 0;
+  const hasher: typeof argon2CodeHasher = {
+    ...argon2CodeHasher,
+    verify: (code, hash) => {
+      checked += 1;
+      return argon2CodeHasher.verify(code, hash);
+    },
   };
   let copyPublished = true;
 
@@ -209,7 +227,7 @@ describe.skipIf(!url)('admin test destinations and push/SMS test sends on Postgr
               store,
               pending: redisPendingTestCodes(codeRedis),
               sms,
-              hasher: argon2CodeHasher,
+              hasher,
               codeText: (code) =>
                 Promise.resolve(copyPublished ? `[TEST] Your code is ${code}.` : null),
               generate: () => CODE,
@@ -319,12 +337,12 @@ describe.skipIf(!url)('admin test destinations and push/SMS test sends on Postgr
     const before = texts.length;
     const sent = await call(editor, 'PUT', '/me/test-destinations/sms', { number: NUMBER, reason });
     expect(sent.status).toBe(202);
-    expect((await json(sent)).sent_to).toBe('+234••••••5678');
+    expect((await json(sent)).sent_to).toBe('+••••••••••678');
     expect(texts.slice(before)).toEqual([{ to: NUMBER, body: `[TEST] Your code is ${CODE}.` }]);
     // Pending, not kept: no test send goes to it yet.
     expect(await json(await call(editor, 'GET', '/me/test-destinations'))).toMatchObject({
       sms: null,
-      sms_pending: '+234••••••5678',
+      sms_pending: '+••••••••••678',
     });
     // Redis holds the number and a hash of the code, never the code.
     const held = [...map.values()].join(' ');
@@ -341,7 +359,7 @@ describe.skipIf(!url)('admin test destinations and push/SMS test sends on Postgr
       reason,
     });
     expect(right.status).toBe(200);
-    expect(await json(right)).toMatchObject({ sms: '+234••••••5678', sms_pending: null });
+    expect(await json(right)).toMatchObject({ sms: '+••••••••••678', sms_pending: null });
     // Sealed at rest: the row does not hold the number in clear.
     expect(await stored(editor.adminId)).toEqual([{ channel: 'sms', clear: false }]);
     // The code ended with the keep.
@@ -375,6 +393,44 @@ describe.skipIf(!url)('admin test destinations and push/SMS test sends on Postgr
     });
     expect(late.status).toBe(410);
     expect((await json(await call(other, 'GET', '/me/test-destinations'))).sms).toBeNull();
+  });
+
+  test('parallel wrong codes: no more than five are ever checked, then the code is ended', async () => {
+    const racer = await makeAdmin('racer', ['notifications.templates']);
+    await call(racer, 'PUT', '/me/test-destinations/sms', { number: '+2348011122233', reason });
+    checked = 0;
+    const answers = await Promise.all(
+      Array.from({ length: 12 }, () =>
+        call(racer, 'POST', '/me/test-destinations/sms/verify', { code: '000000', reason }),
+      ),
+    );
+    expect(checked).toBeLessThanOrEqual(5);
+    const statuses = answers.map((res) => res.status).sort();
+    expect(statuses.filter((status) => status === 422).length).toBeLessThanOrEqual(4);
+    expect(statuses.every((status) => status === 422 || status === 410)).toBe(true);
+    // Ended: even the right code is refused now, and no number was kept.
+    const late = await call(racer, 'POST', '/me/test-destinations/sms/verify', {
+      code: CODE,
+      reason,
+    });
+    expect(late.status).toBe(410);
+    expect(checked).toBeLessThanOrEqual(5);
+    expect((await json(await call(racer, 'GET', '/me/test-destinations'))).sms).toBeNull();
+  });
+
+  test('a new code starts its own five tries', async () => {
+    await call(other, 'PUT', '/me/test-destinations/sms', { number: '+2348098765432', reason });
+    const wrong = await call(other, 'POST', '/me/test-destinations/sms/verify', {
+      code: '000000',
+      reason,
+    });
+    expect(await json(wrong)).toMatchObject({ reason: 'code_wrong', tries_left: 4 });
+  });
+
+  test('numbers are masked to their last digits, fewer for a short number', () => {
+    expect(maskNumber('+2348012345678')).toBe('+••••••••••678');
+    expect(maskNumber('+12345678')).toBe('+••••••78');
+    expect(maskNumber('+1234567')).toBe('+•••••67');
   });
 
   test('fail closed: a code store that cannot answer is 503 with Retry-After, and nothing is sent', async () => {
