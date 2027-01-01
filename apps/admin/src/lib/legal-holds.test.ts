@@ -49,6 +49,24 @@ describe('privacySearch (the URL)', () => {
     expect(privacySearch({ tab: 'holds' })).toEqual({});
     expect(privacySearch({ tab: 'requests' })).toEqual({});
   });
+
+  it('Deletions (P-1418) keeps its own status filter and drops the holds filters', () => {
+    expect(
+      privacySearch({
+        tab: 'deletions',
+        deletion_status: 'executed',
+        status: 'live',
+        scope_kind: 'user',
+        review_due: true,
+      }),
+    ).toEqual({ tab: 'deletions', deletion_status: 'executed' });
+    expect(privacySearch({ tab: 'deletions', deletion_status: 'live' })).toEqual({
+      tab: 'deletions',
+    });
+    expect(privacySearch({ deletion_status: 'executed', status: 'live' })).toEqual({
+      status: 'live',
+    });
+  });
 });
 
 describe('holdsQueryOf (the API query)', () => {

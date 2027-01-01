@@ -125,6 +125,11 @@ export const AdminCmsPreviewLinkSchema = z
     token: z.string().regex(PREVIEW_TOKEN_PATTERN),
     /** The public API path that serves the draft. */
     path: z.string().startsWith('/public/v1/preview/'),
+    /**
+     * Where A28 opens the preview: `<CMS_PREVIEW_ORIGIN>/preview/{token}` on the preview project
+     * (TRX-1203, TRX-1217). Absent while the origin is not set.
+     */
+    url: z.url().optional(),
     expires_at: Instant,
   })
   .openapi('AdminCmsPreviewLink');

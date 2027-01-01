@@ -2,7 +2,7 @@
   "admin.legal_holds.page_title": "Data and privacy",
   "admin.legal_holds.page_description": "Privacy requests, exports, deletions, consents, retention and legal holds. Each tab needs its own permission.",
   "admin.legal_holds.no_tabs_title": "No tab here is open to you yet",
-  "admin.legal_holds.no_tabs_body": "Legal holds need the privacy.legal_holds permission. The other tabs arrive later.",
+  "admin.legal_holds.no_tabs_body": "Deletions need the privacy.requests permission; legal holds need privacy.legal_holds. The other tabs arrive later.",
   "admin.legal_holds.tab_holds": "Legal holds",
   "admin.legal_holds.place": "Place a hold",
   "admin.legal_holds.caption": "Legal holds",

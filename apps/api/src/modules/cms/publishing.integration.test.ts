@@ -40,6 +40,7 @@ const memberUrl = process.env.DATABASE_URL;
 const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 const BUILD_TOKEN = 'b'.repeat(64);
 const PREVIEW_SECRET = 'p'.repeat(64);
+const PREVIEW_ORIGIN = 'https://preview.example.test';
 type Json = Record<string, unknown>;
 interface Who {
   adminId: string;
@@ -56,6 +57,7 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)(
     let app: ReturnType<typeof createApp>;
     let deployerOn = false;
     let unset: ReturnType<typeof createApp>;
+    let noOrigin: ReturnType<typeof createApp>;
     let editor: Who;
     let outsider: Who;
     const run = crypto.randomUUID().slice(0, 8);
@@ -163,6 +165,7 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)(
           cms: {
             publishing: postgresPublishingStore(adminDb),
             previewSecret: PREVIEW_SECRET,
+            previewOrigin: PREVIEW_ORIGIN,
             // P-1426: what the worker's heartbeat says, read at each request.
             deployerConfigured: () => Promise.resolve(deployerOn),
           },
@@ -171,6 +174,14 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)(
             previewSecret: PREVIEW_SECRET,
             store: postgresPublicContentStore(memberDb),
           },
+        },
+      });
+      // P-1442: a secret but no CMS_PREVIEW_ORIGIN, as before the preview project exists.
+      noOrigin = createApp({
+        ...base,
+        surfaces: {
+          ...surfaces,
+          cms: { publishing: postgresPublishingStore(adminDb), previewSecret: PREVIEW_SECRET },
         },
       });
       // No token, no secret: what a deployment before MOD-15-OPS-01 answers.
@@ -347,6 +358,26 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)(
         ).status,
       ).toBe(422);
       expect((await adminCall(editor, 'POST', '/cms/preview-links', body, unset)).status).toBe(503);
+    });
+
+    test('P-1442 (TRX-1217): a link carries the preview project url while CMS_PREVIEW_ORIGIN is set, and none while it is not', async () => {
+      const pageId = await page('preview-url', 'Draft for the preview project', false);
+      const body = { reason, entity_type: 'site_pages', id: pageId, locale: 'en' };
+      const link = (await expectContract(
+        adminCmsPreviewLinkCreateRoute,
+        await adminCall(editor, 'POST', '/cms/preview-links', body),
+        201,
+      )) as Json;
+      expect(link.url).toBe(`${PREVIEW_ORIGIN}/preview/${link.token as string}`);
+      expect(link.path).toBe(`/public/v1/preview/${link.token as string}`);
+
+      const bare = (await expectContract(
+        adminCmsPreviewLinkCreateRoute,
+        await adminCall(editor, 'POST', '/cms/preview-links', body, noOrigin),
+        201,
+      )) as Json;
+      expect('url' in bare).toBe(false);
+      expect(bare.path).toBe(`/public/v1/preview/${bare.token as string}`);
     });
 
     test('a preview link is 404 for an archived item or a story whose consent was withdrawn (review of #852)', async () => {
