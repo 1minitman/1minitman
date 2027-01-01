@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { type Logger } from '../../../platform/logger';
 import type { SessionEnder, SessionStarter } from '../application/password-reset';
 import type { SessionTokens } from './token-sessions';
-import { denyAfterCommit } from '../../../platform/auth/deny-after-commit';
+import { denyAfterCommit } from '../application/deny-after-commit';
 
 // The password reset's session ports (P-0998, TRX-773; MOD-03-API-05 rule 12, TRX-143 D) on the
 // member token service. Before this the composition root wired none, so R3 answered 503 for

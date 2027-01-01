@@ -26,7 +26,7 @@ import {
   type SignInStore,
 } from './sign-in';
 import { refuseBannedDevice, type DeviceBans } from './device-bans';
-import { denyAfterCommit } from '../../../platform/auth/deny-after-commit';
+import { denyAfterCommit } from './deny-after-commit';
 
 /*
  * Member sign-in, MOD-03-API-04: L1 password login, L2 / L3 new-device code, PM6 "Was this

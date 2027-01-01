@@ -9,7 +9,7 @@ import type { MemberPrincipal } from '../../../platform/auth/principals';
 import { ProblemError, type ProblemDetails } from '../../../platform/errors';
 import { type Logger } from '../../../platform/logger';
 import type { SessionTokens } from './token-sessions';
-import { denyAfterCommit } from '../../../platform/auth/deny-after-commit';
+import { denyAfterCommit } from '../application/deny-after-commit';
 
 /*
  * `PUT /v1/me/password` (PM7; MOD-03-API-08, plan §4.1; GAP-MOD03-76). M+ at the route. The
