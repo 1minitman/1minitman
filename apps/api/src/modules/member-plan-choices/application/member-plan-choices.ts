@@ -54,16 +54,14 @@ export const fits = (count: number, limit: number | null): boolean =>
   limit === null || count <= limit;
 
 /**
- * When the extras stop being hidden: the lapse plus `lapse.hide_extras_days`, but never later than
- * the CHECK allows (90 days from the save).
+ * What a saved choice stores as `hide_until`: the end the lapse will set (`lapse_hide_end`, the
+ * period end plus `lapse.hide_extras_days` held to GREATEST(LEAST(key, 90), 1) days), but never
+ * later than the CHECK allows (90 days from the save). P-1380, review of #1313: one formula with
+ * the lapse, so a key of 0 or below still leaves the choice ahead of the lapse, where the lapse
+ * reads it, and the lapse re-stamps it (P-1378).
  */
-export const hideUntilOf = (lapseAt: Date, hideDays: number, now: Date): Date =>
-  new Date(
-    Math.min(
-      lapseAt.getTime() + hideDays * DAY_MS,
-      now.getTime() + LAPSE_HIDE_CEILING_DAYS * DAY_MS,
-    ),
-  );
+export const hideUntilOf = (hideEnd: Date, now: Date): Date =>
+  new Date(Math.min(hideEnd.getTime(), now.getTime() + LAPSE_HIDE_CEILING_DAYS * DAY_MS));
 
 /** The kept media and conversations against the new role's limits (rule 10, BL6). */
 export const checkLapseChoices = (
@@ -115,8 +113,10 @@ export const createMemberPlanChoices = (deps: {
   /**
    * `GET /v1/me/lapse-choices` (BL6 read-back; P-0900, TRX-675): the role after the lapse and its
    * limits (`role_after_lapse`, so a Black Badge member's are right), the saved choice or null, and
-   * `hide_until`: the saved choice's, else what a save now would get, null while
-   * `lapse.hide_extras_days` is unset. No lapse coming: 409, as the PUT answers.
+   * `hide_until`: when the lapse will end the hide, the period end plus `lapse.hide_extras_days`
+   * held to GREATEST(LEAST(key, 90), 1) days, by the formula the lapse itself uses (P-1380, TRX-1155: `lapse_hide_end`, so the
+   * date shown is the date the lapse sets, with a choice saved or not); null while the key is
+   * unset. No lapse coming: 409, as the PUT answers.
    */
   const readLapseChoices = (memberId: string) =>
     deps.store.inTransaction(memberId, async (tx) => {
@@ -127,14 +127,11 @@ export const createMemberPlanChoices = (deps: {
         });
       }
       const toRole = await tx.roleAfterLapse(lapsing.id, lapsing.lapseAt);
-      const [limits, choice, hideDays] = await Promise.all([
+      const [limits, choice, hideUntil] = await Promise.all([
         tx.limitsOf(toRole),
         tx.savedLapseChoice(lapsing.id),
-        tx.hideExtrasDays(),
+        tx.hideEnd(lapsing.lapseAt),
       ]);
-      const hideUntil =
-        choice?.hide_until ??
-        (hideDays === null ? null : hideUntilOf(lapsing.lapseAt, hideDays, now()).toISOString());
       return {
         subscription_id: lapsing.id,
         lapse_at: lapsing.lapseAt.toISOString(),
@@ -154,8 +151,8 @@ export const createMemberPlanChoices = (deps: {
           detail: 'No plan is about to lapse: nothing to choose yet.',
         });
       }
-      const hideDays = await tx.hideExtrasDays();
-      if (hideDays === null) {
+      const hideEnd = await tx.hideEnd(lapsing.lapseAt);
+      if (hideEnd === null) {
         throw new ProblemError(
           'dependency_unavailable',
           {
@@ -187,7 +184,7 @@ export const createMemberPlanChoices = (deps: {
         toRole,
         keptMediaIds: input.kept_media_ids,
         keptConversationIds: input.kept_conversation_ids,
-        hideUntil: hideUntilOf(lapsing.lapseAt, hideDays, now()),
+        hideUntil: hideUntilOf(new Date(hideEnd), now()),
       });
     });
 

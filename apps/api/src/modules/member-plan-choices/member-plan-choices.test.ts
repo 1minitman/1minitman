@@ -52,18 +52,14 @@ describe('lapse rules', () => {
     ]);
   });
 
-  test('hide_until: the lapse plus the hide days, never past 90 days from the save', () => {
-    const soon = new Date(NOW.getTime() + 2 * DAY);
-    const late = new Date(NOW.getTime() + 30 * DAY);
+  test('hide_until: the end the lapse will set, never past 90 days from the save (P-1380)', () => {
+    const near = new Date(NOW.getTime() + 32 * DAY);
+    const far = new Date(NOW.getTime() + 120 * DAY);
     expect([
-      hideUntilOf(soon, 30, NOW).toISOString(),
-      hideUntilOf(late, 90, NOW).toISOString(),
+      hideUntilOf(near, NOW).toISOString(),
+      hideUntilOf(far, NOW).toISOString(),
       LAPSE_HIDE_CEILING_DAYS,
-    ]).toEqual([
-      new Date(soon.getTime() + 30 * DAY).toISOString(),
-      new Date(NOW.getTime() + 90 * DAY).toISOString(),
-      90,
-    ]);
+    ]).toEqual([near.toISOString(), new Date(NOW.getTime() + 90 * DAY).toISOString(), 90]);
   });
 
   test('the main photo is kept; photos, clips and conversations fit the new role', () => {
@@ -122,7 +118,8 @@ const fakeStore = (over: Partial<MemberPlanChoicesTx> = {}) => {
       Promise.resolve({ id: id(1), plan: 'premium', lapseAt: new Date(NOW.getTime() + DAY) }),
     roleAfterLapse: () => Promise.resolve('ACTIVE'),
     limitsOf: () => Promise.resolve({ photos: 3, clips: 1, conversations: 0 }),
-    hideExtrasDays: () => Promise.resolve(90),
+    // As `lapse_hide_end`: from + 90 days.
+    hideEnd: (from) => Promise.resolve(new Date(from.getTime() + 90 * DAY).toISOString()),
     ownMedia: (ids) =>
       Promise.resolve(ids.map((m, i) => ({ id: m, kind: 'photo' as const, main: i === 0 }))),
     mainPhoto: () => Promise.resolve(id(10)),
@@ -195,6 +192,23 @@ describe('saveLapseChoices', () => {
     });
   });
 
+  test('P-1380: the save stores the end the lapse will set, asked from the period end, held to 90 days from now', async () => {
+    const asked: string[] = [];
+    const saved: unknown[] = [];
+    const { service } = fakeStore({
+      // A key of 0 held to 1 day, as lapse_hide_end does: the end is a day after the lapse.
+      hideEnd: (from) => (
+        asked.push(from.toISOString()),
+        Promise.resolve(new Date(from.getTime() + DAY).toISOString())
+      ),
+      replaceLapseChoice: (row) => (saved.push(row.hideUntil), Promise.resolve({} as never)),
+    });
+    await service.saveLapseChoices(MEMBER, input);
+    expect(asked).toEqual([new Date(NOW.getTime() + DAY).toISOString()]);
+    // Ahead of the lapse (NOW + 1 day), so the lapse reads the choice.
+    expect(saved).toEqual([new Date(NOW.getTime() + 2 * DAY)]);
+  });
+
   test('refusals: no lapse coming, no hide days, not own media or chat, main photo dropped', async () => {
     const outcomes = [
       await problem(
@@ -204,10 +218,7 @@ describe('saveLapseChoices', () => {
         ),
       ),
       await problem(
-        fakeStore({ hideExtrasDays: () => Promise.resolve(null) }).service.saveLapseChoices(
-          MEMBER,
-          input,
-        ),
+        fakeStore({ hideEnd: () => Promise.resolve(null) }).service.saveLapseChoices(MEMBER, input),
       ),
       await problem(
         fakeStore({ ownMedia: () => Promise.resolve([]) }).service.saveLapseChoices(MEMBER, input),
@@ -772,7 +783,7 @@ describe('readLapseChoices (GET /v1/me/lapse-choices)', () => {
     expect(error.code).toBe('illegal_state');
   });
 
-  test('without a choice: the role after the lapse, its limits, and the hide_until a save now would get', async () => {
+  test('without a choice: the role after the lapse, its limits, and the hide end the lapse will set (P-1380)', async () => {
     const { service, writes } = fakeStore();
     expect(await service.readLapseChoices(MEMBER)).toEqual({
       subscription_id: id(1),
@@ -780,20 +791,29 @@ describe('readLapseChoices (GET /v1/me/lapse-choices)', () => {
       to_role: 'ACTIVE',
       limits: { photos: 3, clips: 1, conversations: 0 },
       choice: null,
-      // The lapse plus 90 days, held to 90 days from now.
-      hide_until: hideUntilOf(new Date(NOW.getTime() + DAY), 90, NOW).toISOString(),
+      // The period end plus the hide days, as the lapse will set it (lapse_hide_end).
+      hide_until: new Date(NOW.getTime() + DAY + 90 * DAY).toISOString(),
     });
     // A read writes nothing and takes no lock.
     expect(writes).toEqual([]);
   });
 
-  test('a saved choice is answered with its own hide_until; with the key unset and none saved, null', async () => {
-    const withChoice = fakeStore({ savedLapseChoice: () => Promise.resolve(saved) });
+  test("P-1380: with a saved choice the date shown is still the one the lapse sets, not the choice's; with the key unset, null", async () => {
+    const asked: string[] = [];
+    const withChoice = fakeStore({
+      savedLapseChoice: () => Promise.resolve(saved),
+      hideEnd: (from) => (
+        asked.push(from.toISOString()),
+        Promise.resolve(new Date(from.getTime() + 90 * DAY).toISOString())
+      ),
+    });
     expect(await withChoice.service.readLapseChoices(MEMBER)).toMatchObject({
       choice: saved,
-      hide_until: saved.hide_until,
+      hide_until: new Date(NOW.getTime() + DAY + 90 * DAY).toISOString(),
     });
-    const unset = fakeStore({ hideExtrasDays: () => Promise.resolve(null) });
+    // Asked from the period end, the lapse.
+    expect(asked).toEqual([new Date(NOW.getTime() + DAY).toISOString()]);
+    const unset = fakeStore({ hideEnd: () => Promise.resolve(null) });
     expect((await unset.service.readLapseChoices(MEMBER)).hide_until).toBeNull();
   });
 
