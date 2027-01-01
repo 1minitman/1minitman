@@ -57,6 +57,7 @@ export {
   BLURRED_RENDITIONS,
   createVariantSigner,
   urlSeconds,
+  VARIANT_URL_SETTINGS,
   variantKeyOf,
   type SignedVariant,
   type VariantSigner,

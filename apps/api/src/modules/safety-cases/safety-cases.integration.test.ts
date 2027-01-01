@@ -54,6 +54,8 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
   const admins: string[] = [];
   const roleIds: string[] = [];
   const members: string[] = [];
+  let spyScopes = false;
+  const openDuringScopes: number[] = [];
   const published: { type: string; data: Json; permission: string }[] = [];
   const decidedHook: { caseId: string; decision: string }[] = [];
   const applied: {
@@ -211,8 +213,18 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
         return Promise.resolve(1);
       },
     };
-    const scopesOf = (adminId: string, permission: string) =>
-      adminScopes(database, adminId, permission);
+    const scopesOf = async (adminId: string, permission: string) => {
+      // P-1396: while spying, how many admin-login sessions are inside a transaction when the
+      // target's scopes are read (the assign reads them before its transaction opens).
+      if (spyScopes && permission === 'cases.claim') {
+        const [row] = await database.db.execute<{ n: number }>(sql`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+           WHERE datname = current_database() AND usename = current_user
+             AND xact_start IS NOT NULL AND pid <> pg_backend_pid()`);
+        openDuringScopes.push(row!.n);
+      }
+      return adminScopes(database, adminId, permission);
+    };
     const restrictions: RestrictionPort = {
       apply: (_tx, _actor, request) => {
         applied.push({
@@ -903,6 +915,7 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
 
   test('assign: to a reviewer whose scope covers the case, with a bell; else 422', async () => {
     const kase = await reportCase();
+    spyScopes = true;
     expect(
       (
         await call(global, 'POST', `/cases/${kase.caseId}/assign`, {
@@ -929,6 +942,10 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     expect(await auditOf(kase.caseId)).toEqual(['case.assign']);
     // The assignee now holds it: another reviewer cannot decide it.
     expect((await decide(global, kase.caseId, { decision: 'dismiss' })).status).toBe(409);
+    // P-1396: both assigns read the target's scopes with no transaction open.
+    spyScopes = false;
+    expect(openDuringScopes.length).toBeGreaterThanOrEqual(2);
+    expect(openDuringScopes.every((n) => n === 0)).toBe(true);
   });
 
   test('assign: never to an admin who is not active (422 not_allowed)', async () => {
