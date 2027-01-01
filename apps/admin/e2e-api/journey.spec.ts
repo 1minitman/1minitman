@@ -113,11 +113,81 @@ const finishSetup = async (page: Page) => {
   await expect(page).toHaveURL(/\/overview$/);
 };
 
+/**
+ * P-1409 (TRX-1184): the sign-in API traffic of the run, for a failure to name its cause. Method,
+ * path, status and the time since `mark` only: the /admin/v1/auth/ paths carry no token, and no
+ * body, header, code, password or address is kept.
+ */
+const authTraffic = (page: Page) => {
+  const lines: string[] = [];
+  let since = Date.now();
+  const at = () => `+${Date.now() - since}ms`;
+  const path = (url: string) => new URL(url).pathname;
+  const ours = (url: string) => path(url).startsWith('/admin/v1/auth/');
+  page.on('request', (request) => {
+    if (ours(request.url())) lines.push(`${at()} -> ${request.method()} ${path(request.url())}`);
+  });
+  page.on('response', (response) => {
+    if (ours(response.url())) {
+      lines.push(
+        `${at()} <- ${response.status()} ${response.request().method()} ${path(response.url())}`,
+      );
+    }
+  });
+  page.on('requestfailed', (request) => {
+    if (ours(request.url())) {
+      lines.push(
+        `${at()} xx ${request.method()} ${path(request.url())} ${request.failure()?.errorText ?? ''}`,
+      );
+    }
+  });
+  return {
+    /** Starts a step's log: earlier lines are dropped and times count from now. */
+    mark: () => {
+      lines.length = 0;
+      since = Date.now();
+    },
+    lines: () => [...lines],
+  };
+};
+
+/**
+ * P-1409 (TRX-1184): waits for `expected` as `toHaveURL` does; when it is not reached, fails with
+ * what the page said (its alerts, and whether the field was refused) and the step's sign-in
+ * traffic, so a rare failure in CI names its cause. It waits no longer and retries nothing.
+ */
+const expectURLOrExplain = async (
+  page: Page,
+  expected: RegExp,
+  traffic: ReturnType<typeof authTraffic>,
+  field: string,
+) => {
+  const reached = await expect(page)
+    .toHaveURL(expected)
+    .then(
+      () => true,
+      () => false,
+    );
+  if (reached) return;
+  const alerts = await page.getByRole('alert').allInnerTexts();
+  const invalid = await page.getByTestId(field).getAttribute('aria-invalid');
+  throw new Error(
+    [
+      `expected ${String(expected)}, still on ${new URL(page.url()).pathname}`,
+      `alerts: ${JSON.stringify(alerts.map((text) => text.replace(/\s+/g, ' ').trim()))}`,
+      `${field} aria-invalid: ${invalid ?? 'absent'}`,
+      'sign-in traffic of the step:',
+      ...traffic.lines().map((line) => `  ${line}`),
+    ].join('\n'),
+  );
+};
+
 test('A02 journey: invite, setup, sign-in by each method, and "Your security"', async ({
   page,
 }) => {
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
+  const traffic = authTraffic(page);
   let offeredAlgorithms: number[] | undefined;
   page.on('response', async (response) => {
     if (!response.url().endsWith('/webauthn/register/options') || !response.ok()) return;
@@ -245,13 +315,14 @@ test('A02 journey: invite, setup, sign-in by each method, and "Your security"', 
 
   await test.step('a recovery code signs in and holds the console until a new method', async () => {
     await signOut(page);
+    traffic.mark();
     await signIn(page, PASSWORD);
     await expect(page.getByText('Email or password is wrong.')).toBeVisible();
     await signIn(page, changedPassword);
     await page.getByTestId('mfa.use-recovery').click();
     await page.getByTestId('mfa.recovery.code').fill(codes[0]!);
     await page.getByTestId('mfa.recovery.submit').click();
-    await expect(page).toHaveURL(/\/enrol\/mfa$/);
+    await expectURLOrExplain(page, /\/enrol\/mfa$/, traffic, 'mfa.recovery.code');
     await page.goto('/overview');
     await expect(page).toHaveURL(/\/enrol\/mfa$/);
     await addApp(page, 'Test phone 2');
