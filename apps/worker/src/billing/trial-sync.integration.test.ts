@@ -11,6 +11,9 @@ import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import { syncRevenueCatEvents } from './revenuecat-sync';
+import { eventLockForTests } from './event-lock-test-support';
+
+const eventLock = eventLockForTests();
 
 // MOD-10-API-06 (P-0513, TRX-300; rule 4) on PostgreSQL: the web trial's grant is billing.sync's,
 // through grant_entitlement, from the `trial_start:` hand-off start_trial() (0129) stores. One run
@@ -29,6 +32,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: the web tri
     owner = postgres(migrationUrl!, { max: 1, onnotice: () => {} });
   });
   afterAll(async () => {
+    await eventLock.close();
     if (ids.length > 0) {
       await owner`DELETE FROM webhook_events WHERE payload -> 'data' ->> 'member_id' = ANY(${ids}::text[])`;
       await owner`DELETE FROM subscription_events WHERE subscription_id IN
@@ -89,6 +93,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: the web tri
     syncRevenueCatEvents(
       {
         database: worker,
+        eventLock,
         revenueCat: { subscriber: () => Promise.resolve(null) },
         flutterwave: null,
         deployment: 'sandbox',
@@ -197,6 +202,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: the web tri
     syncRevenueCatEvents(
       {
         database: worker,
+        eventLock,
         revenueCat: { subscriber: (id) => Promise.resolve(subscribers.get(id) ?? null) },
         logger,
         notify: () => Promise.resolve(),

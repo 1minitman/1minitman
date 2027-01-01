@@ -6,6 +6,9 @@ import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import { syncRevenueCatEvents } from './revenuecat-sync';
+import { eventLockForTests } from './event-lock-test-support';
+
+const eventLock = eventLockForTests();
 
 // MOD-10-API-10b (P-0524; TRX-311): the A19 replay hands a failed event back to `billing.sync`.
 // `billing.sync` applies each event in one transaction, so an event that failed partway left no
@@ -31,6 +34,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)(
       syncRevenueCatEvents(
         {
           database: worker,
+          eventLock,
           revenueCat,
           logger: recordingLogger(),
           notify: (m) => (notified.push(m), Promise.resolve()),
@@ -72,6 +76,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)(
       );
     });
     afterAll(async () => {
+      await eventLock.close();
       await owner`DROP TRIGGER IF EXISTS t_replay_refuse ON entitlement_grants`;
       await owner`DROP FUNCTION IF EXISTS t_replay_refuse()`;
       await owner`DROP TABLE IF EXISTS t_replay_refused`;
