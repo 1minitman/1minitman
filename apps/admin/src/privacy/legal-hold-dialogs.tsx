@@ -62,15 +62,17 @@ const splitProblem = (problem: ApiProblem | undefined) => {
   return { fields, general };
 };
 
-/** "Any admin who may approve", or one named admin (never the sender). */
-function ApproverField({
+/** "Any admin who may approve", or one named admin (never the sender). P-1445 reuses it. */
+export function ApproverField({
   id,
   value,
   onChange,
+  testId = 'hold.approver',
 }: {
   id: string;
   value: string;
   onChange: (value: string) => void;
+  testId?: string;
 }) {
   const { me } = useHolds();
   const { admins, allowed } = useAdminNames();
@@ -89,7 +91,7 @@ function ApproverField({
           {...control}
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          data-testid="hold.approver"
+          data-testid={testId}
         >
           <option value="">{t('admin.legal_holds.approver_any')}</option>
           {approvers.map((admin) => (
