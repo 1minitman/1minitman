@@ -9,7 +9,9 @@ import { postgresHelpStore } from './index';
 // locales read from their live revision only, with the English fallback; accents folded in
 // search; one vote per member or visit, the counters moving with it, concurrent votes counted once;
 // the rating shown only once `help.min_votes_for_rate` is set and reached. Fixtures are written by
-// the owner and removed afterwards.
+// the owner and removed afterwards. `help.min_votes_for_rate` is a seeded key (0283): the test
+// sets it, then puts back the row as it found it, so a suite run after this one on the same
+// database sees the seed (P-1410, TRX-1185).
 
 const memberUrl = process.env.DATABASE_URL;
 const ownerUrl = process.env.DATABASE_MIGRATION_URL;
@@ -24,10 +26,15 @@ describe.skipIf(!memberUrl || !ownerUrl)('help on PostgreSQL', () => {
   let admin = '';
   let category = 0;
   let categoryKey = '';
+  /** `help.min_votes_for_rate` before this suite: its value as JSON text, or absent. */
+  let minVotesBefore: { value: string | null } | undefined;
 
   beforeAll(async () => {
     database = createDatabase({ url: memberUrl!, surface: 'member', appEnv: 'local', max: 4 });
     owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+    const [seeded] = await owner<{ value: string | null }[]>`
+      SELECT value::text AS value FROM remote_config WHERE key = 'help.min_votes_for_rate'`;
+    minVotesBefore = seeded ? { value: seeded.value } : undefined;
     const [a] = await owner<{ id: string }[]>`
       INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
       VALUES (${`help.${run}@1minit.com`}, 'Synthetic Editor', 'Editor', 'active', 'not-a-real-hash')
@@ -52,7 +59,15 @@ describe.skipIf(!memberUrl || !ownerUrl)('help on PostgreSQL', () => {
       });
     }
     await owner`DELETE FROM help_categories WHERE id = ${category}`;
-    await owner`DELETE FROM remote_config WHERE key = 'help.min_votes_for_rate'`;
+    // The key as this suite found it: the seeded row's value back, or no row if there was none.
+    // `::text` first: with a bare `::jsonb` the driver sends the text as a JSON string ("null").
+    if (minVotesBefore) {
+      await owner`
+        UPDATE remote_config SET value = ${minVotesBefore.value}::text::jsonb
+         WHERE key = 'help.min_votes_for_rate'`;
+    } else {
+      await owner`DELETE FROM remote_config WHERE key = 'help.min_votes_for_rate'`;
+    }
     if (users.length > 0) await owner`DELETE FROM users WHERE id = ANY(${users}::uuid[])`;
     await owner.end();
     await database.close();
