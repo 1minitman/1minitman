@@ -1,6 +1,6 @@
 import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Linking, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -21,6 +21,7 @@ import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { usePreferencesStore } from '@/stores/preferences';
+import { storeAvailable } from '@/lib/store';
 import { useCaptureProtection } from '@/lib/capture-protection';
 import { useIsOnline } from '@/lib/network';
 
@@ -102,7 +103,17 @@ export default function Trial() {
             {fillMessage(t('billing.trial.offerDays'), { days: eligibility.data?.trial_days ?? 0 })}
           </Text>
           <Text>{t('billing.trial.offerBody')}</Text>
-          {onWeb(t('billing.trial.startOnWeb'), 'bl7.start')}
+          {/* P-1341 part 3: in a build with the store purchase, the trial starts on P5. */}
+          {storeAvailable() ? (
+            <Button
+              label={t('billing.trial.start')}
+              testID="bl7.start"
+              disabled={offline}
+              onPress={() => router.push('/upgrade/pay?plan=premium' as Href)}
+            />
+          ) : (
+            onWeb(t('billing.trial.startOnWeb'), 'bl7.start')
+          )}
         </View>
       );
     }
