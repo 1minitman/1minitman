@@ -153,6 +153,17 @@ export interface components {
             /** Format: uri */
             full: string | null;
         } | null;
+        ThreadOther: {
+            /** Format: uuid */
+            user_id: string;
+            nickname: string | null;
+            /** Format: uri */
+            photo_url: string | null;
+            /** Format: uuid */
+            photo_media_id?: string | null;
+            photo_variants?: components["schemas"]["PhotoVariants"];
+            is_verified: boolean;
+        } | null;
         MessageReaction: {
             /** Format: uuid */
             message_id: string;
@@ -926,17 +937,6 @@ export interface components {
             /** Format: uuid */
             last_read_message_id: string | null;
         };
-        ThreadOther: {
-            /** Format: uuid */
-            user_id: string;
-            nickname: string | null;
-            /** Format: uri */
-            photo_url: string | null;
-            /** Format: uuid */
-            photo_media_id?: string | null;
-            photo_variants?: components["schemas"]["PhotoVariants"];
-            is_verified: boolean;
-        } | null;
         Message: {
             /** Format: uuid */
             id: string;
@@ -2522,6 +2522,7 @@ export interface components {
             read_at: string | null;
             /** Format: date-time */
             created_at: string;
+            actor: components["schemas"]["ThreadOther"];
         };
         MediaUpload: {
             /** Format: uuid */

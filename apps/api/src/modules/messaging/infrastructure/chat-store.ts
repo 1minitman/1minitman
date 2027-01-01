@@ -17,16 +17,12 @@ import type {
 // The chat reads on PostgreSQL (MOD-08-API-05, P-0449), as the member: 0071's participant policies
 // (and profiles_read for the other member) decide every row. No query text is logged here.
 
+import { otherMemberCard, usablePhoto } from './other-member';
+
 const rows = async <T>(tx: Tx, query: SQL) => (await tx.execute(query)) as unknown as T[];
 
 const iso = (column: SQL) =>
   sql`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
-
-/** A media asset id only when it is active and approved (MOD-04 rule 9). */
-const usablePhoto = (mediaId: SQL) => sql`(
-  SELECT a.id::text FROM media_assets a
-   WHERE a.id = ${mediaId} AND a.status = 'active' AND a.moderation_status = 'approved'
-     AND a.deleted_at IS NULL)`;
 
 /** A timestamp as the cursor carries it: whole microseconds since the epoch (keyset.ts). */
 const micros = (column: SQL) => sql`((extract(epoch from ${column}) * 1000000)::bigint)::text`;
@@ -243,17 +239,15 @@ export const postgresChatReader = (database: Database): ChatReader => {
           tx,
           sql`
           -- P-0837: the profile join applies profiles_read (hidden, a block either way, erased),
-          -- as v_chat_list does; verification is shown only with a readable profile.
-          SELECT c.match_id::text AS match_id, o.id::text AS user_id, p.nickname,
-                 ${usablePhoto(sql`pm.media_id`)} AS photo,
-                 coalesce(p.user_id IS NOT NULL AND u.is_verified, false) AS is_verified
+          -- as v_chat_list does; verification is shown only with a readable profile. P-1415: the
+          -- card is other-member.ts's, which the activity inbox's actor shares.
+          SELECT c.match_id::text AS match_id, o.id::text AS user_id, card.nickname,
+                 card.photo, coalesce(card.is_verified, false) AS is_verified
             FROM conversation_participants cp
             JOIN conversations c ON c.id = cp.conversation_id
             CROSS JOIN LATERAL (SELECT CASE WHEN c.user_a = cp.user_id THEN c.user_b
                                             ELSE c.user_a END AS id) o
-            LEFT JOIN profiles p ON p.user_id = o.id
-            LEFT JOIN profile_media pm ON pm.user_id = p.user_id AND pm.is_main
-            LEFT JOIN users u ON u.id = o.id
+            LEFT JOIN ${otherMemberCard(sql`o.id`)} card ON true
            WHERE cp.conversation_id = ${conversationId}::uuid AND cp.user_id = ${memberId}::uuid`,
         );
         if (!row) return null;

@@ -25,6 +25,7 @@ export {
 } from './application/chat';
 export {
   nullChatSigner,
+  signChatPhoto,
   type ChatReader,
   type ChatSigner,
   type SignedMedia,

@@ -267,6 +267,7 @@ describe.skipIf(!ready)('D16 activity on PostgreSQL (app_api)', () => {
       group_key: null,
       read_at: expect.any(String),
       created_at: expect.stringMatching(/Z$/),
+      actor: null,
     });
     const second = await activity!.list(userId, { limit: 25, cursor: first.next_cursor! });
     expect(second.items).toHaveLength(7);
@@ -288,5 +289,155 @@ describe.skipIf(!ready)('D16 activity on PostgreSQL (app_api)', () => {
     expect(await activity!.readAll(userId)).toBe(0);
     expect((await activity!.list(userId, { limit: 25 })).unread_count).toBe(0);
     expect((await activity!.list(other, { limit: 25 })).unread_count).toBe(3);
+  });
+});
+
+// P-1415 (TRX-1190; GAP-MOD11-71; coordinator, 1 Jan 2027): a row's actor, shown as the chat
+// thread shows another member, and only when the viewer may see them.
+describe.skipIf(!ready)('D16 activity: the actor (P-1415)', () => {
+  const signed: [string, string][] = [];
+  const withPhotos = database
+    ? createMemberActivity(database, (userId, mediaId) => {
+        signed.push([userId, mediaId]);
+        return Promise.resolve({
+          url: `https://media.example.test/${mediaId}`,
+          variants: { avatar: null, card: null, full: null },
+        });
+      })
+    : null;
+
+  /** A member the rows can be about: a profile, and a main photo in the given review state. */
+  const actorOf = async (
+    options: {
+      status?: 'active' | 'restricted' | 'suspended' | 'banned' | 'deleted';
+      hidden?: boolean;
+      photo?: 'approved' | 'pending';
+      verified?: boolean;
+    } = {},
+  ) => {
+    const id = randomUUID();
+    users.push(id);
+    const status = options.status ?? 'active';
+    // Letters only: a nickname with runs of digits reads as a contact (ck_profiles_nickname_contact).
+    const nickname = `Act${id.replace(/[^a-f]/g, '').slice(0, 8)}x`;
+    // `users` holds is_verified = (verified_at IS NOT NULL).
+    const verifiedAt = options.verified ? new Date().toISOString() : null;
+    await owner!`INSERT INTO users (id, email, first_name, status, is_verified, verified_at,
+                                    deleted_at)
+      VALUES (${id}, ${`actor-${id}@example.test`}, 'Actor', ${status}::account_status_t,
+              ${options.verified ?? false}, ${verifiedAt},
+              ${status === 'deleted' ? new Date().toISOString() : null})`;
+    await owner!`INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in,
+                                       intention, is_hidden)
+      VALUES (${id}, ${nickname}, DATE '1995-01-01', 'woman', 'men', 'long_term',
+              ${options.hidden ?? false})`;
+    let mediaId: string | null = null;
+    if (options.photo) {
+      mediaId = randomUUID();
+      const approved = options.photo === 'approved';
+      await owner!`
+        INSERT INTO media_assets (id, user_id, kind, storage_key, mime_type, bytes, status,
+                                  face_match, moderation_status, variants)
+        VALUES (${mediaId}, ${id}, 'photo', ${`u/${id}/${mediaId}`}, 'image/jpeg', 1000,
+                ${approved ? 'active' : 'processing'}, 'match', ${approved ? 'approved' : 'pending'},
+                ${owner!.json({ review: { key: `u/${id}/${mediaId}/review.jpg`, mime: 'image/jpeg' } })})`;
+      await owner!`INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
+        VALUES (${id}, ${mediaId}, 'photo', 1, true)`;
+    }
+    return { id, nickname, mediaId };
+  };
+  /** One D16 row for `viewer` about `actor` (N01: the member who liked them). */
+  const rowAbout = (viewer: string, actor: string | null) => owner!`
+    INSERT INTO inbox_items (user_id, template_code, params, deep_link, actor_user_id)
+    VALUES (${viewer}, 'N01', ${owner!.json({})}, 'D5-Likes', ${actor})`;
+  const actorSeenBy = async (viewer: string) => {
+    const page = await withPhotos!.list(viewer, { limit: 25 });
+    expect(page.items).toHaveLength(1);
+    return page.items[0]!.actor;
+  };
+  const block = (blocker: string, blocked: string) => owner!`
+    INSERT INTO blocks (blocker_id, blocked_id, surface, undo_until)
+    VALUES (${blocker}, ${blocked}, 'spec_profile', now() - interval '1 minute')`;
+
+  test('shown as the chat thread shows them: nickname, the signed main photo with its sizes, verified', async () => {
+    const viewer = await member();
+    const actor = await actorOf({ photo: 'approved', verified: true });
+    await rowAbout(viewer, actor.id);
+    expect(await actorSeenBy(viewer)).toEqual({
+      user_id: actor.id,
+      nickname: actor.nickname,
+      photo_url: `https://media.example.test/${actor.mediaId}`,
+      photo_media_id: actor.mediaId,
+      photo_variants: { avatar: null, card: null, full: null },
+      is_verified: true,
+    });
+    expect(signed).toContainEqual([actor.id, actor.mediaId!]);
+  });
+
+  test('a row that names no one has no actor', async () => {
+    const viewer = await member();
+    await rowAbout(viewer, null);
+    expect(await actorSeenBy(viewer)).toBeNull();
+  });
+
+  test('a block either way: no actor; the row stays', async () => {
+    const viewer = await member();
+    const blockedByViewer = await actorOf();
+    await rowAbout(viewer, blockedByViewer.id);
+    await block(viewer, blockedByViewer.id);
+    expect(await actorSeenBy(viewer)).toBeNull();
+
+    const other = await member();
+    const blocker = await actorOf();
+    await rowAbout(other, blocker.id);
+    await block(blocker.id, other);
+    expect(await actorSeenBy(other)).toBeNull();
+  });
+
+  test("the viewer's own Hide (D4): no actor for them; another member still sees the actor", async () => {
+    const viewer = await member();
+    const control = await member();
+    const actor = await actorOf();
+    await rowAbout(viewer, actor.id);
+    await rowAbout(control, actor.id);
+    await owner!`INSERT INTO hidden_profiles (user_id, hidden_user_id) VALUES (${viewer}, ${actor.id})`;
+    expect(await actorSeenBy(viewer)).toBeNull();
+    expect(await actorSeenBy(control)).toMatchObject({ user_id: actor.id });
+  });
+
+  test('an account that is not live (suspended, banned, deleted): no actor; restricted is still shown', async () => {
+    for (const status of ['suspended', 'banned', 'deleted'] as const) {
+      const viewer = await member();
+      const actor = await actorOf({ status });
+      await rowAbout(viewer, actor.id);
+      expect(await actorSeenBy(viewer)).toBeNull();
+    }
+    const viewer = await member();
+    const restricted = await actorOf({ status: 'restricted' });
+    await rowAbout(viewer, restricted.id);
+    expect(await actorSeenBy(viewer)).toMatchObject({ user_id: restricted.id });
+  });
+
+  test('a hidden profile: no actor, as the chat thread shows no name for one', async () => {
+    const viewer = await member();
+    const actor = await actorOf({ hidden: true });
+    await rowAbout(viewer, actor.id);
+    expect(await actorSeenBy(viewer)).toBeNull();
+  });
+
+  test('a main photo not yet approved: the actor is shown with no photo, and nothing is signed', async () => {
+    const viewer = await member();
+    const actor = await actorOf({ photo: 'pending' });
+    await rowAbout(viewer, actor.id);
+    const before = signed.length;
+    expect(await actorSeenBy(viewer)).toEqual({
+      user_id: actor.id,
+      nickname: actor.nickname,
+      photo_url: null,
+      photo_media_id: null,
+      photo_variants: null,
+      is_verified: false,
+    });
+    expect(signed).toHaveLength(before);
   });
 });
