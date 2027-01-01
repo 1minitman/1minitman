@@ -585,6 +585,7 @@ export const ThreadOtherSchema = z
     is_verified: z.boolean(),
   })
   .openapi('ThreadOther');
+export type ThreadOther = z.infer<typeof ThreadOtherSchema>;
 
 export const ThreadPageSchema = z
   .object({

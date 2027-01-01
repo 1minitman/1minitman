@@ -18,11 +18,12 @@ import { sql, type SQL } from 'drizzle-orm';
 //
 // Rule 16 is applied when each batch is written, with the same conditions the estimate counts
 // (05a's estimateReach; GAP-MOD11-31, -35; P-1414: both take them from `@1minitman/db`'s
-// `broadcast-audience.ts`, and a parity test holds their counts equal): only `active` members; for a marketing category, the latest `marketing`
-// consent is a grant; fewer than `notifications.broadcast_max_per_day` other broadcasts in the
-// last 24 hours; the category is on for the channel (the member's switch, else the default; in-app
-// on); and the channel reaches them (an active push token; a verified e-mail that is not
-// suppressed, where a transactional category still reaches an `unsubscribe_marketing` address).
+// `broadcast-audience.ts`, and a parity test holds their counts equal): only `active` members; for
+// a marketing category, the latest `marketing` consent is a grant; fewer than
+// `notifications.broadcast_max_per_day` other broadcasts in the last 24 hours; the category is on
+// for the channel (the member's switch, else the default; in-app on); and the channel reaches them
+// (an active push token; a verified e-mail that is not suppressed, where a transactional category
+// still reaches an `unsubscribe_marketing` address).
 //
 // The rate ceiling (GAP-MOD11-51): `notifications.broadcast_rate_per_minute` rows of any channel,
 // across all broadcasts, per minute of `scheduled_for`. Batches of every broadcast take one lock in

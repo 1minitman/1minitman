@@ -15,9 +15,11 @@ import { describe, expect, test } from 'bun:test';
  * (`apps/mobile/src/components/set-up/notifications-screen.test.tsx`). Marketing e-mail is not sent
  * in v1 (`notifications.deliver`: `marketing_not_in_v1`), so the marketing halves of rules 6, 7 and
  * 21 are carried open under GAP-MOD11-85 (an owner decision, P-0612) and, for newsletter issues,
- * GAP-MOD11-07. A push, an e-mail and an SMS through the vendors' test
- * modes on staging are a launch item (coordinator, 22 Dec 2026); staging's e-mail and bounce webhook
- * evidence is #42's.
+ * GAP-MOD11-07. A push, an e-mail and an SMS through the vendors' test modes on staging were a
+ * launch item (coordinator, 22 Dec 2026); since P-1422 (TRX-1197; coordinator, 1 Jan 2027) they are
+ * the gate item plan §8 names, waiting on MOD-11-OPS-01 (the owner's vendor accounts and staging
+ * sends; GAP-MOD11-10, -11), so this file says the gate waits while they are open. Staging's e-mail
+ * and bounce webhook evidence is #42's.
  */
 interface Row {
   proof: string[];
@@ -201,10 +203,28 @@ const GATE_ITEMS: Record<string, { proof: string[]; pending?: string }> = {
       `${DEL} › rule 13 (P-0828): a Resend hard bounce becomes a suppression, so the next e-mail to that address is not sent`,
     ],
   },
+  // P-1422 (TRX-1197): no test in the repository can prove a delivery through a real vendor on
+  // staging; the owner's sends are recorded by MOD-11-OPS-01, and this entry goes when they are.
+  "a push, an e-mail and an SMS delivered on staging through the vendors' test modes": {
+    proof: [],
+    pending:
+      "MOD-11-OPS-01: the owner's vendor accounts and staging sends (GAP-MOD11-10 push, GAP-MOD11-11 SMS)",
+  },
 };
 
-/** What waits, and on which task: the gate is claimed when this is empty. */
+/** The parts of rules that wait, by their task; with GATE_ITEMS' pending ones, GATE_WAITS. */
 const PENDING: Record<number, string> = {};
+
+/**
+ * What the gate still waits on, by the task that closes it (P-1422, TRX-1197): the rules' PENDING
+ * and plan §8's items that name a task. The gate is claimed only when this is empty.
+ */
+const GATE_WAITS = [
+  ...Object.entries(PENDING).map(([rule, task]) => `rule ${rule}: ${task}`),
+  ...Object.entries(GATE_ITEMS)
+    .filter(([, row]) => row.pending !== undefined)
+    .map(([item, row]) => `${item}: ${row.pending}`),
+];
 
 const ROOT = new URL('../../../../../', import.meta.url);
 
@@ -274,6 +294,14 @@ describe("MOD-11's API gate: rules 1–23", () => {
       }
     }
     expect(problems).toEqual([]);
+  });
+
+  test('the gate is not claimed while anything waits: today only the staging sends (MOD-11-OPS-01)', () => {
+    // When the owner's staging sends are recorded, their GATE_ITEMS entry goes and this list is
+    // empty: the gate can then be claimed (plan §8).
+    expect(GATE_WAITS).toEqual([
+      "a push, an e-mail and an SMS delivered on staging through the vendors' test modes: MOD-11-OPS-01: the owner's vendor accounts and staging sends (GAP-MOD11-10 push, GAP-MOD11-11 SMS)",
+    ]);
   });
 
   test("plan §8's items: each is proved, or names the task it waits on", async () => {

@@ -23,13 +23,12 @@ export const unreadActivitySql = (memberId: string): SQL =>
 /**
  * The in-app rows of the member that are due and not yet written to the inbox. A template's push
  * is enqueued before its in-app row (`{push,in_app}`), so it is sent first: without these its own
- * inbox row would be missing from the badge it carries. Broadcast in-app rows are left out (they
- * wait, `in_app_content_not_in_v1`).
+ * inbox row would be missing from the badge it carries. P-1416 (TRX-1191): a broadcast's in-app
+ * rows become inbox rows too, so they count.
  */
 const dueInAppSql = (memberId: string): SQL =>
   sql`(SELECT count(*)::int FROM notifications n
         WHERE n.user_id = ${memberId}::uuid AND n.channel = 'in_app'
-          AND n.template_code IS NOT NULL
           AND n.status IN ('queued', 'batched', 'throttled')
           AND n.scheduled_for <= now())`;
 

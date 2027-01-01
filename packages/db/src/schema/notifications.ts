@@ -200,13 +200,16 @@ export const trustedContactMessages = pgTable('trusted_contact_messages', {
  * D16 rows [SQL `inbox_items`]: one for every push (rule 3), written by `notifications.deliver`.
  * Row-level security `inbox_own`: a member transaction sees its own rows only. Read by
  * `GET /v1/me/activity` and marked by `POST /v1/me/activity/read-all` (MOD-11-API-03).
+ * P-1416 (0377, TRX-1191): a row is a template's or a broadcast's, exactly one; a broadcast row's
+ * `params` hold the copy sent (`title`, `body`).
  */
 export const inboxItems = pgTable('inbox_items', {
   id: uuid()
     .primaryKey()
     .default(sql`uuid_v7()`),
   userId: uuid('user_id').notNull(),
-  templateCode: text('template_code').notNull(),
+  templateCode: text('template_code'),
+  broadcastId: uuid('broadcast_id'),
   params: jsonb().notNull().default({}),
   actorUserId: uuid('actor_user_id'),
   deepLink: text('deep_link').notNull(),

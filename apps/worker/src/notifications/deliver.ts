@@ -27,6 +27,7 @@ import {
   androidChannelFor,
   pushDataOf,
   pushIsSilent,
+  screenCodeOrEmpty,
   ticketsOutcome,
 } from './push';
 import { decide, groupKeyOf, nowOf, type Throttle } from './throttle';
@@ -35,7 +36,8 @@ import { decide, groupKeyOf, nowOf, type Throttle } from './throttle';
 // (MOD-11-WRK-01b, TRX-151), push (MOD-11-WRK-02a, TRX-191). Broadcast rows (MOD-11-API-05b, TRX-167) are
 // delivered as their template's rows are, or, for content written for the broadcast, as that
 // content: an e-mail as written in the member's locale, else English (GAP-MOD11-54); an in-app row
-// waits, as the inbox holds templates only (GAP-MOD11-53). A row of a cancelled broadcast ends
+// as an inbox row holding that copy (P-1416, TRX-1191, migration 0377; GAP-MOD11-53). A row of a
+// cancelled broadcast ends
 // `suppressed` (GAP-MOD11-50); the broadcast's row is held shared while its row is delivered, so a
 // cancel comes before the send or after it. Every step runs in the
 // transaction that holds the row (`FOR UPDATE SKIP LOCKED`), so two runs never take the same row.
@@ -154,8 +156,6 @@ export type WaitReason =
   | 'field_key_missing'
   | 'sender_not_configured'
   | 'marketing_not_in_v1'
-  /** The inbox holds template rows only, so content written for a broadcast waits (GAP-MOD11-53). */
-  | 'in_app_content_not_in_v1'
   /** No template sends SMS to a member, and v1 reads no member's number (TRX-151). */
   | 'member_sms_not_in_v1'
   /** Another run held the recipient's throttle lock past its bound (TRX-192 (7)). */
@@ -1121,6 +1121,31 @@ const deliverInApp = async (
 };
 
 /**
+ * P-1416 (TRX-1191, migration 0377; GAP-MOD11-53): the in-app row of a broadcast written as
+ * content. The inbox row holds the copy the member is sent, as `params` `title` and `body`: the
+ * member's locale, else English (rule 14), else it waits (`copy_missing`). A snapshot, as a sent
+ * e-mail or push is. Its deep link is the broadcast's when it is a screen code, else empty (the app
+ * opens D16). No group key and no actor: it is about no other member.
+ */
+const deliverInAppBroadcast = async (
+  tx: Tx,
+  row: Row & { user_id: string; broadcast_id: string },
+  done: Done,
+  content: Content,
+) => {
+  const byLocale = content?.in_app as Record<string, { title: string; body: string }> | undefined;
+  const copy = byLocale?.[row.locale] ?? byLocale?.[FALLBACK_LOCALE];
+  if (!copy) return done({ kind: 'waiting', reason: 'copy_missing' });
+  await tx.execute(sql`
+    INSERT INTO inbox_items (user_id, broadcast_id, params, deep_link)
+    VALUES (${row.user_id}, ${row.broadcast_id}::uuid,
+            ${JSON.stringify({ title: copy.title, body: copy.body })}::jsonb,
+            ${screenCodeOrEmpty(row.deep_link)})`);
+  await finish(tx, row, { status: 'sent', error: null, sent: { provider: null, id: null } });
+  return done({ kind: 'sent' }, row.user_id);
+};
+
+/**
  * Takes the oldest due e-mail, SMS, in-app or push row not in `skip` and carries it as far as one
  * transaction goes: sent, suppressed, failed, or left queued with a reason; or, for an SMS or a
  * push, marked and ready to send once this transaction commits (`PendingSms`). Null when no row
@@ -1163,9 +1188,15 @@ export const deliverNext = async (
   }
   // `ck_notifications_recipient`: only e-mail, SMS and WhatsApp rows go to non-members.
   if (row.channel === 'in_app' && row.user_id !== null) {
-    if (row.template_code === null) {
-      return done({ kind: 'waiting', reason: 'in_app_content_not_in_v1' });
+    if (row.template_code === null && row.broadcast_id !== null) {
+      return deliverInAppBroadcast(
+        tx,
+        { ...row, user_id: row.user_id, broadcast_id: row.broadcast_id },
+        done,
+        content,
+      );
     }
+    if (row.template_code === null) return done({ kind: 'waiting', reason: 'copy_missing' });
     return deliverInApp(
       tx,
       { ...row, user_id: row.user_id, template_code: row.template_code },
