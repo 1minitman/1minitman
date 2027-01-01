@@ -1,5 +1,7 @@
 import type { Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
+import { trustedContactsChangedNow } from '../realtime/meetup-frames';
+import type { MemberEvents } from '../realtime/member-events';
 import { deliverTrustedContacts, type TrustedDeps } from './trusted-contacts';
 
 // MOD-13-API-07 (P-0586; MOD-13 plan rules 14, 15, 28; TRX-371): a trusted contact's YES / STOP
@@ -21,26 +23,48 @@ export interface TrustedReplyStep {
 
 type Run = <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
 
-/** One stored reply applied, or null when none is waiting. */
-export const takeTrustedReply = (run: Run): Promise<TrustedReplyStep | null> =>
-  run(async (tx) => {
+/**
+ * One stored reply applied, or null when none is waiting. P-1367: with `events`, each contact the
+ * reply opted in or out hears `trusted_contact.updated` after the commit (to its member only); the
+ * number of frames not published is added to `failed`.
+ */
+export const takeTrustedReply = async (
+  run: Run,
+  events?: MemberEvents | null,
+  failed?: { frames: number },
+): Promise<TrustedReplyStep | null> => {
+  const { step, frames } = await run(async (tx) => {
     const rows = (await tx.execute(sql`SELECT take_trusted_reply() AS step`)) as unknown as {
       step: TrustedReplyStep | null;
     }[];
-    return rows[0]?.step ?? null;
+    const taken = rows[0]?.step ?? null;
+    const changed =
+      events && (taken?.outcome === 'opted_in' || taken?.outcome === 'opted_out')
+        ? await trustedContactsChangedNow(tx)
+        : [];
+    return { step: taken, frames: changed };
   });
+  if (events && frames.length > 0) {
+    const missed = await events.publish(frames);
+    if (failed) failed.frames += missed;
+  }
+  return step;
+};
 
 /** Every waiting reply, until none is left or `stop()`; the count per outcome. */
 export const applyTrustedReplies = async (
   run: Run,
   stop: () => boolean,
-): Promise<Partial<Record<TrustedReplyOutcome, number>>> => {
-  const counts: Partial<Record<TrustedReplyOutcome, number>> = {};
+  events?: MemberEvents | null,
+): Promise<Partial<Record<TrustedReplyOutcome | 'frames_unpublished', number>>> => {
+  const counts: Partial<Record<TrustedReplyOutcome | 'frames_unpublished', number>> = {};
+  const failed = { frames: 0 };
   while (!stop()) {
-    const step = await takeTrustedReply(run);
+    const step = await takeTrustedReply(run, events, failed);
     if (!step) break;
     counts[step.outcome] = (counts[step.outcome] ?? 0) + 1;
   }
+  if (failed.frames > 0) counts.frames_unpublished = failed.frames;
   return counts;
 };
 
@@ -53,10 +77,10 @@ export const trustedContactsPass = async (
   deps: TrustedDeps,
   stop: () => boolean,
 ): Promise<{
-  replies: Partial<Record<TrustedReplyOutcome, number>>;
+  replies: Partial<Record<TrustedReplyOutcome | 'frames_unpublished', number>>;
   messages: Record<string, number>;
 }> => {
-  const replies = await applyTrustedReplies(run, stop);
+  const replies = await applyTrustedReplies(run, stop, deps.events);
   const messages = await deliverTrustedContacts(run, deps, stop);
   return { replies, messages };
 };

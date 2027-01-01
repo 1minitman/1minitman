@@ -1,6 +1,7 @@
 import { NativeModules, Platform, type PlatformOSType } from 'react-native';
 import type PurchasesModule from 'react-native-purchases';
-import type { PurchasesPackage } from 'react-native-purchases';
+import type { PurchasesPackage, PurchasesStoreProduct } from 'react-native-purchases';
+import { create } from 'zustand';
 import type { PlanList } from '@1minitman/contracts';
 import type { BillingCalls, MemberBilling } from './billing';
 import { env } from './env';
@@ -50,6 +51,16 @@ let configured = false;
 let member: string | null = null;
 
 /**
+ * The member the SDK is signed in as, for screens to wait on: a link that opens P5 at a cold start
+ * can render before the session's member reaches the SDK (reviewer, #1284).
+ */
+export const useStoreMember = create<{ id: string | null }>()(() => ({ id: null }));
+const setMember = (id: string | null) => {
+  member = id;
+  useStoreMember.setState({ id });
+};
+
+/**
  * The signed-in member is the store's buyer: the first time, the SDK is configured with their id;
  * after a sign-out, the next member logs in. Safe to call again for the same member.
  */
@@ -63,7 +74,7 @@ export const storeSignIn = async (memberId: string): Promise<void> => {
   } else {
     await sdk.logIn(memberId);
   }
-  member = memberId;
+  setMember(memberId);
 };
 
 /**
@@ -74,7 +85,7 @@ export const storeSignIn = async (memberId: string): Promise<void> => {
 export const storeSignOut = async (): Promise<void> => {
   const sdk = storeSdk();
   if (!sdk || member === null) return;
-  member = null;
+  setMember(null);
   try {
     await sdk.logOut();
   } catch {
@@ -179,9 +190,56 @@ export const storeBuy = async (pack: PurchasesPackage): Promise<BuyOutcome> => {
   }
 };
 
+const DAYS: Record<string, number> = { DAY: 1, WEEK: 7, MONTH: 30, YEAR: 365 };
+
+/**
+ * The free trial the store itself would give on this product, in days; null when it has none.
+ * The store decides the offer, not the API (reviewer, #1285): on iOS the product's introductory
+ * price when it is free; on Google Play the default option's free phase, which Play includes only
+ * for an account that can have it.
+ */
+export const storeTrialDays = (
+  product: PurchasesStoreProduct,
+  os: PlatformOSType = Platform.OS,
+): number | null => {
+  if (os === 'ios') {
+    const intro = product.introPrice;
+    const unit = intro ? DAYS[intro.periodUnit] : undefined;
+    if (!intro || intro.price !== 0 || !unit) return null;
+    return unit * intro.periodNumberOfUnits * Math.max(1, intro.cycles);
+  }
+  const free = product.defaultOption?.freePhase;
+  const unit = free ? DAYS[free.billingPeriod.unit] : undefined;
+  if (!free || !unit) return null;
+  return unit * free.billingPeriod.value * Math.max(1, free.billingCycleCount ?? 1);
+};
+
+// INTRO_ELIGIBILITY_STATUS_ELIGIBLE.
+const INTRO_ELIGIBLE = 2;
+
+/**
+ * Whether this store account can still have the product's trial. iOS asks the store (one trial per
+ * Apple ID and subscription group); on Play the free phase is only offered when it can be had.
+ * Unknown or a failed check: no.
+ */
+export const storeTrialEligible = async (
+  product: PurchasesStoreProduct,
+  os: PlatformOSType = Platform.OS,
+): Promise<boolean> => {
+  if (os !== 'ios') return true;
+  const sdk = storeSdk();
+  if (!sdk || member === null) return false;
+  try {
+    const answer = await sdk.checkTrialOrIntroductoryPriceEligibility([product.identifier]);
+    return answer[product.identifier]?.status === INTRO_ELIGIBLE;
+  } catch {
+    return false;
+  }
+};
+
 /** For tests: forget the lookup and the identity. */
 export const resetStoreForTests = () => {
   loaded = undefined;
   configured = false;
-  member = null;
+  setMember(null);
 };

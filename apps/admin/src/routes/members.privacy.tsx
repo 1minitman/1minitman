@@ -1,0 +1,331 @@
+import {
+  Button,
+  DataTable,
+  EmptyState,
+  Field,
+  Select,
+  StatusBadge,
+  TextInput,
+  type DataTableColumn,
+} from '@1minitman/ui-web';
+import { useQuery } from '@tanstack/react-query';
+import { Link, createFileRoute } from '@tanstack/react-router';
+import { useState } from 'react';
+import { useAdminNames, useHolds } from '../access/rbac-queries';
+import { LoadFailed, Loading, SentNotices, useSent } from '../access/rbac-ui';
+import { formatDay } from '../auth/format';
+import { useCursorStack } from '../lib/cursor-stack';
+import { t } from '../lib/i18n';
+import { dataTableLabels } from '../lib/labels';
+import {
+  LEGAL_HOLDS_PERMISSION,
+  LEGAL_HOLD_SCOPES,
+  LEGAL_HOLD_STATUSES,
+  holdBadge,
+  holdsQueryOf,
+  isUuid,
+  privacySearch,
+  reasonPreview,
+  reviewOverdue,
+  scopeLabel,
+  statusLabel,
+  type LegalHold,
+  type LegalHoldScope,
+  type LegalHoldStatus,
+} from '../lib/legal-holds';
+import { adminName, shortId } from '../lib/rbac';
+import { useValidSearch } from '../lib/route-search';
+import { PlaceHoldDialog } from '../privacy/legal-hold-dialogs';
+import { HOLDS_PAGE_SIZE, holdsQuery } from '../privacy/legal-hold-queries';
+import { PageHeader } from '../shell/page-header';
+import { breadcrumbsFor } from '../shell/page-title';
+
+// Admin spec A36 `/members/privacy` (MOD-16-ADM-02, P-1376, TRX-1151; MOD-16 plan §3.2 A36;
+// coordinator, 31 Dec 2026). The page's tabs come one task at a time; the first is Legal holds
+// (`privacy.legal_holds`): the register, LH-nnn, with its status, scope, requester and review date,
+// and "Place a hold" as an approval request. The status, scope kind and "review due" filters are
+// in the URL; the scope id is not (it can be a member id) and stays in the page. The reason shows
+// in full only on the hold's page.
+
+export const Route = createFileRoute('/members/privacy')({
+  validateSearch: privacySearch,
+  component: PrivacyPage,
+});
+
+function PrivacyPage() {
+  const { holds } = useHolds();
+  const { sent, add } = useSent();
+  return (
+    <>
+      <PageHeader
+        title={t('admin.legal_holds.page_title')}
+        description={t('admin.legal_holds.page_description')}
+        crumbs={breadcrumbsFor('/members/privacy')}
+      />
+      <SentNotices sent={sent} />
+      {holds(LEGAL_HOLDS_PERMISSION) ? (
+        <HoldsTab onSent={(request) => add([request])} />
+      ) : (
+        <div data-testid="privacy.no_tabs">
+          <EmptyState
+            title={t('admin.legal_holds.no_tabs_title')}
+            body={t('admin.legal_holds.no_tabs_body')}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
+function HoldsTab({
+  onSent,
+}: {
+  onSent: (request: { approval_id: string; expires_at: string }) => void;
+}) {
+  const search = useValidSearch(Route);
+  const navigate = Route.useNavigate();
+  const { names } = useAdminNames();
+  const [scopeDraft, setScopeDraft] = useState('');
+  const [scopeId, setScopeId] = useState<string>();
+  const [scopeShown, setScopeShown] = useState(false);
+  const [cursors, setCursors] = useCursorStack({ search, scopeId });
+  const [placing, setPlacing] = useState(false);
+  const cursor = cursors.at(-1);
+  const query = useQuery(holdsQuery(holdsQueryOf(search, scopeId, cursor)));
+
+  const setFilter = (next: Record<string, unknown>) =>
+    void navigate({ search: privacySearch({ ...search, ...next }), replace: true });
+
+  const columns: DataTableColumn<LegalHold>[] = [
+    {
+      id: 'ref',
+      header: t('admin.legal_holds.column_ref'),
+      priority: true,
+      cell: (row) => (
+        <Link
+          to="/members/privacy/holds/$holdId"
+          params={{ holdId: row.id }}
+          className="font-mono font-bold underline"
+          data-testid="holds.ref"
+        >
+          {row.public_ref}
+        </Link>
+      ),
+    },
+    {
+      id: 'scope',
+      header: t('admin.legal_holds.column_scope'),
+      cell: (row) => (
+        <span data-testid="holds.scope">
+          {scopeLabel(row.scope_kind)}{' '}
+          <span className="font-mono text-fg-2">{shortId(row.scope_id)}</span>
+        </span>
+      ),
+    },
+    {
+      id: 'reason',
+      header: t('admin.legal_holds.column_reason'),
+      cell: (row) => <span data-testid="holds.reason">{reasonPreview(row.reason)}</span>,
+    },
+    {
+      id: 'reference',
+      header: t('admin.legal_holds.column_reference'),
+      cell: (row) =>
+        row.reference ? (
+          <span data-testid="holds.reference">{row.reference}</span>
+        ) : (
+          <span className="text-fg-2">{t('admin.legal_holds.none')}</span>
+        ),
+    },
+    {
+      id: 'requested_by',
+      header: t('admin.legal_holds.column_requested_by'),
+      cell: (row) => adminName(row.requested_by, names),
+    },
+    {
+      id: 'review',
+      header: t('admin.legal_holds.column_review'),
+      cell: (row) => (
+        <span className="flex flex-wrap items-center gap-1" data-testid="holds.review">
+          {formatDay(row.review_at)}
+          {reviewOverdue(row) ? (
+            <StatusBadge tone="warning">{t('admin.legal_holds.review_overdue')}</StatusBadge>
+          ) : null}
+        </span>
+      ),
+    },
+    {
+      id: 'status',
+      header: t('admin.legal_holds.column_status'),
+      cell: (row) => {
+        const badge = holdBadge(row);
+        return (
+          <span data-testid="holds.status">
+            <StatusBadge
+              {...(badge.tone ? { tone: badge.tone } : {})}
+              {...(badge.form ? { form: badge.form } : {})}
+            >
+              {badge.label}
+            </StatusBadge>
+          </span>
+        );
+      },
+    },
+  ];
+
+  const applyScope = () => {
+    setScopeShown(true);
+    const value = scopeDraft.trim();
+    if (value === '') setScopeId(undefined);
+    else if (isUuid(value)) setScopeId(value);
+  };
+  const scopeError =
+    scopeShown && scopeDraft.trim() !== '' && !isUuid(scopeDraft)
+      ? t('admin.legal_holds.scope_id_error')
+      : undefined;
+  const page = query.data;
+  const rows = page?.items ?? [];
+
+  return (
+    <section className="flex flex-col gap-4" aria-labelledby="holds-heading">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="holds-heading" className="text-heading-sm font-bold">
+          {t('admin.legal_holds.tab_holds')}
+        </h2>
+        <Button size="compact" onClick={() => setPlacing(true)} data-testid="holds.place">
+          {t('admin.legal_holds.place')}
+        </Button>
+      </div>
+      <div className="flex flex-wrap items-end gap-3" data-testid="holds.filters">
+        <Field id="holds-status" label={t('admin.legal_holds.filter_status')}>
+          {(control) => (
+            <Select
+              {...control}
+              value={search.status ?? ''}
+              onChange={(event) =>
+                setFilter({
+                  status: (event.target.value || undefined) as LegalHoldStatus | undefined,
+                })
+              }
+              data-testid="holds.filter_status"
+            >
+              <option value="">{t('admin.legal_holds.filter_any')}</option>
+              {LEGAL_HOLD_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {statusLabel(status)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field id="holds-scope-kind" label={t('admin.legal_holds.filter_scope_kind')}>
+          {(control) => (
+            <Select
+              {...control}
+              value={search.scope_kind ?? ''}
+              onChange={(event) =>
+                setFilter({
+                  scope_kind: (event.target.value || undefined) as LegalHoldScope | undefined,
+                })
+              }
+              data-testid="holds.filter_scope_kind"
+            >
+              <option value="">{t('admin.legal_holds.filter_any')}</option>
+              {LEGAL_HOLD_SCOPES.map((scope) => (
+                <option key={scope} value={scope}>
+                  {scopeLabel(scope)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <label className="inline-flex min-h-11 items-center gap-2 text-body-sm font-bold">
+          <input
+            type="checkbox"
+            className="size-5"
+            checked={search.review_due === true}
+            onChange={(event) => setFilter({ review_due: event.target.checked || undefined })}
+            data-testid="holds.filter_review_due"
+          />
+          {t('admin.legal_holds.filter_review_due')}
+        </label>
+        <form
+          className="flex items-end gap-2"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            applyScope();
+          }}
+        >
+          <Field
+            id="holds-scope-id"
+            label={t('admin.legal_holds.filter_scope_id')}
+            hint={t('admin.legal_holds.filter_scope_id_hint')}
+            {...(scopeError ? { error: scopeError } : {})}
+          >
+            {(control) => (
+              <TextInput
+                {...control}
+                value={scopeDraft}
+                maxLength={36}
+                autoComplete="off"
+                className="font-mono"
+                onChange={(event) => setScopeDraft(event.target.value)}
+                data-testid="holds.filter_scope_id"
+              />
+            )}
+          </Field>
+          <Button type="submit" variant="secondary" size="compact" data-testid="holds.find">
+            {t('admin.legal_holds.find')}
+          </Button>
+        </form>
+      </div>
+      {query.isPending ? (
+        <Loading />
+      ) : query.isError ? (
+        <LoadFailed
+          title={t('admin.legal_holds.load_failed')}
+          error={query.error}
+          onRetry={() => void query.refetch()}
+        />
+      ) : rows.length === 0 ? (
+        <div data-testid="holds.empty">
+          <EmptyState title={t('admin.legal_holds.empty')} />
+        </div>
+      ) : (
+        <DataTable
+          caption={t('admin.legal_holds.caption')}
+          columns={columns}
+          rows={rows}
+          getRowId={(row) => row.id}
+          getRowLabel={(row) => row.public_ref}
+          labels={dataTableLabels<LegalHold>(HOLDS_PAGE_SIZE)}
+          data-testid="holds.table"
+          {...(page && (page.next_cursor || cursors.length > 0)
+            ? {
+                pager: {
+                  summary: '',
+                  hasPrevious: cursors.length > 0,
+                  hasNext: page.next_cursor !== null,
+                  onPrevious: () => setCursors((list) => list.slice(0, -1)),
+                  onNext: () => {
+                    const next = page.next_cursor;
+                    if (next) setCursors((list) => [...list, next]);
+                  },
+                },
+              }
+            : {})}
+        />
+      )}
+      {placing ? (
+        <PlaceHoldDialog
+          onClose={() => setPlacing(false)}
+          onSent={(request) => {
+            setPlacing(false);
+            onSent(request);
+          }}
+        />
+      ) : null}
+    </section>
+  );
+}

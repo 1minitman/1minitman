@@ -111,5 +111,8 @@
   "billing.pay.slow": "Your payment went through. Your plan is on its way and will show here shortly. You can leave this screen.",
   "billing.pay.offline": "You're offline. Connect to pay.",
   "billing.pay.done": "Done",
-  "billing.pay.planFallback": "Your plan"
+  "billing.pay.planFallback": "Your plan",
+  "billing.pay.trial": "Free for {days, plural, one {# day} other {# days}}, then {price} a month",
+  "billing.pay.startTrial": "Start your free trial with {store}",
+  "billing.trial.start": "Start free trial"
 }

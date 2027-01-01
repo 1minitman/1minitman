@@ -1,6 +1,13 @@
 import { enqueueNotification, withWorkerTx, type Database, type Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { defineJob } from '../platform/job';
+import type { Logger } from '../platform/logger';
+import { meetupUpdatedFrames } from '../realtime/meetup-frames';
+import {
+  memberEventsFromProcess,
+  type MemberEvents,
+  type MemberFrame,
+} from '../realtime/member-events';
 
 /**
  * N08 "Group event reminder (24 h)" (MOD-13 plan §4.2; its catalogue row, `1 per event`, with the
@@ -157,12 +164,20 @@ export const sendMeetupReminders = async (
     signal,
     onlyMeetups,
     enqueue,
+    events,
+    logger,
   }: {
     signal?: AbortSignal;
     /** Tests only: consider these meet-ups and no others. */
     onlyMeetups?: readonly string[];
     /** Tests only: the enqueue to use. */
     enqueue?: Enqueue;
+    /**
+     * P-1367: `meetup.updated` for each date expired and meet-up completed, after the commit.
+     * Absent, no frame goes.
+     */
+    events?: MemberEvents | null;
+    logger?: Pick<Logger, 'warn'>;
   } = {},
 ): Promise<MeetupRemindersOutcome> => {
   const scope = onlyMeetups ? [...onlyMeetups] : null;
@@ -192,8 +207,14 @@ export const sendMeetupReminders = async (
   }
   if (signal?.aborted) return outcome;
 
-  const expired = await withWorkerTx(database, (tx) =>
-    tx.execute(sql`
+  // P-1367: each state change's frames are built in its transaction and sent after the commit.
+  const publish = async (frames: MemberFrame[]) => {
+    if (!events || frames.length === 0) return;
+    const failed = await events.publish(frames);
+    if (failed > 0) logger?.warn('meetup.updated frames not published', { failed });
+  };
+  const expired = await withWorkerTx(database, async (tx) => {
+    const rows = await tx.execute<{ id: string }>(sql`
       UPDATE meetups SET status = 'expired'
        WHERE id IN (
          SELECT id FROM meetups
@@ -202,13 +223,19 @@ export const sendMeetupReminders = async (
             ${scope ? sql`AND id = ANY(${`{${scope.join(',')}}`}::uuid[])` : sql``}
           ORDER BY invite_expires_at, id LIMIT ${MEETUP_REMINDER_BATCH}
           FOR UPDATE SKIP LOCKED)
-      RETURNING id`),
-  );
-  outcome.datesExpired = expired.length;
+      RETURNING id::text AS id`);
+    const frames: MemberFrame[] = [];
+    if (events) {
+      for (const row of rows) frames.push(...(await meetupUpdatedFrames(tx, row.id, 'expired')));
+    }
+    return { count: rows.length, frames };
+  });
+  outcome.datesExpired = expired.count;
+  await publish(expired.frames);
   if (signal?.aborted) return outcome;
 
-  const completed = await withWorkerTx(database, (tx) =>
-    tx.execute(sql`
+  const completed = await withWorkerTx(database, async (tx) => {
+    const rows = await tx.execute<{ id: string }>(sql`
       UPDATE meetups SET status = 'completed'
        WHERE id IN (
          SELECT id FROM meetups
@@ -216,9 +243,17 @@ export const sendMeetupReminders = async (
             ${scope ? sql`AND id = ANY(${`{${scope.join(',')}}`}::uuid[])` : sql``}
           ORDER BY ends_at, id LIMIT ${MEETUP_REMINDER_BATCH}
           FOR UPDATE SKIP LOCKED)
-      RETURNING id`),
-  );
-  outcome.completed = completed.length;
+      RETURNING id::text AS id`);
+    const frames: MemberFrame[] = [];
+    if (events) {
+      for (const row of rows) {
+        frames.push(...(await meetupUpdatedFrames(tx, row.id, 'completed')));
+      }
+    }
+    return { count: rows.length, frames };
+  });
+  outcome.completed = completed.count;
+  await publish(completed.frames);
   if (signal?.aborted) return outcome;
 
   outcome.cardsUnpinned = await unpinEndedCards(database, scope);
@@ -254,15 +289,29 @@ export const unpinEndedCards = async (
   return unpinned.length;
 };
 
-export const meetupReminders = defineJob({
-  name: 'meetup.reminders',
-  async handle(_payload, { database, logger, signal }) {
-    const outcome = await sendMeetupReminders(database, signal ? { signal } : {});
-    logger.info('meetup.reminders finished', {
-      ...outcome,
-      // GAP-MOD13-06: owed, not sent, until MOD-11 seeds their templates.
-      expiredNoticesAwaitingTemplate: outcome.datesExpired,
-      feedbackPromptsAwaitingTemplate: outcome.completed,
-    });
-  },
-});
+/** `meetup.reminders`; `events` opens the member channel for a run (P-1367). */
+export const createMeetupReminders = (deps: { events: () => MemberEvents | null }) =>
+  defineJob({
+    name: 'meetup.reminders',
+    async handle(_payload, { database, logger, signal }) {
+      const events = deps.events();
+      let outcome: MeetupRemindersOutcome;
+      try {
+        outcome = await sendMeetupReminders(database, {
+          ...(signal ? { signal } : {}),
+          events,
+          logger,
+        });
+      } finally {
+        events?.close();
+      }
+      logger.info('meetup.reminders finished', {
+        ...outcome,
+        // GAP-MOD13-06: owed, not sent, until MOD-11 seeds their templates.
+        expiredNoticesAwaitingTemplate: outcome.datesExpired,
+        feedbackPromptsAwaitingTemplate: outcome.completed,
+      });
+    },
+  });
+
+export const meetupReminders = createMeetupReminders({ events: memberEventsFromProcess });

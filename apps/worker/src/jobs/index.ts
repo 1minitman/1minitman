@@ -136,6 +136,7 @@ import { createWebUploadsPurge } from './web-uploads-purge';
 import { createWebUploadsScan } from './web-uploads-scan';
 import { placeholderUploadScanner } from '../web-uploads/scanner';
 import { webUploadStorageFromProcess } from '../web-uploads/storage';
+import { memberEventsFromProcess } from '../realtime/member-events';
 
 export { pendingJobs } from './pending';
 
@@ -361,7 +362,10 @@ export const jobs: JobDefinition[] = [
   // A time-limited role grant's end, in the audit log (TRX-198).
   adminGrantsExpireAudit,
   // Outbox e-mail (MOD-11-WRK-01a, TRX-149): settings read when each run starts.
-  createNotificationsDeliver({ settings: deliverySettingsFromProcess }),
+  createNotificationsDeliver({
+    settings: deliverySettingsFromProcess,
+    events: memberEventsFromProcess,
+  }),
   // MOD-02-WRK-01 (TRX-153): vendor probes and the OTP failover; the snapshot integrity check,
   // whose bucket or directory is read when each run starts. Redis (REDIS_URL, the API's) is
   // pinged on each run when it is set (P-1096).

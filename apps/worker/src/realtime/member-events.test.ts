@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { createMemberEvents, memberEventsFromEnv, type MemberEventRedis } from './member-events';
+import {
+  createMemberEvents,
+  memberEventsFromEnv,
+  memberEventsFromProcess,
+  type MemberEventRedis,
+} from './member-events';
 
 // Member frames from worker jobs (MOD-08-WRK-01, -03; TRX-242).
 
@@ -42,6 +47,14 @@ describe('member events', () => {
   test('from REDIS_URL, or none', () => {
     expect(memberEventsFromEnv({})).toBeNull();
     expect(memberEventsFromEnv({ REDIS_URL: ' ' })).toBeNull();
+    // P-1367: the process's own environment, as the jobs read it at a run.
+    const saved = process.env.REDIS_URL;
+    try {
+      delete process.env.REDIS_URL;
+      expect(memberEventsFromProcess()).toBeNull();
+    } finally {
+      if (saved !== undefined) process.env.REDIS_URL = saved;
+    }
     const urls: string[] = [];
     const events = memberEventsFromEnv({ REDIS_URL: 'redis://example.invalid:6379' }, (url) => {
       urls.push(url);

@@ -80,3 +80,6 @@ export const memberEventsFromEnv = (
   const url = env.REDIS_URL?.trim();
   return url ? createMemberEvents(connect(url), publishTimeoutMs) : null;
 };
+
+/** The member channel from this process's environment, for a job's run (P-1367). */
+export const memberEventsFromProcess = (): MemberEvents | null => memberEventsFromEnv(process.env);
