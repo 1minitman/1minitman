@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import postgres from 'postgres';
 import { databaseReady } from './test-env';
 
-// Proves migration 0372_lapse_choice_current_subscription.sql (P-1398, TRX-1173; closes
+// Proves migration 0371_lapse_choice_current_subscription.sql (P-1398, TRX-1173; closes
 // GAP-MOD10-127): a lapse keeps the latest BL6 choice saved for the lapsing subscription's current
 // period, however early, and ignores one from an earlier subscription or period. Fixtures are committed by the owner and deleted at the end; each lapse runs in a
 // transaction that is rolled back, so now() is the lapse.
@@ -55,13 +55,13 @@ const memberWithPhotos = async (photos?: number) => {
   const id = crypto.randomUUID();
   made.push(id);
   await owner`INSERT INTO users (id, email, first_name, status, role, is_verified, verified_at)
-              VALUES (${id}, ${`m0372-${id}@example.invalid`}, 'Synthetic', 'active',
+              VALUES (${id}, ${`m0371-${id}@example.invalid`}, 'Synthetic', 'active',
                       'ACTIVE'::member_role_t, true, now())`;
   const ids: string[] = [];
   for (let position = 1; position <= photos; position += 1) {
     const [asset] = await owner<{ id: string }[]>`
       INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes)
-      VALUES (${id}, 'photo', ${`t0372/${crypto.randomUUID()}`}, 'image/jpeg', 100)
+      VALUES (${id}, 'photo', ${`t0371/${crypto.randomUUID()}`}, 'image/jpeg', 100)
       RETURNING id::text`;
     await owner`INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
                 VALUES (${id}, ${asset!.id}, 'photo', ${position}, ${position === 1})`;
@@ -76,7 +76,7 @@ const gold = async (tx: Sql, userId: string, startDaysAgo: number, endDaysAgo = 
     await tx<{ id: string }[]>`
       INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
                                  status, current_period_start, current_period_end)
-      SELECT ${userId}, 'gold', p.id, p.provider, ${`t0372-${crypto.randomUUID()}`}, 'lapsed',
+      SELECT ${userId}, 'gold', p.id, p.provider, ${`t0371-${crypto.randomUUID()}`}, 'lapsed',
              now() - make_interval(days => ${startDaysAgo}), now() - make_interval(days => ${endDaysAgo})
         FROM prices p JOIN products pr ON pr.id = p.product_id
        WHERE pr.plan_code = 'gold' ORDER BY p.provider, p.version LIMIT 1
@@ -132,7 +132,7 @@ const defaults = async (photos: string[]) => {
   return photos.slice(Math.max(limit, 1)).sort();
 };
 
-describe.skipIf(!ready)('0372 · the lapse keeps the current choice, however early', () => {
+describe.skipIf(!ready)('0371 · the lapse keeps the current choice, however early', () => {
   test('a yearly choice saved 200 days before the lapse is honoured and re-stamped', async () => {
     const { id, photos } = await memberWithPhotos();
     const kept = [photos[0]!, photos.at(-1)!];
@@ -142,7 +142,7 @@ describe.skipIf(!ready)('0372 · the lapse keeps the current choice, however ear
       const choice = await choose(tx, id, sub, 200, kept);
       return { choice, ...(await lapse(tx, id)) };
     });
-    // Before 0372 its hide_until (110 days before the lapse) kept it out: the defaults, which hide
+    // Before 0371 its hide_until (110 days before the lapse) kept it out: the defaults, which hide
     // the last photo.
     expect(seen.hidden).toEqual(photos.filter((p) => !kept.includes(p)).sort());
     expect(seen.ends).toEqual([90]);

@@ -1,4 +1,4 @@
--- 0372 · MOD-10 (P-1398; TRX-1173; closes GAP-MOD10-127): a lapse keeps the member's BL6 choice
+-- 0371 · MOD-10 (P-1398; TRX-1173; closes GAP-MOD10-127): a lapse keeps the member's BL6 choice
 -- however early it was saved. Phase: expand; one function body redefined.
 --
 -- A saved choice's `hide_until` is held by the `lapse_choices` CHECK to 90 days from the save
