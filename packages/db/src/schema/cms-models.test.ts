@@ -55,6 +55,9 @@ import {
   WAITLIST_ENTRIES_STATUS,
   waitlistEntries,
   waitlistUnsubscribeTokens,
+  MEDIA_OBJECT_DELETIONS_BUCKET,
+  MEDIA_OBJECT_DELETIONS_SOURCE,
+  mediaObjectDeletions,
   WEB_REDIRECTS_DAILY_EVENT,
   WEB_REDIRECTS_DAILY_STORE,
   webRedirectsDaily,
@@ -90,6 +93,7 @@ const TABLES: PgTable[] = [
   waitlistEntries,
   waitlistUnsubscribeTokens,
   webRedirectsDaily,
+  mediaObjectDeletions,
 ];
 
 /** Each value list with the table and column whose CHECK it mirrors. */
@@ -125,6 +129,8 @@ const LISTS: [string, string, readonly string[]][] = [
   ['waitlist_entries', 'status', WAITLIST_ENTRIES_STATUS],
   ['web_redirects_daily', 'event', WEB_REDIRECTS_DAILY_EVENT],
   ['web_redirects_daily', 'store', WEB_REDIRECTS_DAILY_STORE],
+  ['media_object_deletions', 'bucket', MEDIA_OBJECT_DELETIONS_BUCKET],
+  ['media_object_deletions', 'source', MEDIA_OBJECT_DELETIONS_SOURCE],
 ];
 
 interface ColumnShape {

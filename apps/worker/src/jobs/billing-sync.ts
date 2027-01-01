@@ -16,6 +16,11 @@ import {
   type TrialIdentitySettings,
 } from '@1minitman/billing';
 import { syncRevenueCatEvents } from '../billing/revenuecat-sync';
+import {
+  BillingEventLockUnavailableError,
+  createBillingEventLock,
+  type BillingEventLock,
+} from '../billing/billing-event-lock';
 import { defineJob } from '../platform/job';
 import { postgresFailureNotifier } from '../platform/failure-notifier';
 
@@ -70,11 +75,30 @@ export const createBillingSync = (options: {
   chargebacks?: (timeouts?: VendorTimeouts) => FlutterwaveChargebacks | null;
   /** The trial identity key's settings (P-0513, TRX-300 keyed). */
   trialIdentity?: () => TrialIdentitySettings;
+  /**
+   * P-1405 (TRX-1180): the run's event locks, on the queue login's direct host. Throws
+   * BillingEventLockUnavailableError on a pooled URL: the run then refuses before any event.
+   */
+  eventLock?: () => BillingEventLock;
 }) =>
   defineJob({
     name: 'billing.sync',
     expireInSeconds: 240,
     async handle(_payload, { database, logger, signal }) {
+      // P-1405: no event is touched without its lock on a direct connection. A pooled URL stops
+      // the job here (it fails and alerts); the events wait as `received` until the setting changes.
+      let eventLock: BillingEventLock;
+      try {
+        eventLock = (options.eventLock ?? eventLockFromProcess)();
+      } catch (error) {
+        if (error instanceof BillingEventLockUnavailableError) {
+          logger.error('billing.sync will not run: fix QUEUE_DATABASE_URL', {
+            setting: 'QUEUE_DATABASE_URL',
+            reason: error.reason,
+          });
+        }
+        throw error;
+      }
       // P-1005 (TRX-781): the vendor timeouts, read once when the run starts.
       const timeouts: VendorTimeouts = {
         revenueCatMs: await readVendorTimeoutSql(database.sql, 'vendors.revenuecat.timeout_ms'),
@@ -87,6 +111,7 @@ export const createBillingSync = (options: {
         const outcome = await syncRevenueCatEvents(
           {
             database,
+            eventLock,
             revenueCat: options.revenueCat(timeouts),
             ...flutterwave,
             ...(options.refunds ? { refunds: options.refunds(timeouts) } : {}),
@@ -108,8 +133,16 @@ export const createBillingSync = (options: {
         logger.info('billing.sync finished', { ...outcome });
       } finally {
         redis?.close();
+        await eventLock.close();
       }
     },
+  });
+
+/** P-1405: the event locks on `QUEUE_DATABASE_URL` (the direct host; a pooled one is refused). */
+export const eventLockFromProcess = (): BillingEventLock =>
+  createBillingEventLock({
+    url: process.env.QUEUE_DATABASE_URL?.trim() ?? '',
+    applicationName: 'worker-billing-sync',
   });
 
 /** The RevenueCat client from the process settings; an empty key makes every event wait. */

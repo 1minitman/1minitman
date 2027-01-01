@@ -11,6 +11,9 @@ import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import { syncRevenueCatEvents } from './revenuecat-sync';
+import { eventLockForTests } from './event-lock-test-support';
+
+const eventLock = eventLockForTests();
 
 // MOD-10-API-09 (P-0522, TRX-310; MOD-05 rules 11–13, MOD-16 erasure) on PostgreSQL: the web-plan
 // hand-offs request_web_billing_handoff() (0127) stores, applied by billing.sync through fake
@@ -59,6 +62,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web-plan ha
     price = row!.id;
   });
   afterAll(async () => {
+    await eventLock.close();
     if (members.length > 0) {
       const ids = members;
       await owner`DELETE FROM webhook_events WHERE payload -> 'data' ->> 'member_id' = ANY(${ids}::text[])
@@ -90,6 +94,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web-plan ha
     syncRevenueCatEvents(
       {
         database: worker,
+        eventLock,
         revenueCat,
         flutterwave,
         subscriptionControl: withControl === true ? control : withControl || null,

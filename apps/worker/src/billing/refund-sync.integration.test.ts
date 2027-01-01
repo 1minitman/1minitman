@@ -17,6 +17,9 @@ import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-da
 import { recordingLogger } from '../platform/test-support';
 import { createWorkerSystemRefunds } from './refund-request';
 import { syncRevenueCatEvents } from './revenuecat-sync';
+import { eventLockForTests } from './event-lock-test-support';
+
+const eventLock = eventLockForTests();
 
 // MOD-10-API-08a (P-0519; rules 4, 13–15; TRX-308) on PostgreSQL: `billing.sync` applies a refund
 // request once. A web payment is verified with Flutterwave again before money moves back; the
@@ -95,6 +98,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for refunds'
     prices = Object.fromEntries(rows.map((r) => [r.code, r.id]));
   });
   afterAll(async () => {
+    await eventLock.close();
     if (members.length > 0) {
       const ids = members;
       await owner`DELETE FROM webhook_events WHERE payload->'data'->>'refund_id' IN
@@ -121,6 +125,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for refunds'
     syncRevenueCatEvents(
       {
         database: worker,
+        eventLock,
         revenueCat: { subscriber: () => Promise.resolve(null) },
         flutterwave,
         deployment: 'sandbox',
@@ -689,5 +694,54 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for refunds'
     } finally {
       answer = 'succeeded';
     }
+  });
+
+  // P-1405 (TRX-1180): the attempt is replayed for a vendor read it lacks, and the refund's marker is
+  // committed outside the attempt. So the re-verify is answered before the marker, and nothing is
+  // read between the marker and the refund call (refund-sync.ts, `mark`).
+  test('P-1405: the re-verify is answered before the refund is marked; the refund is asked once, right after the marker', async () => {
+    answer = 'succeeded';
+    const paid = await subscribed();
+    const { refundId, eventId } = await requested(paid.transactionId, 250);
+    const order: string[] = [];
+    const marker = async () => {
+      const [row] = await owner<{ marked: boolean }[]>`
+        SELECT submitted_at IS NOT NULL AS marked FROM refunds WHERE id = ${refundId}::uuid`;
+      return row!.marked ? 'marked' : 'unmarked';
+    };
+    const tracing: FlutterwaveClient = {
+      ...flutterwave,
+      verifyByReference: async (ref) => {
+        order.push(`verify, ${await marker()}`);
+        return flutterwave.verifyByReference(ref);
+      },
+    };
+    const tracingRefunds: FlutterwaveRefunds = {
+      ...flutterwaveRefunds,
+      refund: async (input) => {
+        order.push(`refund, ${await marker()}`);
+        return flutterwaveRefunds.refund(input);
+      },
+    };
+    const outcome = await syncRevenueCatEvents(
+      {
+        database: worker,
+        eventLock,
+        revenueCat: { subscriber: () => Promise.resolve(null) },
+        flutterwave: tracing,
+        deployment: 'sandbox',
+        refunds: { flutterwaveRefunds: tracingRefunds, revenueCatRefunds },
+        logger,
+        notify: () => Promise.resolve(),
+      },
+      { onlyEvents: [eventId] },
+    );
+    expect(outcome).toMatchObject({ processed: 1, failed: 0 });
+    expect(order).toEqual(['verify, unmarked', 'refund, marked']);
+    expect(await refund(refundId)).toMatchObject({ status: 'succeeded', done: true });
+    const [stop] = await worker.sql<{ id: string }[]>`
+      SELECT id::text AS id FROM webhook_events
+       WHERE event_id = ${`stop:${(await ledger(paid.user)).provider}`}`;
+    if (stop) events.push(stop.id);
   });
 });

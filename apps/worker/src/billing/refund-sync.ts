@@ -296,6 +296,13 @@ export const applyRefund = async (
 /**
  * Commits `submitted_at` on its own connection before the provider is asked; false when another
  * run marked it first (that run asks).
+ *
+ * P-1405 (TRX-1180): billing.sync replays an attempt when it meets a vendor read it has not made
+ * yet (`vendor-reads.ts`), and this marker is committed outside the attempt's transaction, so a
+ * replay cannot undo it. Every vendor read of a refund comes before `mark` (the re-verify), and
+ * nothing is read between `mark` and the refund call: a read there would roll the attempt back
+ * with the marker set, and the replay would take the lost-answer path without ever asking.
+ * `refund-sync.integration.test.ts` pins the order.
  */
 const mark = async (deps: RefundDeps, refundId: string) => {
   const [marked] = await deps.database.sql<{ id: string }[]>`

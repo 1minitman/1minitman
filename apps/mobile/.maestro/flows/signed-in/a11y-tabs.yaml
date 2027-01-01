@@ -1,0 +1,40 @@
+# P-1403 (TRX-1178; GAP-STD04-02): every tab found by its name alone, for a member with nothing
+# unread, so no tab has a badge. On iOS a tab without its own accessibility label was read as
+# ", , Groups"; each tap below matches the whole label, so that fails here. Signed in by the
+# runner's session link as a new active member (run-journeys.sh `a11y-tabs`).
+appId: ${APP_ID}
+name: Accessibility · every tab by its name, with no badges
+tags:
+  - signed-in
+  - a11y
+---
+- launchApp
+# A debug build loads its bundle from Metro on a cold start (P-0948).
+- extendedWaitUntil:
+    visible:
+      id: 'screen\.D1|coach\.skip'
+    timeout: 90000
+# A new member is first shown the welcome tips, over D1: skipped by their label.
+- runFlow:
+    when:
+      visible:
+        id: 'coach.skip'
+    commands:
+      - tapOn: 'Skip tips'
+- assertVisible:
+    id: 'screen.D1'
+- tapOn: 'Likes'
+- assertVisible:
+    id: 'screen.D7'
+- tapOn: 'Chats'
+- assertVisible:
+    id: 'screen.D8'
+- tapOn: 'Groups'
+- assertVisible:
+    id: 'screen.D12'
+- tapOn: 'Profile'
+- assertVisible:
+    id: 'screen.D14'
+- tapOn: 'My Specs'
+- assertVisible:
+    id: 'screen.D1'

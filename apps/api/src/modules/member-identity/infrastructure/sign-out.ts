@@ -4,7 +4,7 @@ import { sql } from 'drizzle-orm';
 import type { MemberPrincipal } from '../../../platform/auth/principals';
 import { type Logger } from '../../../platform/logger';
 import type { SessionTokens } from './token-sessions';
-import { denyAfterCommit } from '../application/deny-after-commit';
+import { denyAfterCommit } from '../../../platform/auth/deny-after-commit';
 
 /*
  * Signing out (MOD-03-API-08; GAP-MOD03-22 (3), TRX-144). In one member transaction: lock the

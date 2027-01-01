@@ -899,7 +899,8 @@ registerTemplateExecutors(adminAccess.approvalRegistry);
 // MOD-16-API-01 (P-0575): publishing a legal version, four eyes under legal.publish.
 registerLegalExecutors(adminAccess.approvalRegistry);
 // MOD-16-API-04 (P-0624): "Erase now", four eyes under users.erase; nothing is erased here. On
-// approval the member's sessions are deny-listed and revoked through the token service; without
+// approval the member's sessions are revoked through the token service and deny-listed after the
+// commit (P-1399); without
 // it (no JWT key pair, local only) an approval that has sessions to end fails closed (503).
 const tokenServiceDown = () =>
   Promise.reject(new Error('member token service is off: no JWT key pair'));
@@ -909,6 +910,7 @@ registerPrivacyExecutors(
     ? {
         deny: (ids) => sessionTokens.deny(ids),
         revoke: (tx, input) => sessionTokens.revoke(tx, input),
+        logger,
       }
     : { deny: tokenServiceDown, revoke: tokenServiceDown },
 );
@@ -2332,6 +2334,7 @@ const app = createApp({
         ? {
             deny: (ids) => sessionTokens.deny(ids),
             revoke: (tx, input) => sessionTokens.revoke(tx, input),
+            logger,
           }
         : { deny: tokenServiceDown, revoke: tokenServiceDown },
     }),

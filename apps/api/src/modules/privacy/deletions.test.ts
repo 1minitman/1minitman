@@ -252,6 +252,8 @@ const fakeDeletion = (options: FakeOptions = {}) => {
         : Promise.resolve(options.method === undefined ? 'password' : options.method),
     deny: (ids) => {
       denied.push(ids);
+      // P-1399: the deny list is written only once the transaction has committed.
+      steps.push(`deny:${committed}`);
       return options.denyFails ? Promise.reject(new Error('redis down')) : Promise.resolve();
     },
   };
@@ -282,10 +284,17 @@ const ASK = { reasons: ['met' as const, 'cost' as const], reasonNote: NOTE, stor
 const PRINCIPAL = { memberId: MEMBER, sessionId: SESSION, clientKind: 'app' as const };
 
 describe('request and Keep (rules 13–17)', () => {
-  test('rule 14: in one transaction, scheduled with the method, sessions denied then revoked, N20 queued', async () => {
+  test('rule 14: in one transaction, scheduled with the method, sessions revoked, N20 queued; denied after the commit (P-1399)', async () => {
     const f = fakeDeletion({ method: 'email_code', storeLive: true });
     expect(await f.deletion.request(PRINCIPAL, ASK)).toEqual(DUE);
-    expect(f.steps).toEqual(['store', 'schedule', 'sessions', 'end:2', `n20:${DUE.toISOString()}`]);
+    expect(f.steps).toEqual([
+      'store',
+      'schedule',
+      'sessions',
+      'end:2',
+      `n20:${DUE.toISOString()}`,
+      'deny:1',
+    ]);
     expect(f.scheduled).toEqual([
       {
         reasons: ['met', 'cost'],
@@ -315,20 +324,33 @@ describe('request and Keep (rules 13–17)', () => {
     }
   });
 
-  test('fail closed: the window cannot be read, or the deny list cannot be written, is 503 with nothing kept', async () => {
+  test('fail closed: the window cannot be read is 503 with nothing kept', async () => {
     const unread = fakeDeletion({ methodFails: true });
     expect((await problemOf(unread.deletion.request(PRINCIPAL, ASK))).code).toBe(
       'dependency_unavailable',
     );
     expect(unread.steps).toEqual([]);
+  });
+
+  test('P-1399: a deny list that cannot be written after the commit is retried and logged; the request stands', async () => {
     const undenied = fakeDeletion({ denyFails: true });
-    expect((await problemOf(undenied.deletion.request(PRINCIPAL, ASK))).code).toBe(
-      'dependency_unavailable',
+    expect(await undenied.deletion.request(PRINCIPAL, ASK)).toEqual(DUE);
+    // Revoked and committed first; then three tries at the deny list.
+    expect(undenied.steps).toEqual([
+      'store',
+      'schedule',
+      'sessions',
+      'end:2',
+      `n20:${DUE.toISOString()}`,
+      'deny:1',
+      'deny:1',
+      'deny:1',
+    ]);
+    expect(undenied.committed()).toBe(1);
+    expect(undenied.news).toEqual([[MEMBER, 'deletion_pending']]);
+    expect(JSON.stringify(undenied.lines)).toContain(
+      'session deny list not written after a deletion request',
     );
-    // The transaction threw before ending the sessions or queueing N20: nothing commits.
-    expect(undenied.steps).toEqual(['store', 'schedule', 'sessions']);
-    expect(undenied.committed()).toBe(0);
-    expect(undenied.news).toEqual([]);
   });
 
   test('a refused schedule is passed on (409 deletion_state) with nothing else done', async () => {
@@ -897,10 +919,13 @@ describe('the erase-now executor (rule 20)', () => {
     expect(done.after).toMatchObject({ deletion_source: 'admin_erase', reauth_method: null });
   });
 
-  test('execute: every live session is locked, deny-listed, then revoked as deletion (rule 14); none, nothing', async () => {
+  test('execute: every live session is locked and revoked as deletion (rule 14), deny-listed after the commit (P-1399); none, nothing', async () => {
     const f = fakeEraseSessions();
     const { tx, seen } = executorTx(ACTIVE, null, [SESSION, OTHER_SESSION]);
     const done = await createEraseNowExecutor(f.sessions).execute(tx, RUN);
+    // Nothing on the deny list inside the transaction; the engine runs afterCommit once committed.
+    expect(f.denied).toEqual([]);
+    await done.afterCommit?.();
     expect(f.denied).toEqual([[SESSION, OTHER_SESSION]]);
     expect(f.revoked).toEqual([
       { memberId: MEMBER, reason: 'deletion', sessionIds: [SESSION, OTHER_SESSION] },
@@ -910,16 +935,28 @@ describe('the erase-now executor (rule 20)', () => {
     ).toBe(true);
     expect(done.after).toMatchObject({ sessions_revoked: 2 });
     const none = fakeEraseSessions();
-    await createEraseNowExecutor(none.sessions).execute(executorTx(ACTIVE, null).tx, RUN);
+    const nothing = await createEraseNowExecutor(none.sessions).execute(
+      executorTx(ACTIVE, null).tx,
+      RUN,
+    );
+    await nothing.afterCommit?.();
     expect([none.denied, none.revoked]).toEqual([[], []]);
   });
 
-  test('execute: a deny-list failure is 503 and nothing is revoked (the engine rolls the change back)', async () => {
+  test('P-1399: a deny-list failure after the commit is retried and logged; the revoke stands', async () => {
     const f = fakeEraseSessions(true);
+    const lines: string[] = [];
     const { tx } = executorTx(ACTIVE, null, [SESSION]);
-    const problem = await problemOf(createEraseNowExecutor(f.sessions).execute(tx, RUN));
-    expect(problem.code).toBe('dependency_unavailable');
-    expect(f.revoked).toEqual([]);
+    const done = await createEraseNowExecutor({
+      ...f.sessions,
+      logger: { error: (message) => void lines.push(message) },
+    }).execute(tx, RUN);
+    expect(f.revoked).toEqual([{ memberId: MEMBER, reason: 'deletion', sessionIds: [SESSION] }]);
+    await done.afterCommit?.();
+    expect(f.denied).toEqual([[SESSION], [SESSION], [SESSION]]);
+    expect(lines).toEqual([
+      'session deny list not written after an erase-now approval; the database revoke refuses them',
+    ]);
   });
 
   test('execute refuses a held member again, and a member gone', async () => {

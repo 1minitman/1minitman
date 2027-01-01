@@ -83,17 +83,13 @@ export default function TabsLayout() {
   useLocationOffCheck();
   const countOf = (tab: TabSpec) =>
     tab.name === 'likes' ? (unread?.likes ?? 0) : tab.name === 'chats' ? chatsCount(unread) : 0;
-  const badgeOf = (tab: TabSpec) => {
+  // Every tab names itself, with its count when it has one (P-1403): `tabBarLabel` is a
+  // function, so without this label iOS builds one from the button's children (empty icon, empty
+  // badge slot, then the name) and VoiceOver reads ", , Groups". The native a11y lint's
+  // `tab-screen-label` rule keeps the option on every tab screen.
+  const labelOf = (tab: TabSpec) => {
     const text = badgeText(countOf(tab));
-    return text
-      ? {
-          tabBarBadge: text,
-          tabBarAccessibilityLabel: fillMessage(t('tabs.unread'), {
-            tab: t(tab.label),
-            count: text,
-          }),
-        }
-      : {};
+    return text ? fillMessage(t('tabs.unread'), { tab: t(tab.label), count: text }) : t(tab.label);
   };
 
   // A suspended or banned member has H6 only (MOD-05-MOB-01, P-0715): never the tabs.
@@ -129,7 +125,8 @@ export default function TabsLayout() {
             name={tab.name}
             options={{
               title: t(tab.label),
-              ...badgeOf(tab),
+              tabBarBadge: badgeText(countOf(tab)),
+              tabBarAccessibilityLabel: labelOf(tab),
               // `href: null` takes the tab out of the bar, and a hidden tab that is open is
               // replaced by the first one shown. Both are expo-router's doing (read at 58.0.34,
               // where the option becomes `hidden`): look again when the router is upgraded.

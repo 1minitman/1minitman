@@ -46,9 +46,18 @@ describe.skipIf(!url)('template preview and test send on PostgreSQL', () => {
   const admins: string[] = [];
   const roleIds: string[] = [];
   const recording = createRecordingSenders();
+  /** P-1394: how many admin-login sessions were inside a transaction while the vendor was called. */
+  const openDuringSend: number[] = [];
   const failing: EmailSender = {
     provider: 'failing',
-    send: () => Promise.reject(new SenderError('failing', 'unavailable', { status: 503 })),
+    send: async () => {
+      const [row] = await database.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM pg_stat_activity
+         WHERE datname = current_database() AND usename = current_user
+           AND xact_start IS NOT NULL AND pid <> pg_backend_pid()`);
+      openDuringSend.push(row!.n);
+      throw new SenderError('failing', 'unavailable', { status: 503 });
+    },
   };
   const SITE = 'https://site.example.test';
   const CONSOLE = 'https://admin.example.test';
@@ -512,6 +521,12 @@ describe.skipIf(!url)('template preview and test send on PostgreSQL', () => {
       failingApp,
     );
     expect([failed.status, (await json(failed)).reason]).toEqual([502, 'provider_error']);
+    // P-1394 (TRX-1169): the audit committed before the vendor was called, with no transaction
+    // open during the call; the failure is a second row, not a rollback of the first.
+    expect(openDuringSend.at(-1)).toBe(0);
+    const afterFailure = (await audits('N83')).map((row) => row.action);
+    expect(afterFailure.length).toBe(audited + 2);
+    expect(afterFailure.filter((a) => a === 'template.test_send_failed')).toHaveLength(1);
     expect((await call(editor, '/N79/test-send', { locale: 'en', params, reason })).status).toBe(
       404,
     );
@@ -521,6 +536,7 @@ describe.skipIf(!url)('template preview and test send on PostgreSQL', () => {
         .status,
     ).toBe(503);
     expect(recording.emails.length).toBe(before);
-    expect((await audits('N83')).length).toBe(audited);
+    // Every other refusal wrote nothing: only the failed send's two rows were added.
+    expect((await audits('N83')).length).toBe(audited + 2);
   });
 });
