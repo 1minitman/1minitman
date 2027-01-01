@@ -317,23 +317,28 @@ describe.skipIf(!ready)('change set 0007 · profiles_read and is_blocked_pair (S
 });
 
 describe.skipIf(!ready)('change set 0007 · tables, indexes and seeds', () => {
-  test('edge_security_events has 14 monthly partitions and the default (SC-01)', async () => {
-    const [parts] = await worker<{ n: number }[]>`
-      SELECT count(*)::int AS n FROM pg_inherits WHERE inhparent = 'edge_security_events'::regclass`;
-    expect(parts?.n).toBeGreaterThanOrEqual(15);
+  // P-1391: no month is named. Which monthly partitions exist moves with the clock wherever the
+  // worker's partitions jobs run on the same database (`partitions.retain` detaches the months
+  // past retention, 90 days here; `partitions.ensure` adds the coming ones), so a fixed month
+  // (202611 and 202612 before, the row's 2027-03) fails a shared local database from March 2027.
+  test('edge_security_events is a default partition and monthly ones; a row lands in its month (SC-01)', async () => {
     const named = await worker<{ name: string }[]>`
       SELECT inhrelid::regclass::text AS name FROM pg_inherits
        WHERE inhparent = 'edge_security_events'::regclass`;
-    const names = new Set(named.map((row) => row.name));
-    for (const month of ['202611', '202612', '202701', '202706', '202712']) {
-      expect(names.has(`edge_security_events_p${month}`)).toBe(true);
-    }
+    const names = named.map((row) => row.name);
+    expect(names).toContain('edge_security_events_default');
+    const months = names.filter((name) => name !== 'edge_security_events_default').sort();
+    expect(months.length).toBeGreaterThanOrEqual(1);
+    for (const name of months) expect(name).toMatch(/^edge_security_events_p\d{4}(0[1-9]|1[0-2])$/);
+    // A row in the middle of the newest month goes to that month's partition, not the default.
+    const newest = months.at(-1)!;
+    const [, year, month] = /p(\d{4})(\d{2})$/.exec(newest)!;
     await rolledBack(worker, async (tx) => {
       const [row] = await tx<{ part: string }[]>`
         INSERT INTO edge_security_events (occurred_at, rule_id, action)
-        VALUES ('2027-03-15T12:00:00Z', 'synthetic-rule', 'log')
+        VALUES (${`${year}-${month}-15T12:00:00Z`}, 'synthetic-rule', 'log')
         RETURNING tableoid::regclass::text AS part`;
-      expect(row?.part).toBe('edge_security_events_p202703');
+      expect(row?.part).toBe(newest);
     });
   });
 
