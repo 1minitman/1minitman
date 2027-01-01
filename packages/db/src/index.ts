@@ -79,6 +79,12 @@ export {
 export type { NewWebhookEvent, StoredWebhookEvent } from './webhooks';
 export { auditHashInput, auditLogConditions, auditLogWhere, likePrefix } from './audit-log';
 export {
+  isMemberObjectKeySql,
+  MEMBER_OBJECT_KEY_PREFIXES,
+  memberObjectKeyPrefixes,
+  pendingMemberObjectsSql,
+} from './member-object-keys';
+export {
   AUDIT_CHAIN_BATCH_SIZE,
   auditChainBounds,
   walkAuditChain,

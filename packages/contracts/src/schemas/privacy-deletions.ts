@@ -115,6 +115,16 @@ export const AdminDeletionItemSchema = z
     executed_at: At.nullable(),
     store_cancel_warned: z.boolean(),
     web_billing_cancelled_at: At.nullable(),
+    objects_pending: z
+      .number()
+      .int()
+      .min(0)
+      .openapi({
+        description:
+          'The member’s storage objects still waiting to be deleted (P-1406): rows erased, object ' +
+          'deletes pending until `retention.purge` retries them. An executed deletion is complete ' +
+          'only at 0. Read live.',
+      }),
     has_legal_hold: z.boolean().openapi({
       description:
         '`has_legal_hold(user)`: a live hold, or one waiting for approval, covers the member.',

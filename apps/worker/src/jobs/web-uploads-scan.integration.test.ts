@@ -12,11 +12,12 @@ import {
   attachmentIds,
   insertSubmission,
   insertUpload,
+  listedFor,
   madeRows,
   memoryWebUploadStore,
   removeRows,
 } from '../web-uploads/test-support';
-import { createWebUploadsScan, scanPendingUploads } from './web-uploads-scan';
+import { createWebUploadsScan, scanPendingUploads, scanUpload } from './web-uploads-scan';
 
 // web_uploads.scan as app_worker (MOD-14-WRK-01, P-0567; TRX-352; plan §9 "Worker": scan marks
 // clean files, an infected file). The bucket is an in-memory stand-in; every run is scoped to this
@@ -308,6 +309,85 @@ describe.skipIf(!databaseTestsReady)('web_uploads.scan', () => {
                       WHERE id = ${evidence.id}::uuid`;
     expect((await run()).clean).toBe(1);
     expect(await attachmentIds(worker, submission)).toEqual([evidence.id]);
+  });
+
+  /** 'free' when no transaction holds the row, else the SQLSTATE (55P03: locked). */
+  const rowLock = async (id: string): Promise<string> => {
+    try {
+      await worker.sql.begin(async (tx) => {
+        await tx`SELECT id FROM web_uploads WHERE id = ${id}::uuid FOR UPDATE NOWAIT`;
+      });
+      return 'free';
+    } catch (error) {
+      return (error as { code?: string }).code ?? String(error);
+    }
+  };
+
+  // P-1406 (TRX-1181): the storage calls and the scan run with no transaction open; the result is
+  // written in one short transaction afterwards.
+  test('P-1406: no transaction holds the row while storage and the scanner are called', async () => {
+    const seen: string[] = [];
+    let photo = { id: '', key: '' };
+    const watched = memoryWebUploadStore({
+      before: async (call, key) => {
+        if (key === photo.key) seen.push(`${call} ${await rowLock(photo.id)}`);
+      },
+    });
+    photo = await insertUpload(worker, made, watched.objects, { bytes: jpeg() });
+    const scanner: UploadScanner = {
+      scan: async () => {
+        seen.push(`scan ${await rowLock(photo.id)}`);
+        return 'clean';
+      },
+    };
+    expect(
+      await scanPendingUploads(worker, watched.store, {
+        scanner,
+        appEnv: 'staging',
+        onlyIds: [photo.id],
+      }),
+    ).toMatchObject({ clean: 1 });
+    expect(seen).toEqual(['get free', 'scan free', 'put free']);
+    expect((await state(photo.id))?.scan_status).toBe('clean');
+  });
+
+  test('P-1406: an upload purged while its JPEG was rewritten: taken, and the rewritten object is deleted again', async () => {
+    const { store, objects, puts, deletes } = memoryWebUploadStore();
+    const photo = await insertUpload(worker, made, objects, { bytes: jpeg() });
+    const result = await scanUpload(worker, store, photo.id, {
+      scanner: placeholderUploadScanner('staging'),
+      appEnv: 'staging',
+      deleteTimeoutMs: 1_000,
+      transferTimeoutMs: 1_000,
+      // web_uploads.purge takes the row (and its object) between the rewrite and the write.
+      beforeWrite: async () => {
+        await worker.sql`DELETE FROM web_uploads WHERE id = ${photo.id}::uuid`;
+        objects.delete(photo.key);
+      },
+    });
+    expect(result).toBe('taken');
+    expect(puts).toEqual([photo.key]);
+    // The rewrite had put the object back: deleted again, and not left listed.
+    expect(deletes).toEqual([photo.key]);
+    expect(objects.has(photo.key)).toBe(false);
+    expect([...(await listedFor(worker, [photo.key]))]).toEqual([]);
+  });
+
+  test('P-1406: an upload scanned by another run meanwhile is taken, its result never written twice', async () => {
+    const { store, objects, deletes } = memoryWebUploadStore();
+    const photo = await insertUpload(worker, made, objects, { bytes: jpeg() });
+    const result = await scanUpload(worker, store, photo.id, {
+      scanner: fixedScanner('infected').scanner,
+      appEnv: 'staging',
+      beforeWrite: async () => {
+        await worker.sql`UPDATE web_uploads SET scan_status = 'clean', scanned_at = now()
+                          WHERE id = ${photo.id}::uuid`;
+      },
+    });
+    expect(result).toBe('taken');
+    expect((await state(photo.id))?.scan_status).toBe('clean');
+    expect(deletes).toEqual([]);
+    expect(objects.has(photo.key)).toBe(true);
   });
 
   test('a storage failure rolls the claim back: the upload stays pending for the next sweep', async () => {

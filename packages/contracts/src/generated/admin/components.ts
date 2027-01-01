@@ -8190,6 +8190,7 @@ export interface components {
                         cancelled_at: string | null;
                         /** Format: date-time */
                         executed_at: string | null;
+                        objects_pending: number;
                         detail: {
                             reasons: string[];
                             reason_note: string | null;
@@ -8967,6 +8968,8 @@ export interface components {
             store_cancel_warned: boolean;
             /** Format: date-time */
             web_billing_cancelled_at: string | null;
+            /** @description The member’s storage objects still waiting to be deleted (P-1406): rows erased, object deletes pending until `retention.purge` retries them. An executed deletion is complete only at 0. Read live. */
+            objects_pending: number;
             /** @description `has_legal_hold(user)`: a live hold, or one waiting for approval, covers the member. */
             has_legal_hold: boolean;
             /** @description The covering hold’s LH reference (null when none). Only for an admin who also holds `privacy.legal_holds`; absent otherwise. */

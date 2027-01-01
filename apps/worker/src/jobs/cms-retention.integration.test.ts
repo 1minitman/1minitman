@@ -226,6 +226,7 @@ describe.skipIf(!ready)('MOD-15-WRK-02b jobs (P-0858)', () => {
     expect(await purgeApplications(worker, store, { onlyIds: [past, kept] })).toEqual({
       applications: 1,
       uploads: 1,
+      objectsPending: 0,
     });
     expect(deletes).toEqual([key]);
     const left = await owner<{ id: string }[]>`
@@ -234,13 +235,18 @@ describe.skipIf(!ready)('MOD-15-WRK-02b jobs (P-0858)', () => {
     expect((await owner`SELECT 1 FROM web_uploads WHERE id = ${cv!.id}::uuid`).length).toBe(0);
     const audit = await auditSince(worker, APPLICATIONS_PURGE_JOB, mark);
     expect(audit).toEqual([
-      { actor_kind: 'system', target_id: null, after: { applications: 1, uploads: 1 } },
+      {
+        actor_kind: 'system',
+        target_id: null,
+        after: { applications: 1, uploads: 1, objects_pending: 0 },
+      },
     ]);
     expect(JSON.stringify(audit)).not.toContain(past);
 
     expect(await purgeApplications(worker, store, { onlyIds: [past, kept] })).toEqual({
       applications: 0,
       uploads: 0,
+      objectsPending: 0,
     });
   });
 
@@ -255,6 +261,7 @@ describe.skipIf(!ready)('MOD-15-WRK-02b jobs (P-0858)', () => {
       expect(await purgeApplications(worker, store, { onlyIds: [held, free] })).toEqual({
         applications: 1,
         uploads: 0,
+        objectsPending: 0,
       });
       const left = await owner<{ id: string }[]>`
         SELECT id::text AS id FROM job_applications WHERE id = ANY(${[held, free]}::uuid[])`;
@@ -264,7 +271,9 @@ describe.skipIf(!ready)('MOD-15-WRK-02b jobs (P-0858)', () => {
     }
   });
 
-  test('applications.purge: a failed object delete keeps the application and its CV for the next run', async () => {
+  // P-1406 (TRX-1181): the CV's object goes after the application's transaction commits; a failed
+  // delete lists it (applications_purge) for the retry instead of keeping the application.
+  test('P-1406: applications.purge deletes the CV object only once the rows are gone and committed; a failed delete lists it', async () => {
     const jobId = await job('-30 days', 'archived');
     const key = `web/cv/${crypto.randomUUID()}`;
     const [cv] = await owner<{ id: string }[]>`
@@ -276,13 +285,33 @@ describe.skipIf(!ready)('MOD-15-WRK-02b jobs (P-0858)', () => {
     uploads.push(cv!.id);
     const past = await application(jobId, false, '-1 day');
     await owner`UPDATE job_applications SET cv_upload_id = ${cv!.id}::uuid WHERE id = ${past}::uuid`;
-    const failing = memoryWebUploadStore({ failOn: key });
-    await expect(purgeApplications(worker, failing.store, { onlyIds: [past] })).rejects.toThrow(
-      '503',
-    );
-    expect((await owner`SELECT 1 FROM job_applications WHERE id = ${past}::uuid`).length).toBe(1);
-    const fine = memoryWebUploadStore();
-    expect((await purgeApplications(worker, fine.store, { onlyIds: [past] })).applications).toBe(1);
+    const seen: { application: number; cv: number; listed: number }[] = [];
+    const failing = memoryWebUploadStore({
+      failOn: key,
+      before: async (call, k) => {
+        if (call !== 'delete' || k !== key) return;
+        seen.push({
+          application: (await owner`SELECT 1 FROM job_applications WHERE id = ${past}::uuid`)
+            .length,
+          cv: (await owner`SELECT 1 FROM web_uploads WHERE id = ${cv!.id}::uuid`).length,
+          listed: (await owner`SELECT 1 FROM media_object_deletions WHERE storage_key = ${key}`)
+            .length,
+        });
+      },
+    });
+    try {
+      expect(
+        await purgeApplications(worker, failing.store, { onlyIds: [past], deleteTimeoutMs: 1_000 }),
+      ).toEqual({ applications: 1, uploads: 1, objectsPending: 1 });
+      expect(seen).toEqual([{ application: 0, cv: 0, listed: 1 }]);
+      const listed = await owner<{ bucket: string; source: string; attempts: number }[]>`
+        SELECT bucket, source, attempts FROM media_object_deletions WHERE storage_key = ${key}`;
+      expect([...listed]).toEqual([
+        { bucket: 'quarantine', source: 'applications_purge', attempts: 1 },
+      ]);
+    } finally {
+      await owner`DELETE FROM media_object_deletions WHERE storage_key = ${key}`;
+    }
   });
 
   test('applications.purge as a job: the store from storage; none configured skips locally and fails elsewhere', async () => {

@@ -1698,6 +1698,10 @@ export const SECTION_SPECS: {
           at(sql`ad.scheduled_for`, 'scheduled_for'),
           at(sql`ad.cancelled_at`, 'cancelled_at'),
           at(sql`ad.executed_at`, 'executed_at'),
+          // P-1406 (migration 0376; plan §3.2 A10 Data requests): the member's objects still
+          // listed for deletion, as a count through the definer function: no table outside this
+          // part is read and no storage key reaches it.
+          sql`member_objects_pending(ad.user_id) AS objects_pending`,
           view.privacyRequests
             ? sql`json_build_object('reasons', ad.reasons, 'reason_note', ad.reason_note, 'story_opt_in', ad.story_opt_in, 'reauth_method', ad.reauth_method, 'source', ad.source, 'requested_by_admin', ad.requested_by_admin, 'approval_id', ad.approval_id, 'store_cancel_warned', ad.store_cancel_warned, 'web_billing_cancelled_at', ${iso(sql`ad.web_billing_cancelled_at`)}, 'keep_face_fingerprint', ad.keep_face_fingerprint) AS detail`
             : sql`NULL::json AS detail`,

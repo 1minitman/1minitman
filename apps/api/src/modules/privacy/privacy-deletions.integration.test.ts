@@ -798,6 +798,44 @@ describe.skipIf(!ready)('member deletion, Keep and Erase now on PostgreSQL (MOD-
     expect(await rowCount(id)).toBe(0);
   });
 
+  // P-1406 (TRX-1181; coordinator, 1 Jan 2027): an erasure is complete only once its objects are
+  // gone. A36 shows, live, the member's storage objects still listed for deletion (u/ and e/ keys):
+  // "rows erased, object deletes pending" until the retry clears them.
+  test('P-1406: A36 reports the member’s objects still pending deletion, live, and 0 once they go', async () => {
+    const { id, pair } = await reauthed();
+    expect((await ask(pair)).status).toBe(201);
+    const other = await reauthed();
+    const keys = [
+      `u/${id}/${crypto.randomUUID()}/card.avif`,
+      `e/${id}/${crypto.randomUUID()}`,
+      // Another member's object is not this member's.
+      `u/${other.id}/${crypto.randomUUID()}`,
+    ];
+    const pendingOf = async () => {
+      const res = await call(officer, 'GET', '/privacy/deletions?status=scheduled&limit=100');
+      expect(res.status).toBe(200);
+      const page = (await res.json()) as { items: Record<string, unknown>[] };
+      return page.items.find((item) => item.user_id === id)?.objects_pending;
+    };
+    try {
+      expect(await pendingOf()).toBe(0);
+      for (const [i, key] of keys.entries()) {
+        await database.db.execute(sql`
+          INSERT INTO media_object_deletions (bucket, storage_key, source)
+          VALUES (${i === 1 ? 'evidence_originals' : 'variants'}, ${key}, 'media_purge')`);
+      }
+      expect(await pendingOf()).toBe(2);
+      await database.db.execute(
+        sql`DELETE FROM media_object_deletions WHERE storage_key = ${keys[0]!}`,
+      );
+      expect(await pendingOf()).toBe(1);
+    } finally {
+      await database.db.execute(sql`
+        DELETE FROM media_object_deletions WHERE storage_key = ANY (${`{${keys.join(',')}}`}::text[])`);
+    }
+    expect(await pendingOf()).toBe(0);
+  });
+
   test('A36 Deletions: hold state for privacy.requests; the hold reference only with privacy.legal_holds (ruling Q7)', async () => {
     const { id, pair } = await reauthed();
     expect((await ask(pair)).status).toBe(201);

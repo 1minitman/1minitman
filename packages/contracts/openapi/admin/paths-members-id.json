@@ -13973,6 +13973,10 @@
                           ],
                           "format": "date-time"
                         },
+                        "objects_pending": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
                         "detail": {
                           "type": [
                             "object",
@@ -14053,6 +14057,7 @@
                         "scheduled_for",
                         "cancelled_at",
                         "executed_at",
+                        "objects_pending",
                         "detail"
                       ],
                       "additionalProperties": false

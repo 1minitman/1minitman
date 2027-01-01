@@ -8,25 +8,31 @@ import { uuidList, type WebUploadObjectStore, type WebUploadStorage } from './st
 
 /**
  * An in-memory stand-in for the quarantine bucket: deleting a missing object succeeds, as on R2.
- * `failOn` makes every call on that key fail, as a storage outage would.
+ * `failOn` makes every call on that key fail, as a storage outage would. `before` runs ahead of
+ * each call (P-1406: a test looks at what is committed at that moment).
  */
-export const memoryWebUploadStore = (options: { failOn?: string } = {}) => {
+export const memoryWebUploadStore = (
+  options: {
+    failOn?: string;
+    before?: (call: 'get' | 'put' | 'delete', key: string) => Promise<void>;
+  } = {},
+) => {
   const objects = new Map<string, Uint8Array>();
   const deletes: string[] = [];
   const puts: string[] = [];
-  const guard = (key: string) => {
-    if (options.failOn === key) return Promise.reject(new Error('storage answered 503'));
-    return Promise.resolve();
+  const guard = async (key: string, call: 'get' | 'put' | 'delete') => {
+    await options.before?.(call, key);
+    if (options.failOn === key) throw new Error('storage answered 503');
   };
   const store: WebUploadObjectStore = {
-    get: (key) => guard(key).then(() => objects.get(key) ?? null),
+    get: (key) => guard(key, 'get').then(() => objects.get(key) ?? null),
     put: (key, bytes) =>
-      guard(key).then(() => {
+      guard(key, 'put').then(() => {
         puts.push(key);
         objects.set(key, bytes);
       }),
     delete: (key) =>
-      guard(key).then(() => {
+      guard(key, 'delete').then(() => {
         deletes.push(key);
         objects.delete(key);
       }),
@@ -36,7 +42,12 @@ export const memoryWebUploadStore = (options: { failOn?: string } = {}) => {
 };
 
 /** The ids a test file made, for its scope and its clean-up. */
-export const madeRows = () => ({ uploads: [] as string[], submissions: [] as string[] });
+export const madeRows = () => ({
+  uploads: [] as string[],
+  submissions: [] as string[],
+  /** P-1406: the uploads' keys, so their media_object_deletions rows go too. */
+  keys: [] as string[],
+});
 
 export interface UploadSpec {
   mimeType?: string;
@@ -71,6 +82,7 @@ export const insertUpload = async (
             ${spec.attachTo ? 'contact_submissions' : null}, ${spec.attachTo ?? null}::uuid)
     RETURNING id::text AS id`;
   made.uploads.push(row!.id);
+  made.keys.push(key);
   if (spec.bytes) objects.set(key, spec.bytes);
   return { id: row!.id, key };
 };
@@ -105,6 +117,7 @@ export const attachmentIds = async (database: Database, submission: string) => {
 
 /** Deletes the file's rows; audit rows stay (append-only). */
 export const removeRows = async (database: Database, made: ReturnType<typeof madeRows>) => {
+  await database.sql`DELETE FROM media_object_deletions WHERE storage_key = ANY (${made.keys}::text[])`;
   await database.sql`DELETE FROM web_uploads WHERE id = ANY (${uuidList(made.uploads)}::uuid[])`;
   await database.sql`
     DELETE FROM contact_submissions WHERE id = ANY (${uuidList(made.submissions)}::uuid[])`;
@@ -161,3 +174,10 @@ export const legalHolds = (owner: postgres.Sql) => {
     },
   };
 };
+
+/** P-1406: the media_object_deletions rows listing these keys, as the retry sees them. */
+export const listedFor = async (database: Database, keys: readonly string[]) =>
+  database.sql<{ id: string; bucket: string; source: string; attempts: number; key: string }[]>`
+    SELECT id::text AS id, bucket, source, attempts, storage_key AS key
+      FROM media_object_deletions WHERE storage_key = ANY (${keys}::text[])
+     ORDER BY storage_key`;

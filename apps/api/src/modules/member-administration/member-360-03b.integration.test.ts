@@ -967,6 +967,8 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
       reason_note: seeded.deletionNote,
       source: 'admin_erase',
     });
+    // P-1406: the member's objects still listed for deletion, read live (none here).
+    expect(full.deletions!.items[0]!.objects_pending).toBe(0);
     expect(full.privacy_requests!.items[0]!.detail).toMatchObject({
       notes: seeded.privacyNote,
       contact_email: 'm***@e***.test',
@@ -978,6 +980,8 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
         expect(body.sections[name]!.items[0]).toMatchObject({ detail: null });
         expect(body.sections[name]!.items[0]).toHaveProperty('status');
       }
+      // P-1406: a count, not personal data: users.read sees it too.
+      expect(body.sections.deletions!.items[0]).toHaveProperty('objects_pending', 0);
       expect(text).not.toContain(seeded.deletionNote);
       expect(text).not.toContain(seeded.privacyNote);
       assertNoUnmaskedPii(body, subject(nigerian));

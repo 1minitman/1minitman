@@ -12,10 +12,13 @@ import {
   insertUpload,
   legalHolds,
   listAttachments,
+  listedFor,
   madeRows,
   memoryWebUploadStore,
   removeRows,
 } from '../web-uploads/test-support';
+import { deleteListedWith } from '../media/object-deletions';
+import { storeRemover } from '../web-uploads/deletions';
 import {
   createStoriesWithdraw,
   purgeWithdrawnStoryUploads,
@@ -95,7 +98,10 @@ describe.skipIf(!ready)('stories.withdraw: a withdrawn share’s photos (P-1179)
     const stay = await photos(objects, kept, 3);
     const mark = await auditMark(worker, STORY_UPLOAD_PURGE_ACTION);
     const scope = { onlySubmissions: [withdrawn, declined, kept] };
-    expect(await purgeWithdrawnStoryUploads(worker, store, scope)).toBe(3);
+    expect(await purgeWithdrawnStoryUploads(worker, store, scope)).toEqual({
+      uploads: 3,
+      objectsPending: 0,
+    });
     for (const photo of gone) {
       expect(await exists(photo.id)).toBe(false);
       expect(objects.has(photo.key)).toBe(false);
@@ -115,7 +121,13 @@ describe.skipIf(!ready)('stories.withdraw: a withdrawn share’s photos (P-1179)
     }
     // Ids and reasons only: never a key.
     expect(JSON.stringify(audit)).not.toContain('web/story_photo/');
-    expect(await purgeWithdrawnStoryUploads(worker, store, scope)).toBe(0);
+    expect((await purgeWithdrawnStoryUploads(worker, store, scope)).uploads).toBe(0);
+    expect([
+      ...(await listedFor(
+        worker,
+        gone.map((p) => p.key),
+      )),
+    ]).toEqual([]);
   });
 
   test('a legal hold on the share keeps its photos; released, they go', async () => {
@@ -123,26 +135,70 @@ describe.skipIf(!ready)('stories.withdraw: a withdrawn share’s photos (P-1179)
     const held = await share('withdrawn');
     const [photo] = await photos(objects, held, 1);
     await holds.place(held);
-    expect(await purgeWithdrawnStoryUploads(worker, store, { onlySubmissions: [held] })).toBe(0);
+    expect(
+      (await purgeWithdrawnStoryUploads(worker, store, { onlySubmissions: [held] })).uploads,
+    ).toBe(0);
     expect(await exists(photo!.id)).toBe(true);
     await holds.release();
-    expect(await purgeWithdrawnStoryUploads(worker, store, { onlySubmissions: [held] })).toBe(1);
+    expect(
+      (await purgeWithdrawnStoryUploads(worker, store, { onlySubmissions: [held] })).uploads,
+    ).toBe(1);
     expect(await exists(photo!.id)).toBe(false);
   });
 
-  test('a failed object delete keeps the row for the next run', async () => {
+  // P-1406 (TRX-1181): the object is deleted after the row's transaction commits; a failed delete
+  // leaves it listed in media_object_deletions for the retry, not the row.
+  test('P-1406: the object goes only once the row is gone and committed, still listed until it goes', async () => {
+    const seen: { row: boolean; listed: number }[] = [];
+    let key = '';
+    let id = '';
+    const watched = memoryWebUploadStore({
+      before: async (call, k) => {
+        if (call === 'delete' && k === key) {
+          seen.push({ row: await exists(id), listed: (await listedFor(worker, [k])).length });
+        }
+      },
+    });
+    const withdrawn = await share('withdrawn');
+    const [photo] = await photos(watched.objects, withdrawn, 1);
+    key = photo!.key;
+    id = photo!.id;
+    expect(
+      await purgeWithdrawnStoryUploads(worker, watched.store, { onlySubmissions: [withdrawn] }),
+    ).toEqual({ uploads: 1, objectsPending: 0 });
+    expect(seen).toEqual([{ row: false, listed: 1 }]);
+    expect(watched.objects.has(key)).toBe(false);
+    expect([...(await listedFor(worker, [key]))]).toEqual([]);
+  });
+
+  test('P-1406: a failed object delete takes the row and lists the object (stories_withdraw); the retry deletes it', async () => {
     const seed = memoryWebUploadStore();
     const failing = await share('declined');
     const [photo] = await photos(seed.objects, failing, 1);
     const broken = memoryWebUploadStore({ failOn: photo!.key });
-    await expect(
-      purgeWithdrawnStoryUploads(worker, broken.store, { onlySubmissions: [failing] }),
-    ).rejects.toThrow('storage answered 503');
-    expect(await exists(photo!.id)).toBe(true);
-    expect(await attachmentIds(worker, failing)).toEqual([photo!.id]);
+    broken.objects.set(photo!.key, seed.objects.get(photo!.key)!);
     expect(
-      await purgeWithdrawnStoryUploads(worker, seed.store, { onlySubmissions: [failing] }),
-    ).toBe(1);
+      await purgeWithdrawnStoryUploads(worker, broken.store, {
+        onlySubmissions: [failing],
+        deleteTimeoutMs: 1_000,
+      }),
+    ).toEqual({ uploads: 1, objectsPending: 1 });
+    expect(await exists(photo!.id)).toBe(false);
+    expect(await attachmentIds(worker, failing)).toEqual([]);
+    expect(broken.objects.has(photo!.key)).toBe(true);
+    const listed = await listedFor(worker, [photo!.key]);
+    expect(listed.map(({ bucket, source, attempts }) => ({ bucket, source, attempts }))).toEqual([
+      { bucket: 'quarantine', source: 'stories_withdraw', attempts: 1 },
+    ]);
+    // The retry (storage back): the object and its row go.
+    const retried = await deleteListedWith(
+      worker,
+      storeRemover(seed.store),
+      listed.map((row) => ({ bucket: 'quarantine' as const, key: row.key })),
+      1_000,
+    );
+    expect(retried.deleted).toBe(1);
+    expect([...(await listedFor(worker, [photo!.key]))]).toEqual([]);
   });
 
   test('as the job: the photos go after the stories; without storage settings it skips locally and fails elsewhere', async () => {
