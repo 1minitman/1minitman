@@ -4,6 +4,7 @@ import { startLocalS3 } from '@1minitman/storage/testing';
 import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
+import { purgeCmsMedia } from '../retention/cms-media';
 import {
   mediaRetentionPart,
   PURGE_BATCH,
@@ -219,6 +220,125 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
     expect(has('media-originals', photo.key)).toBe(false);
     // A photo is never looked for in the evidence bucket.
     expect(has('evidence', photo.key)).toBe(true);
+  });
+
+  // P-1393 (TRX-1168; 0375): objects are deleted after the transaction that drops (or soft-deletes)
+  // the row commits; one that fails stays listed in media_object_deletions for the retry. Storage
+  // works for every other asset, so a run over the shared database touches only these objects.
+  /**
+   * Storage whose calls for keys containing `prefix` first record what is committed (`look`), and
+   * fail (HTTP 500) when the key ends with one of `failing`.
+   */
+  const watchedStorage = (
+    prefix: string,
+    look: () => Promise<unknown>,
+    seen: unknown[],
+    failing: readonly string[] = [],
+  ): (() => MediaStorage) => {
+    const watching: typeof fetch = Object.assign(
+      async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (!url.includes(prefix)) return fetch(input, init);
+        seen.push(await look());
+        if (failing.some((end) => url.endsWith(end))) return new Response('', { status: 500 });
+        return fetch(input, init);
+      },
+      { preconnect: () => {} },
+    );
+    const watched = (bucket: string) => ({ ...target(bucket), fetch: watching });
+    return () => ({
+      ok: true,
+      targets: {
+        quarantine: watched('media-quarantine'),
+        originals: watched('media-originals'),
+        variants: watched('media-variants'),
+      },
+    });
+  };
+  const listedUnder = (prefix: string) =>
+    owner<{ id: string; bucket: string; source: string; attempts: number; key: string }[]>`
+      SELECT id::text AS id, bucket, source, attempts, storage_key AS key
+        FROM media_object_deletions WHERE storage_key LIKE ${`${prefix}%`} ORDER BY id`;
+
+  test('P-1393: an asset’s objects go only once its row is gone and committed; a failed one stays listed and the retry deletes it', async () => {
+    const due = await asset({ deletedDaysAgo: 31, purgeInDays: -1 });
+    const prefix = due.key.replace(/upload$/, '');
+    const seen: unknown[] = [];
+    const look = async () => ({
+      row: await exists(due.id),
+      listed: (await listedUnder(prefix)).length,
+    });
+    try {
+      const result = await runMediaPurge(
+        {
+          storage: watchedStorage(prefix, look, seen, ['640.avif']),
+          appEnv: 'test',
+          now: () => NOW,
+        },
+        { database: worker, logger: recordingLogger() },
+      );
+      expect(result!.deletesFailed).toBe(1);
+      // Upload, original, two renditions: each after the commit, its own row listed until it went.
+      expect(seen).toEqual([
+        { row: false, listed: 4 },
+        { row: false, listed: 3 },
+        { row: false, listed: 2 },
+        { row: false, listed: 1 },
+      ]);
+      const listed = await listedUnder(prefix);
+      expect(
+        listed.map(({ bucket, source, attempts, key }) => ({ bucket, source, attempts, key })),
+      ).toEqual([
+        { bucket: 'variants', source: 'media_purge', attempts: 1, key: due.variantKeys[1]! },
+      ]);
+      expect(has('media-quarantine', due.key)).toBe(false);
+      expect(has('media-originals', due.key)).toBe(false);
+      expect(has('media-variants', due.variantKeys[0]!)).toBe(false);
+      expect(has('media-variants', due.variantKeys[1]!)).toBe(true);
+      // The retry (the cms-media part) deletes it, and its row goes.
+      const ready = storage();
+      if (!ready.ok) throw new Error('expected storage');
+      const retried = await purgeCmsMedia(worker, ready.targets, {
+        onlyMediaIds: [],
+        onlyDeletionIds: listed.map((row) => row.id),
+        deleteTimeoutMs: 1_000,
+      });
+      expect([retried.retriedDeleted, retried.retryFailed]).toEqual([1, 0]);
+      expect(has('media-variants', due.variantKeys[1]!)).toBe(false);
+      expect([...(await listedUnder(prefix))]).toEqual([]);
+    } finally {
+      await owner`DELETE FROM media_object_deletions WHERE storage_key LIKE ${`${prefix}%`}`;
+    }
+  });
+
+  test('P-1393: an abandoned upload is soft-deleted and committed before its object goes; a failed delete stays listed', async () => {
+    const ttl = await uploadTtlSeconds(worker);
+    const abandoned = await asset({ status: 'quarantine', createdHoursAgo: ttl / 3600 + 30 });
+    const seen: unknown[] = [];
+    const look = async () => ({
+      status: (await state(abandoned.id))?.status,
+      listed: (await listedUnder(abandoned.key)).length,
+    });
+    try {
+      const result = await runMediaPurge(
+        {
+          storage: watchedStorage(abandoned.key, look, seen, ['upload']),
+          appEnv: 'test',
+          now: () => NOW,
+        },
+        { database: worker, logger: recordingLogger() },
+      );
+      expect(result!.deletesFailed).toBe(1);
+      expect(seen).toEqual([{ status: 'deleted', listed: 1 }]);
+      expect((await state(abandoned.id))?.status).toBe('deleted');
+      expect(has('media-quarantine', abandoned.key)).toBe(true);
+      const listed = await listedUnder(abandoned.key);
+      expect(listed.map(({ bucket, source, attempts }) => ({ bucket, source, attempts }))).toEqual([
+        { bucket: 'quarantine', source: 'media_upload_abandon', attempts: 1 },
+      ]);
+    } finally {
+      await owner`DELETE FROM media_object_deletions WHERE storage_key = ${abandoned.key}`;
+    }
   });
 
   test('a second run changes nothing (idempotent)', async () => {
@@ -479,6 +599,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
     expect(Object.keys(counted).sort()).toEqual([
       'abandoned',
       'assets',
+      'deletesFailed',
       'flagged',
       'held',
       'rawUploads',

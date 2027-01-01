@@ -13,7 +13,8 @@ import {
 } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import { AGE_CHECK_ID_DAYS_KEY, parseAgeCheckIdDays } from './age-check-id-days';
-import { ageCheckIdRetentionPart, purgeAgeCheckIds } from './age-check-ids';
+import { ageCheckIdRetentionPart, purgeAgeCheckIds, type AgeCheckIdTargets } from './age-check-ids';
+import { purgeCmsMedia } from './cms-media';
 import { releaseEvidenceAssets } from './evidence-release';
 
 // The age-check ID part of retention.purge on PostgreSQL and S3, as app_worker (P-1053; TRX-829;
@@ -131,9 +132,13 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge age-check
     quarantine: false,
   };
 
-  const purge = (scope: string[], days = 365) =>
+  const purge = (scope: string[], days = 365, over: AgeCheckIdTargets = targets) =>
     withRemoteConfigForTest({ [AGE_CHECK_ID_DAYS_KEY]: days }, () =>
-      purgeAgeCheckIds(worker, targets, { onlyRequestIds: scope, batchSize: 2 }),
+      purgeAgeCheckIds(worker, over, {
+        onlyRequestIds: scope,
+        batchSize: 2,
+        deleteTimeoutMs: 1_000,
+      }),
     );
 
   test('P-1053: a decided ID past 365 days is purged (files, asset, media_id); one inside the window and an undecided one are kept', async () => {
@@ -143,7 +148,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge age-check
     const edge = await ageCheck(364);
     const open = await ageCheck(null);
     const scope = [past, pastToo, inside, edge, open].map((c) => c.request);
-    expect(await purge(scope)).toEqual({ purged: 2, assetsReleased: 2, held: 0 });
+    expect(await purge(scope)).toEqual({ purged: 2, assetsReleased: 2, held: 0, deletesFailed: 0 });
     expect({
       past: await state(past),
       pastToo: await state(pastToo),
@@ -152,7 +157,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge age-check
       open: await state(open),
     }).toEqual({ past: GONE, pastToo: GONE, inside: KEPT, edge: KEPT, open: KEPT });
     // A second run finds nothing more.
-    expect(await purge(scope)).toEqual({ purged: 0, assetsReleased: 0, held: 0 });
+    expect(await purge(scope)).toEqual({ purged: 0, assetsReleased: 0, held: 0, deletesFailed: 0 });
   });
 
   test('P-1053: the window is retention.age_check_id_days, read when the part runs', async () => {
@@ -172,8 +177,92 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge age-check
       INSERT INTO legal_holds (scope_kind, scope_id, reason, requested_by, review_at, status)
       VALUES ('user', ${check.userId}::uuid, 'Synthetic hold for P-1053', ${admin}::uuid,
               now() + interval '30 days', 'live')`;
-    expect(await purge([check.request])).toEqual({ purged: 0, assetsReleased: 0, held: 1 });
+    expect(await purge([check.request])).toEqual({
+      purged: 0,
+      assetsReleased: 0,
+      held: 1,
+      deletesFailed: 0,
+    });
     expect(await state(check)).toEqual(KEPT);
+  });
+
+  // P-1393 (TRX-1168; 0375): the ID's files are deleted after the transaction that took it commits;
+  // a delete that fails leaves the ID taken and the file listed for the retry.
+  test('P-1393: the files are deleted only once the ID is taken and committed', async () => {
+    const check = await ageCheck(400);
+    const seen: { request: string | null; listed: number }[] = [];
+    // Each storage call first looks, from another connection, at what is committed.
+    const watching: typeof fetch = Object.assign(
+      async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        const [row] = await owner<{ media_id: string | null }[]>`
+          SELECT media_id::text AS media_id FROM age_verification_requests
+           WHERE id = ${check.request}::uuid`;
+        const listed = await owner`
+          SELECT 1 FROM media_object_deletions WHERE storage_key = ${check.key}`;
+        seen.push({ request: row!.media_id, listed: listed.length });
+        return fetch(input, init);
+      },
+      { preconnect: () => {} },
+    );
+    const watched = (bucket: string) => ({ ...target(bucket), fetch: watching });
+    const over: AgeCheckIdTargets = {
+      quarantine: watched('media-quarantine'),
+      originals: watched('media-originals'),
+      variants: watched('media-variants'),
+    };
+    expect(await purge([check.request], 365, over)).toEqual({
+      purged: 1,
+      assetsReleased: 1,
+      held: 0,
+      deletesFailed: 0,
+    });
+    // Quarantine, then originals: each after the commit, while its own row was still listed.
+    expect(seen).toEqual([
+      { request: null, listed: 2 },
+      { request: null, listed: 1 },
+    ]);
+    expect(await state(check)).toEqual(GONE);
+    expect(
+      (await owner`SELECT 1 FROM media_object_deletions WHERE storage_key = ${check.key}`).length,
+    ).toBe(0);
+  });
+
+  test('P-1393: a failed delete leaves the ID taken and its files listed; the retry deletes them', async () => {
+    const check = await ageCheck(400);
+    const unreachable = { ...target('media-quarantine'), endpoint: 'http://127.0.0.1:9' };
+    const down: AgeCheckIdTargets = {
+      quarantine: unreachable,
+      originals: unreachable,
+      variants: unreachable,
+    };
+    try {
+      expect(await purge([check.request], 365, down)).toEqual({
+        purged: 1,
+        assetsReleased: 1,
+        held: 0,
+        deletesFailed: 2,
+      });
+      const listed = await owner<
+        { id: string; bucket: string; source: string; attempts: number }[]
+      >`
+        SELECT id::text AS id, bucket, source, attempts FROM media_object_deletions
+         WHERE storage_key = ${check.key} ORDER BY bucket`;
+      expect(listed.map(({ bucket, source, attempts }) => ({ bucket, source, attempts }))).toEqual([
+        { bucket: 'evidence_originals', source: 'age_check_id_purge', attempts: 1 },
+        { bucket: 'evidence_quarantine', source: 'age_check_id_purge', attempts: 1 },
+      ]);
+      expect(await state(check)).toEqual({ ...GONE, originals: true, quarantine: true });
+      // The retry (the cms-media part) deletes both, through the evidence targets.
+      const retried = await purgeCmsMedia(worker, targets, {
+        onlyMediaIds: [],
+        onlyDeletionIds: listed.map((row) => row.id),
+        deleteTimeoutMs: 1_000,
+      });
+      expect([retried.retriedDeleted, retried.retryFailed]).toEqual([2, 0]);
+      expect(await state(check)).toEqual(GONE);
+    } finally {
+      await owner`DELETE FROM media_object_deletions WHERE storage_key = ${check.key}`;
+    }
   });
 
   test('P-1053: the evidence release keeps an asset for an age check only within its window', async () => {
@@ -209,7 +298,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge age-check
     expect(part.rules).toEqual(['age_check_id']);
     expect(
       await withRemoteConfigForTest({ [AGE_CHECK_ID_DAYS_KEY]: 365 }, () => part.run(context)),
-    ).toEqual({ purged: 1, assetsReleased: 1, held: 0 });
+    ).toEqual({ purged: 1, assetsReleased: 1, held: 0, deletesFailed: 0 });
     expect(await state(check)).toEqual(GONE);
   });
 });

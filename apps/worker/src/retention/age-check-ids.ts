@@ -1,10 +1,14 @@
-import { allowIdle, idleAllowanceMs, withWorkerTx, type Database } from '@1minitman/db';
-import { deleteObject } from '@1minitman/storage';
+import { withWorkerTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import { bounded, EVIDENCE_DELETE_TIMEOUT_MS } from '../jobs/evidence-purge';
+import {
+  deleteListedObjects,
+  listObjectDeletions,
+  r2DeleteTimeoutMs,
+  type DeletionCounts,
+  type ListedObject,
+} from '../media/object-deletions';
 import { variantKeys } from '../media/purge';
 import {
-  deleteEvidenceObject,
   evidenceTargetsOf,
   type EvidenceTargets,
   type MediaStorage,
@@ -34,11 +38,12 @@ import { rowsByRuleOf, type RetentionCounts, type RetentionPart } from './parts'
 // One request per transaction: it is claimed (`FOR UPDATE SKIP LOCKED`) and still due, its
 // `media_id` is cleared, and its asset is released the way report and appeal evidence release
 // theirs (evidence-release.ts: soft-deleted when nothing else refers to it; the media part removes
-// the row on a later run). A released asset's objects are deleted at once, from `quarantine`,
-// `originals` and `variants` (a missing object counts as deleted; each call bounded), before the
-// transaction commits, so a storage failure rolls the claim back and the ID stays for the next
-// run. An asset another record still refers to (report or appeal evidence) keeps its objects with
-// that record. Its first run also takes every ID already past the window: no data migration is
+// the row on a later run). A released asset's objects, in `quarantine`, `originals` and
+// `variants`, are listed in media_object_deletions (`age_check_id_purge`) in that transaction and
+// deleted once it commits (P-1393, TRX-1168; a missing object counts as deleted; each call bounded
+// by `vendors.r2.timeout_ms`); one that fails stays listed for the retry in the cms-media part. An
+// asset another record still refers to (report or appeal evidence) keeps its objects with that
+// record. Its first run also takes every ID already past the window: no data migration is
 // needed. Counts only, never ids.
 
 /** Requests claimed per query; the part loops until none is left. */
@@ -51,13 +56,15 @@ export interface AgeCheckIdCounts {
   assetsReleased: number;
   /** IDs due but kept by a legal hold. */
   held: number;
+  /** P-1393: object deletes that failed after commit; each stays listed for the retry. */
+  deletesFailed: number;
 }
 
 export interface AgeCheckIdOptions {
   signal?: AbortSignal;
   /** Tests only: rows per query. */
   batchSize?: number;
-  /** Tests only: the bound on one storage delete. */
+  /** Tests only: the bound on one storage delete; otherwise `vendors.r2.timeout_ms` (P-1393). */
   deleteTimeoutMs?: number;
   /** Tests only: consider these requests and no others (the suites share a database). */
   onlyRequestIds?: readonly string[];
@@ -92,53 +99,52 @@ interface Claimed {
   variants: unknown;
 }
 
-/** One request in its own transaction; answers whether its ID was taken and its asset released. */
-const purgeOne = (
+/**
+ * One request in its own transaction; answers whether its ID was taken and its asset released.
+ * The released asset's objects are deleted after that commits (P-1393).
+ */
+const purgeOne = async (
   database: Database,
   targets: AgeCheckIdTargets,
   id: string,
   due: ReturnType<typeof dueOf>,
   timeoutMs: number,
+  deletes: DeletionCounts,
   signal?: AbortSignal,
-): Promise<{ purged: boolean; released: boolean }> =>
-  withWorkerTx(database, async (tx) => {
+): Promise<{ purged: boolean; released: boolean }> => {
+  const done = await withWorkerTx(database, async (tx) => {
     const [row] = (await tx.execute(sql`
       SELECT r.media_id::text AS media_id, m.storage_key, m.variants
         FROM age_verification_requests r LEFT JOIN media_assets m ON m.id = r.media_id
        WHERE r.id = ${id}::uuid AND ${due} AND NOT ${held}
        FOR UPDATE OF r SKIP LOCKED`)) as unknown as Claimed[];
-    if (!row) return { purged: false, released: false };
+    if (!row) return { purged: false, released: false, objects: [] as ListedObject[] };
     await tx.execute(
       sql`UPDATE age_verification_requests SET media_id = NULL WHERE id = ${id}::uuid`,
     );
     const released = (await releaseEvidenceAssets(tx, [row.media_id])) > 0;
+    const objects: ListedObject[] = [];
     if (released && row.storage_key) {
-      const key = row.storage_key;
-      const remove = (target: MediaTargets[keyof MediaTargets], objectKey: string) =>
-        bounded((bound) => deleteObject(target, objectKey, { signal: bound }), timeoutMs, signal);
       // The raw query hands jsonb back as text.
       const variants: unknown =
         typeof row.variants === 'string' ? JSON.parse(row.variants) : row.variants;
-      // P-1390: the R2 deletes run back to back inside this transaction, each bounded by the run's
-      // R2 timeout; P-1393 runs them after it.
-      await allowIdle(
-        tx,
-        idleAllowanceMs(timeoutMs, 2 + variantKeys(variants).length),
-        'evidence deletes in R2',
+      // P-1258 (TRX-1032): the file itself through the evidence targets, both buckets it may be in.
+      objects.push(
+        { bucket: 'evidence_quarantine', key: row.storage_key },
+        { bucket: 'evidence_originals', key: row.storage_key },
+        ...variantKeys(variants).map((key): ListedObject => ({ bucket: 'variants', key })),
       );
-      // P-1258 (TRX-1032): the file itself with the evidence targets, both buckets it may be in.
-      const evidence = targets.evidence ?? targets;
-      for (const bucket of ['quarantine', 'originals'] as const) {
-        await bounded(
-          (bound) => deleteEvidenceObject(evidence, bucket, key, { signal: bound }),
-          timeoutMs,
-          signal,
-        );
-      }
-      for (const variant of variantKeys(variants)) await remove(targets.variants, variant);
+      await listObjectDeletions(tx, 'age_check_id_purge', objects);
     }
-    return { purged: true, released };
+    return { purged: true, released, objects };
   });
+  if (done.objects.length > 0) {
+    const result = await deleteListedObjects(database, targets, done.objects, timeoutMs, signal);
+    deletes.deleted += result.deleted;
+    deletes.failed += result.failed;
+  }
+  return { purged: done.purged, released: done.released };
+};
 
 /** Takes every due ID, batch by batch, until a batch takes nothing or the signal aborts. */
 export const purgeAgeCheckIds = async (
@@ -147,13 +153,15 @@ export const purgeAgeCheckIds = async (
   {
     signal,
     batchSize = AGE_CHECK_ID_BATCH,
-    deleteTimeoutMs = EVIDENCE_DELETE_TIMEOUT_MS,
+    deleteTimeoutMs,
     onlyRequestIds,
   }: AgeCheckIdOptions = {},
 ): Promise<AgeCheckIdCounts> => {
   const days = await readAgeCheckIdDays(database.db);
   const due = dueOf(days, uuidLiteral(onlyRequestIds));
-  const counts: AgeCheckIdCounts = { purged: 0, assetsReleased: 0, held: 0 };
+  const timeoutMs = await r2DeleteTimeoutMs(database, deleteTimeoutMs);
+  const deletes: DeletionCounts = { deleted: 0, failed: 0 };
+  const counts: AgeCheckIdCounts = { purged: 0, assetsReleased: 0, held: 0, deletesFailed: 0 };
   for (;;) {
     if (signal?.aborted) break;
     const ids = (await database.db.execute(sql`
@@ -164,7 +172,7 @@ export const purgeAgeCheckIds = async (
     let batch = 0;
     for (const { id } of ids) {
       if (signal?.aborted) break;
-      const done = await purgeOne(database, targets, id, due, deleteTimeoutMs, signal);
+      const done = await purgeOne(database, targets, id, due, timeoutMs, deletes, signal);
       if (done.purged) {
         batch += 1;
         counts.purged += 1;
@@ -178,6 +186,7 @@ export const purgeAgeCheckIds = async (
     SELECT count(*)::int AS n FROM age_verification_requests r
      WHERE ${due} AND ${held}`)) as unknown as { n: number }[];
   counts.held = Number(row?.n ?? 0);
+  counts.deletesFailed = deletes.failed;
   return counts;
 };
 
@@ -198,7 +207,7 @@ export const ageCheckIdRetentionPart = (deps: AgeCheckIdPartDeps): RetentionPart
   // The retention registry rule it enforces (1MM-DB-06 §4 "Age-check ID"; P-1053).
   rules: ['age_check_id'],
   // P-1333: the IDs cleared (`purged`), what the rule's retention means; not `assetsReleased` (the
-  // same IDs' assets, soft-deleted) or `held` (kept).
+  // same IDs' assets, soft-deleted), `held` (kept) or `deletesFailed` (objects, P-1393).
   rowsByRule: rowsByRuleOf({ age_check_id: ['purged'] }),
   owner: 'MOD-09',
   async run(context: JobContext): Promise<RetentionCounts> {

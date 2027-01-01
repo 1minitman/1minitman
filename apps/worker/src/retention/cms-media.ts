@@ -1,10 +1,18 @@
-import { allowIdle, idleAllowanceMs, withWorkerTx, type Database } from '@1minitman/db';
-import { deleteObject } from '@1minitman/storage';
+import { withWorkerTx, type Database } from '@1minitman/db';
+import type { MediaObjectDeletionBucket } from '@1minitman/db/schema';
 import { sql } from 'drizzle-orm';
 import { cmsRenditionKey } from '../jobs/cms-media-process';
-import { bounded, EVIDENCE_DELETE_TIMEOUT_MS } from '../jobs/evidence-purge';
+import { bounded } from '../jobs/evidence-purge';
+import {
+  deleteListedObjects,
+  listedObjectId,
+  listObjectDeletions,
+  r2DeleteTimeoutMs,
+  type DeletionTargets,
+  type ListedObject,
+} from '../media/object-deletions';
 import { variantKeys } from '../media/purge';
-import type { MediaStorage, MediaTargets } from '../media/settings';
+import { evidenceTargetsOf, type MediaStorage } from '../media/settings';
 import type { JobContext } from '../platform/job';
 import {
   SiteDeployPlaceholderError,
@@ -33,14 +41,17 @@ import { rowsByRuleOf, type RetentionCounts, type RetentionPart } from './parts'
 //   or a press item names it (both kept permanently).
 //
 // One item per transaction: it is claimed (`FOR UPDATE SKIP LOCKED`) and still due and not held,
-// its original and every rendition are deleted (a missing object counts as deleted; each call
-// bounded), then its row (every foreign key to it is ON DELETE SET NULL). A storage failure rolls
-// the transaction back, so the row stays for the next run. Counts only, never ids.
+// its original and every rendition are listed in media_object_deletions (`cms_media_purge`), and
+// its row goes (every foreign key to it is ON DELETE SET NULL). P-1393 (TRX-1168): the objects are
+// deleted once that commits, each bounded by `vendors.r2.timeout_ms` (a missing object counts as
+// deleted); one that fails stays listed for the retry below. No transaction is open while storage
+// or the CDN is called. Counts only, never ids.
 //
 // GAP-MOD15-34 (P-1128, TRX-902; MOD-15-OPS-01): the website's CDN copy of the item is purged too,
-// by the prefix siteMediaPrefix(id), after the storage deletes and before the row goes. The
-// placeholder deployer (no CDN copy exists without OPS-01) skips it; an unavailable or refusing
-// host throws, which rolls the item's transaction back, so it waits for the next run.
+// by the prefix siteMediaPrefix(id), before the item's transaction (P-1393; a purge only drops
+// cached copies, so one made for an item that then stays costs a refetch). The placeholder deployer
+// (no CDN copy exists without OPS-01) skips it; an unavailable or refusing host throws before the
+// row is touched, so the item waits for the next run.
 //
 // GAP-MOD15-33 (P-1180, TRX-954): a third cohort, abandoned uploads. An item still `uploading`
 // (its upload URL was issued, the complete check never passed) or `rejected` (the complete check
@@ -120,13 +131,15 @@ export interface CmsMediaCounts {
   retriedDeleted: number;
   /** P-1394: listed objects whose delete failed again this run (their attempts counted). */
   retryFailed: number;
+  /** P-1393: this run's own object deletes that failed after commit; listed for the retry. */
+  deletesFailed: number;
 }
 
 export interface CmsMediaOptions {
   signal?: AbortSignal;
   /** Tests only: rows per query. */
   batchSize?: number;
-  /** Tests only: the bound on one storage delete. */
+  /** Tests only: the bound on one storage delete; otherwise `vendors.r2.timeout_ms` (P-1393). */
   deleteTimeoutMs?: number;
   /** Tests only: consider these library items and no others (the suites share a database). */
   onlyMediaIds?: readonly string[];
@@ -236,66 +249,76 @@ interface Claimed {
   cohort: Cohort;
 }
 
-/** One item in its own transaction; answers which cohort it was purged in, or null. */
-const purgeOne = (
+/**
+ * One item; answers which cohort it was purged in, or null. The CDN copy is purged first, with no
+ * transaction open; then the item's transaction lists its objects and drops the row; then, once
+ * that has committed, the objects are deleted.
+ */
+const purgeOne = async (
   database: Database,
-  targets: MediaTargets,
+  targets: DeletionTargets,
   id: string,
   selectors: Selectors,
   timeoutMs: number,
+  failed: Set<string>,
   signal?: AbortSignal,
   site?: SiteDeployer,
-): Promise<Cohort | null> =>
-  withWorkerTx(database, async (tx) => {
-    const [row] = (await tx.execute(sql`
-      SELECT m.storage_key, m.renditions,
-             CASE WHEN ${selectors.withdrawn} THEN 'withdrawn'
-                  WHEN ${selectors.abandoned} THEN 'abandoned'
-                  ELSE 'archived' END AS cohort
-        FROM media_library m
-       WHERE m.id = ${id}::uuid AND ${selectors.scope}
-         AND (${selectors.withdrawn} OR ${selectors.archived} OR ${selectors.abandoned})
-       FOR UPDATE OF m SKIP LOCKED`)) as unknown as Claimed[];
+): Promise<Cohort | null> => {
+  const due = (lock: ReturnType<typeof sql>) => sql`
+    SELECT m.storage_key, m.renditions,
+           CASE WHEN ${selectors.withdrawn} THEN 'withdrawn'
+                WHEN ${selectors.abandoned} THEN 'abandoned'
+                ELSE 'archived' END AS cohort
+      FROM media_library m
+     WHERE m.id = ${id}::uuid AND ${selectors.scope}
+       AND (${selectors.withdrawn} OR ${selectors.archived} OR ${selectors.abandoned})
+     ${lock}`;
+  const [seen] = (await database.db.execute(due(sql``))) as unknown as Claimed[];
+  if (!seen) return null;
+  // An abandoned upload was never ready, so never published: no CDN copy to purge.
+  const cdnPurged = Boolean(site) && seen.cohort !== 'abandoned';
+  if (site && cdnPurged) {
+    try {
+      await bounded(
+        (bound) => site.purge({ prefixes: [siteMediaPrefix(id)] }, bound),
+        timeoutMs,
+        signal,
+      );
+    } catch (error) {
+      // No CDN copy exists while the deployer is a placeholder; anything else keeps the row.
+      if (!(error instanceof SiteDeployPlaceholderError)) throw error;
+    }
+  }
+  const claimed = await withWorkerTx(database, async (tx) => {
+    const [row] = (await tx.execute(due(sql`FOR UPDATE OF m SKIP LOCKED`))) as unknown as Claimed[];
     if (!row) return null;
-    const remove = (target: MediaTargets[keyof MediaTargets], objectKey: string) =>
-      bounded((bound) => deleteObject(target, objectKey, { signal: bound }), timeoutMs, signal);
-    await remove(targets.quarantine, row.storage_key);
+    // Became due in a cohort whose CDN copy was not purged: left for the next run.
+    if (site && row.cohort !== 'abandoned' && !cdnPurged) return null;
     // The raw query hands jsonb back as text.
     const renditions: unknown =
       typeof row.renditions === 'string' ? JSON.parse(row.renditions) : row.renditions;
-    // P-1390: the R2 deletes and the CDN purge run back to back inside this transaction, each
-    // bounded by the run's R2 timeout; P-1393 runs them after it.
-    await allowIdle(
-      tx,
-      idleAllowanceMs(timeoutMs, 2 + variantKeys(renditions).length),
-      'R2 deletes and CDN purge',
-    );
-    for (const key of variantKeys(renditions)) await remove(targets.variants, key);
-    // An abandoned upload was never ready, so never published: no CDN copy to purge.
-    if (site && row.cohort !== 'abandoned') {
-      try {
-        await bounded(
-          (bound) => site.purge({ prefixes: [siteMediaPrefix(id)] }, bound),
-          timeoutMs,
-          signal,
-        );
-      } catch (error) {
-        // No CDN copy exists while the deployer is a placeholder; anything else keeps the row.
-        if (!(error instanceof SiteDeployPlaceholderError)) throw error;
-      }
-    }
+    const objects: ListedObject[] = [
+      { bucket: 'quarantine', key: row.storage_key },
+      ...variantKeys(renditions).map((key): ListedObject => ({ bucket: 'variants', key })),
+    ];
+    await listObjectDeletions(tx, 'cms_media_purge', objects);
     await tx.execute(sql`DELETE FROM media_library WHERE id = ${id}::uuid`);
-    return row.cohort;
+    return { cohort: row.cohort, objects };
   });
+  if (!claimed) return null;
+  const done = await deleteListedObjects(database, targets, claimed.objects, timeoutMs, signal);
+  for (const object of done.failedObjects) failed.add(listedObjectId(object));
+  return claimed.cohort;
+};
 
 /** Purges every due item, batch by batch, until a batch purges nothing or the signal aborts. */
 export const purgeCmsMedia = async (
   database: Database,
-  targets: MediaTargets,
+  targets: DeletionTargets,
   {
     signal,
     batchSize = CMS_MEDIA_BATCH,
-    deleteTimeoutMs = EVIDENCE_DELETE_TIMEOUT_MS,
+    deleteTimeoutMs,
     onlyMediaIds,
     onlyDeletionIds,
     site,
@@ -305,6 +328,9 @@ export const purgeCmsMedia = async (
     await readKey(database, STORY_WITHDRAWN_MEDIA_HOURS_KEY),
   );
   const days = parseCmsArchivedMediaDays(await readKey(database, CMS_ARCHIVED_MEDIA_DAYS_KEY));
+  const timeoutMs = await r2DeleteTimeoutMs(database, deleteTimeoutMs);
+  // This run's own failed deletes: listed for the retry, but not tried again in the same run.
+  const failed = new Set<string>();
   const ids = uuidLiteral(onlyMediaIds);
   const scope = sql`(${ids}::uuid[] IS NULL OR m.id = ANY (${ids}::uuid[]))`;
   const selectors: Selectors = {
@@ -323,6 +349,7 @@ export const purgeCmsMedia = async (
     keptAttached: 0,
     retriedDeleted: 0,
     retryFailed: 0,
+    deletesFailed: 0,
   };
 
   // A withdrawn story's photo stage 1 left unarchived is archived first, due or not, so it is no
@@ -352,7 +379,8 @@ export const purgeCmsMedia = async (
         targets,
         id,
         selectors,
-        deleteTimeoutMs,
+        timeoutMs,
+        failed,
         signal,
         site,
       );
@@ -364,11 +392,13 @@ export const purgeCmsMedia = async (
     // Every row was taken by another run or stopped being due: leave the rest to it.
     if (batch === 0 || due.length < batchSize) break;
   }
+  counts.deletesFailed = failed.size;
 
   // P-1394 (0373, TRX-1169): objects whose delete failed after their row's transaction (a story
-  // photo unpromoted in the console) are tried again, one at a time and each bounded; a deleted one
-  // (a missing object counts) loses its row, a failed one counts an attempt. No transaction is open
-  // while storage is called. ops.checks alerts while one has failed three times or more.
+  // photo unpromoted in the console; since P-1393 every worker purge's too, this run's own
+  // included) are tried again, one at a time and each bounded; a deleted one (a missing object
+  // counts) loses its row, a failed one counts an attempt. No transaction is open while storage is
+  // called. ops.checks alerts while one has failed three times or more.
   const deletionScope =
     onlyMediaIds && !onlyDeletionIds
       ? sql`false`
@@ -376,34 +406,24 @@ export const purgeCmsMedia = async (
         ? sql`d.id = ANY (${uuidLiteral(onlyDeletionIds)}::uuid[])`
         : sql`true`;
   const listed = (await database.db.execute(sql`
-    SELECT d.id::text AS id, d.bucket, d.storage_key FROM media_object_deletions d
+    SELECT d.bucket, d.storage_key FROM media_object_deletions d
      WHERE ${deletionScope}
      ORDER BY d.last_attempt_at NULLS FIRST, d.requested_at, d.id
      LIMIT ${batchSize}`)) as unknown as {
-    id: string;
-    bucket: keyof MediaTargets;
+    bucket: MediaObjectDeletionBucket;
     storage_key: string;
   }[];
-  for (const object of listed) {
-    if (signal?.aborted) break;
-    try {
-      await bounded(
-        (bound) => deleteObject(targets[object.bucket], object.storage_key, { signal: bound }),
-        deleteTimeoutMs,
-        signal,
-      );
-      await database.db.execute(
-        sql`DELETE FROM media_object_deletions WHERE id = ${object.id}::uuid`,
-      );
-      counts.retriedDeleted += 1;
-    } catch {
-      await database.db.execute(sql`
-        UPDATE media_object_deletions
-           SET attempts = attempts + 1, last_attempt_at = now()
-         WHERE id = ${object.id}::uuid`);
-      counts.retryFailed += 1;
-    }
-  }
+  const retried = await deleteListedObjects(
+    database,
+    targets,
+    listed
+      .map((row): ListedObject => ({ bucket: row.bucket, key: row.storage_key }))
+      .filter((object) => !failed.has(listedObjectId(object))),
+    timeoutMs,
+    signal,
+  );
+  counts.retriedDeleted = retried.deleted;
+  counts.retryFailed = retried.failed;
 
   const [row] = (await database.db.execute(sql`
     SELECT count(*) FILTER (WHERE ${withdrawnDue(hours)} AND ${HELD})::int AS held,
@@ -442,7 +462,8 @@ export const cmsArchivedMediaPart = (deps: CmsMediaPartDeps): RetentionPart => (
   // The retention registry rule it enforces (P-1070, TRX-846; DB-06 silent).
   rules: ['cms_archived_media'],
   // P-1333: items deleted in each cohort; not `archived` (archived, not deleted), `held`,
-  // `keptLive` or `keptAttached` (kept).
+  // `keptLive` or `keptAttached` (kept), nor the objects (`retriedDeleted`, `retryFailed`,
+  // `deletesFailed`).
   rowsByRule: rowsByRuleOf({
     cms_archived_media: ['purgedWithdrawn', 'purgedArchived', 'purgedAbandoned'],
   }),
@@ -461,7 +482,10 @@ export const cmsArchivedMediaPart = (deps: CmsMediaPartDeps): RetentionPart => (
       );
     }
     const site = deps.site ? await deps.site(context.database) : undefined;
-    const counts = await purgeCmsMedia(context.database, storage.targets, {
+    // P-1393: evidence files listed by the media and age-check ID parts go through the evidence
+    // targets.
+    const targets = { ...storage.targets, evidence: evidenceTargetsOf(storage) };
+    const counts = await purgeCmsMedia(context.database, targets, {
       ...deps.options,
       ...(site ? { site } : {}),
       ...(context.signal ? { signal: context.signal } : {}),

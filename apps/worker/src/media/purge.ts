@@ -1,24 +1,22 @@
-import { allowIdle, withWorkerTx, type Database } from '@1minitman/db';
-import { deleteObject } from '@1minitman/storage';
+import { withWorkerTx, type Database } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { readWholeSetting } from '../config/settings';
 import { PROCESSED_KIND_LIST, releaseRawUpload } from '../jobs/media-process';
 import type { Logger } from '../platform/logger';
 import { rowsByRuleOf, type RetentionCounts, type RetentionPart } from '../retention/parts';
 import {
-  deleteEvidenceObject,
+  deleteListedObjects,
+  listObjectDeletions,
+  r2DeleteTimeoutMs,
+  type DeletionCounts,
+  type ListedObject,
+} from './object-deletions';
+import {
   evidenceTargetsOf,
   type EvidenceTargets,
   type MediaStorage,
   type MediaTargets,
 } from './settings';
-
-/**
- * P-1390: the purges delete their objects from R2 inside the transaction that holds the row, and
- * those deletes have no timeout of their own: only the job's expiry (pg-boss's default, 15 minutes)
- * bounds them. P-1393 deletes the objects after the row's transaction instead.
- */
-const PURGE_DELETES_IDLE_MS = 15 * 60_000;
 
 // The media part of `retention.purge` (MOD-04-WRK-02, TRX-207; MOD-04 plan §3.1, §4.2;
 // [TR §16.1]): soft-deleted media past `purge_after`, and prompt answers removed more than 30 days
@@ -159,52 +157,60 @@ export const purgeTargetsOf = (storage: {
 }): PurgeTargets => ({ ...storage.targets, evidence: evidenceTargetsOf(storage) });
 
 /**
+ * The objects an asset names: its upload in quarantine, its original (an evidence file's through
+ * the evidence targets, P-1258) and every rendition.
+ */
+const assetObjects = (row: AssetRow): ListedObject[] => {
+  // The raw query hands jsonb back as text.
+  const variants: unknown =
+    typeof row.variants === 'string' ? JSON.parse(row.variants) : row.variants;
+  return [
+    { bucket: 'quarantine', key: row.storage_key },
+    { bucket: row.kind === 'evidence' ? 'evidence_originals' : 'originals', key: row.storage_key },
+    ...variantKeys(variants).map((key): ListedObject => ({ bucket: 'variants', key })),
+  ];
+};
+
+/**
  * One asset, in its own transaction: the row is claimed (`FOR UPDATE SKIP LOCKED`) and still due,
- * then its objects are deleted, then the row. A restore waits on the lock and then finds no row; an
- * object delete that fails rolls the claim back, so the row and the rest of its objects stay for the
- * next run. Answers whether the asset was purged.
+ * its objects are listed (`media_purge`), and the row goes. A restore waits on the lock and then
+ * finds no row. P-1393 (TRX-1168): the objects are deleted once that commits, each bounded by
+ * `timeoutMs`; one that fails stays listed for the retry. Answers whether the asset was purged.
  */
 const purgeAsset = async (
   database: Database,
   targets: PurgeTargets,
   id: string,
   due: SQL,
+  timeoutMs: number,
+  deletes: DeletionCounts,
   signal?: AbortSignal,
-): Promise<boolean> =>
-  withWorkerTx(database, async (tx) => {
+): Promise<boolean> => {
+  const objects = await withWorkerTx(database, async (tx) => {
     const [row] = (await tx.execute(sql`
       SELECT m.id::text AS id, m.storage_key, m.variants, m.kind::text AS kind FROM media_assets m
        WHERE m.id = ${id}::uuid AND ${due} AND ${notHeld}
        FOR UPDATE SKIP LOCKED`)) as unknown as AssetRow[];
-    if (!row) return false;
-    const options = signal ? { signal } : {};
-    await allowIdle(tx, PURGE_DELETES_IDLE_MS, 'R2 deletes before the row goes');
-    await deleteObject(targets.quarantine, row.storage_key, options);
-    if (row.kind === 'evidence') {
-      await deleteEvidenceObject(
-        targets.evidence ?? targets,
-        'originals',
-        row.storage_key,
-        options,
-      );
-    } else {
-      await deleteObject(targets.originals, row.storage_key, options);
-    }
-    // The raw query hands jsonb back as text.
-    const variants: unknown =
-      typeof row.variants === 'string' ? JSON.parse(row.variants) : row.variants;
-    for (const key of variantKeys(variants)) {
-      await deleteObject(targets.variants, key, options);
-    }
+    if (!row) return null;
+    const listed = assetObjects(row);
+    await listObjectDeletions(tx, 'media_purge', listed);
     await tx.execute(sql`DELETE FROM media_assets WHERE id = ${id}::uuid`);
-    return true;
+    return listed;
   });
+  if (!objects) return false;
+  const done = await deleteListedObjects(database, targets, objects, timeoutMs, signal);
+  deletes.deleted += done.deleted;
+  deletes.failed += done.failed;
+  return true;
+};
 
 /** Purges every due asset, batch by batch; stops when a batch purges nothing. */
 const purgeAssets = async (
   database: Database,
   targets: PurgeTargets,
   due: SQL,
+  timeoutMs: number,
+  deletes: DeletionCounts,
   signal?: AbortSignal,
 ) => {
   let purged = 0;
@@ -219,7 +225,7 @@ const purgeAssets = async (
     let batch = 0;
     for (const { id } of ids) {
       if (signal?.aborted) break;
-      if (await purgeAsset(database, targets, id, due, signal)) batch += 1;
+      if (await purgeAsset(database, targets, id, due, timeoutMs, deletes, signal)) batch += 1;
     }
     purged += batch;
     // Every row was taken by another run or stopped being due: leave the rest to it.
@@ -250,9 +256,10 @@ export const softDeleteDays = async (database: Database): Promise<number> => {
 
 /**
  * Uploads never completed: still `quarantine` (completing moves an asset to `processing`) and
- * created before the cutoff. Each is claimed in its own transaction, its quarantine object
- * deleted, then the row soft-deleted (`deleted`, `purge_after` 30 days on), which frees its place
- * under the cap; the soft-deleted pass removes the row later.
+ * created before the cutoff. Each is claimed in its own transaction, its quarantine object listed
+ * (`media_upload_abandon`) and the row soft-deleted (`deleted`, `purge_after` 30 days on), which
+ * frees its place under the cap; the soft-deleted pass removes the row later. P-1393: the object is
+ * deleted once that commits; one that fails stays listed for the retry.
  */
 const abandonUploads = async (
   database: Database,
@@ -260,6 +267,8 @@ const abandonUploads = async (
   now: Date,
   cutoff: Date,
   days: number,
+  timeoutMs: number,
+  deletes: DeletionCounts,
   signal?: AbortSignal,
 ) => {
   const due = sql`m.status = 'quarantine' AND m.deleted_at IS NULL AND m.created_at < ${cutoff.toISOString()}::timestamptz`;
@@ -275,22 +284,26 @@ const abandonUploads = async (
     let batch = 0;
     for (const { id } of ids) {
       if (signal?.aborted) break;
-      const done = await withWorkerTx(database, async (tx) => {
+      const objects = await withWorkerTx(database, async (tx) => {
         const [row] = (await tx.execute(sql`
           SELECT m.storage_key FROM media_assets m
            WHERE m.id = ${id}::uuid AND ${due} AND ${notHeld}
            FOR UPDATE SKIP LOCKED`)) as unknown as { storage_key: string }[];
-        if (!row) return false;
-        await allowIdle(tx, PURGE_DELETES_IDLE_MS, 'R2 delete before the row changes');
-        await deleteObject(targets.quarantine, row.storage_key, signal ? { signal } : {});
+        if (!row) return null;
+        const listed: ListedObject[] = [{ bucket: 'quarantine', key: row.storage_key }];
+        await listObjectDeletions(tx, 'media_upload_abandon', listed);
         await tx.execute(sql`
           UPDATE media_assets
              SET status = 'deleted', deleted_at = ${now.toISOString()}::timestamptz,
                  purge_after = ${new Date(now.getTime() + days * DAY_MS).toISOString()}::timestamptz
            WHERE id = ${id}::uuid`);
-        return true;
+        return listed;
       });
-      if (done) batch += 1;
+      if (!objects) continue;
+      const done = await deleteListedObjects(database, targets, objects, timeoutMs, signal);
+      deletes.deleted += done.deleted;
+      deletes.failed += done.failed;
+      batch += 1;
     }
     abandoned += batch;
     if (batch === 0) break;
@@ -368,9 +381,9 @@ export const sweepRawUploads = async (
 /**
  * One member's soft-deleted media, object by object (erasure.run, MOD-16-WRK-02 part two, P-0697):
  * the same claim, evidence and legal-hold checks as the retention pass, immediately before each
- * object goes. Answers the assets purged.
+ * row goes; its objects after (P-1393). Answers the assets purged.
  */
-export const purgeMemberMedia = (
+export const purgeMemberMedia = async (
   database: Database,
   targets: PurgeTargets,
   memberId: string,
@@ -380,6 +393,8 @@ export const purgeMemberMedia = (
     database,
     targets,
     sql`m.user_id = ${memberId}::uuid AND m.deleted_at IS NOT NULL`,
+    await r2DeleteTimeoutMs(database),
+    { deleted: 0, failed: 0 },
     signal,
   );
 
@@ -400,6 +415,11 @@ export interface MediaPurgeResult {
   voiceAnswers: number;
   removedAnswers: number;
   held: number;
+  /**
+   * P-1393: object deletes that failed after their row's transaction; each stays listed in
+   * media_object_deletions for the retry.
+   */
+  deletesFailed: number;
 }
 
 /**
@@ -426,26 +446,49 @@ export const runMediaPurge = async (
   const ttl = await uploadTtlSeconds(database);
   const marginHours = await readWholeSetting(database, ABANDON_MARGIN_SETTING);
   const abandonCutoff = new Date(now.getTime() - ttl * 1000 - marginHours * 60 * 60 * 1000);
+  const timeoutMs = await r2DeleteTimeoutMs(database);
+  const deletes: DeletionCounts = { deleted: 0, failed: 0 };
+  const targets = purgeTargetsOf(storage);
   const abandoned = await abandonUploads(
     database,
     storage.targets,
     now,
     abandonCutoff,
     await softDeleteDays(database),
+    timeoutMs,
+    deletes,
     signal,
   );
-  const assets = await purgeAssets(database, purgeTargetsOf(storage), softDeletedDue(now), signal);
-  const flagged = await purgeAssets(database, purgeTargetsOf(storage), flaggedDue(now), signal);
+  const assets = await purgeAssets(
+    database,
+    targets,
+    softDeletedDue(now),
+    timeoutMs,
+    deletes,
+    signal,
+  );
+  const flagged = await purgeAssets(database, targets, flaggedDue(now), timeoutMs, deletes, signal);
   const rawUploads = await sweepRawUploads(database, storage.targets, signal);
   const voiceAnswers = await purgeAssets(
     database,
-    purgeTargetsOf(storage),
+    targets,
     removedVoiceDue(cutoff),
+    timeoutMs,
+    deletes,
     signal,
   );
   const removedAnswers = await purgeRemovedAnswers(database, cutoff, signal);
   const held = await countHeld(database, now, cutoff);
-  return { abandoned, assets, flagged, rawUploads, voiceAnswers, removedAnswers, held };
+  return {
+    abandoned,
+    assets,
+    flagged,
+    rawUploads,
+    voiceAnswers,
+    removedAnswers,
+    held,
+    deletesFailed: deletes.failed,
+  };
 };
 
 /** The part `retention.purge` runs (MOD-04's; MOD-16-WRK-03 adds the others). */
@@ -461,6 +504,7 @@ export const mediaRetentionPart = (deps: MediaPurgeDeps): RetentionPart => ({
   },
   // P-1333: only soft-deleted assets past `purge_after` (`assets`). Not `flagged` (purged under a
   // `purge_reason`, not a soft delete), `voiceAnswers` / `removedAnswers` (removed prompt answers),
-  // `rawUploads` (objects only), `abandoned` (soft-deleted, not deleted) or `held` (kept).
+  // `rawUploads` (objects only), `abandoned` (soft-deleted, not deleted), `held` (kept) or
+  // `deletesFailed` (objects left listed for the retry, P-1393).
   rowsByRule: rowsByRuleOf({ media_soft_deleted: ['assets'] }),
 });
