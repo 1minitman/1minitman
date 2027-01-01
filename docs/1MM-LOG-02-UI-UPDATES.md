@@ -256,8 +256,8 @@ By screen id from the UI inventory, in flow order.
 - **UI part:** Screen LG4 "Trusted contacts" [INV LG4]. Element: the add-contact form (today name and phone only, plus "Choose from my contacts").
 - **Change:** Add to the add-contact form: an optional **Relationship** field, and a **channel** choice between SMS and WhatsApp for how the contact is reached. Keep "Choose from my contacts" as a picker that returns one contact; add one line of text saying the address book is never uploaded.
 - **Why:** Columns `trusted_contacts.channel` and `trusted_contacts.relationship` exist and the admin safety desk (A15) shows the relationship [SQL], [DDR A57], but LG4 has no input for either. The contact picker needs the `expo-contacts` library, which is proposed as an addition to the stack in [1MM-LOG-03](1MM-LOG-03-TECHNICAL-REFERENCE-EXTENSIONS.md) together with the consent record written when a contact is added.
-- **Blocks:** `MOD-13-API-05`; `MOD-13-MOB-01` (H2, LG4, LG5 preview)
-- **Priority:** Blocks an API gate
+- **Blocks:** `MOD-13-MOB-01` (H2, LG4, LG5 preview). `MOD-13-API-05` is no longer blocked: the add body takes `channel` and `relationship`, and P-1283 writes the contact-consent record (P-1430)
+- **Priority:** Blocks a client task
 - **Status:** Open
 
 ### UIU-015 · H1B · Chat with support: satisfaction rating after "solved"

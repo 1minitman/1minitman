@@ -310,7 +310,7 @@ export const publicShareRoute = createRoute({
   tags: ['Website'],
   summary: 'The trusted contact’s page (LG5)',
   description:
-    'No login: the token is the key, and only its SHA-256 hash is looked up (rule 16), through `meetup_share_view()` (0142). Exactly what that function returns: the time, the place and the match’s verified card; after a missed check-in also the member’s number and the coarse area (two decimals, about 1 km). One 404 for an unknown, expired or revoked token (rule 19); `Cache-Control: no-store`. A view is counted by `meetup_share_viewed()`. The emergency number waits for GAP-MOD13-14. 503 `dependency_unavailable` while the page service is not configured (GAP-MOD13-24).',
+    'No login: the token is the key, and only its SHA-256 hash is looked up (rule 16), through `meetup_share_view()` (0142). Exactly what that function returns: the time, the place and the match’s verified card; after a missed check-in also the member’s number and the coarse area (two decimals, about 1 km). One 404 for an unknown, expired or revoked token (rule 19); `Cache-Control: no-store`. A view is counted by `meetup_share_viewed()`. Since 0365 (P-1366, rule 21), whatever the check-in state: the emergency number of the venue’s country (the member’s when the venue has none) from `countries`, that country’s code and whether the number is verified; null when there is none. 503 `dependency_unavailable` while the page service is not configured (GAP-MOD13-24).',
   security: NO_AUTH,
   [RATE_LIMIT_POLICY_EXTENSION]: 'share.read',
   request: { params: ShareTokenParamsSchema },
