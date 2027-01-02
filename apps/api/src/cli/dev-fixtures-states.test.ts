@@ -367,4 +367,17 @@ describe.skipIf(!ready)('dev-fixtures P-0997 states on PostgreSQL', () => {
        WHERE u.email = ${own}`;
     expect([...rows]).toEqual([{ action: 'warn', actor: 'system', status: 'active' }]);
   });
+
+  test('P-1438 --age-check: one open age check, due in a week, the account unchanged', async () => {
+    const own = `age.member.${run}@example.test`;
+    const { io, err } = capture();
+    const argv = ['--member', own, '--partner', partner, '--age-check'];
+    expect(await runDevFixtures(argv, source, io)).toBe(0);
+    expect(err.join('\n')).toContain('age check: open');
+    const rows = await owner<{ status: string; due: boolean; account: string }[]>`
+      SELECT a.status, a.due_at > now() + interval '6 days' AS due, u.status::text AS account
+        FROM age_verification_requests a JOIN users u ON u.id = a.user_id
+       WHERE u.email = ${own}`;
+    expect([...rows]).toEqual([{ status: 'open', due: true, account: 'active' }]);
+  });
 });

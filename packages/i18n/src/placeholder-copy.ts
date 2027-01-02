@@ -667,6 +667,23 @@ export const PLACEHOLDER_COPY = {
   'settings.introTime.standard': 'GAP-MOD03-121',
   'settings.introTime.extended': 'GAP-MOD03-121',
   'settings.introTime.untimed': 'GAP-MOD03-121',
+  // GAP-MOD09-104: 16 (P-1438, the age check's ID screen, its AS1/H6 row and banner, and the line on what happens to the ID)
+  'ageCheck.title': 'GAP-MOD09-104',
+  'ageCheck.why': 'GAP-MOD09-104',
+  'ageCheck.due': 'GAP-MOD09-104',
+  'ageCheck.handling': 'GAP-MOD09-104',
+  'ageCheck.camera': 'GAP-MOD09-104',
+  'ageCheck.library': 'GAP-MOD09-104',
+  'ageCheck.sending': 'GAP-MOD09-104',
+  'ageCheck.sent': 'GAP-MOD09-104',
+  'ageCheck.passed': 'GAP-MOD09-104',
+  'ageCheck.failed': 'GAP-MOD09-104',
+  'ageCheck.expired': 'GAP-MOD09-104',
+  'ageCheck.unavailable': 'GAP-MOD09-104',
+  'ageCheck.notReady': 'GAP-MOD09-104',
+  'ageCheck.row': 'GAP-MOD09-104',
+  'ageCheck.banner': 'GAP-MOD09-104',
+  'ageCheck.cancel': 'GAP-MOD09-104',
   // GAP-MOD09-102: 9 (P-1437, AS1's warnings: the warnings title, a general line, the date, appeal, the appeal form's words, window closed, the home banner)
   'as1.title.warning': 'GAP-MOD09-102',
   'as1.warnings.title': 'GAP-MOD09-102',
@@ -778,5 +795,7 @@ export type PlaceholderGap =
   | 'GAP-MOD16-70'
   // P-1434: D15 plans, raised by mobile-agent (coordinator's ruling) on 2 Jan 2027.
   | 'GAP-MOD10-128'
+  // P-1438: the age check's ID, raised by mobile-agent (coordinator's ruling) on 2 Jan 2027.
+  | 'GAP-MOD09-104'
   // P-1437: AS1's warnings, raised by mobile-agent (coordinator's ruling) on 2 Jan 2027.
   | 'GAP-MOD09-102';

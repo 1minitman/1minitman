@@ -85,6 +85,7 @@ import ns_admin_validation from './admin/validation.json';
 import ns_admin_vendors from './admin/vendors.json';
 import ns_admin_versions from './admin/versions.json';
 import ns_admin_webhooks from './admin/webhooks.json';
+import ns_ageCheck from './ageCheck.json';
 import ns_age_check from './age_check.json';
 import ns_app from './app.json';
 import ns_as1 from './as1.json';
@@ -299,6 +300,7 @@ const en = {
   ...ns_admin_vendors,
   ...ns_admin_versions,
   ...ns_admin_webhooks,
+  ...ns_ageCheck,
   ...ns_age_check,
   ...ns_app,
   ...ns_as1,
