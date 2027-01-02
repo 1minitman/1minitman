@@ -686,6 +686,45 @@ export const PLACEHOLDER_COPY = {
   'as1.warning.send': 'GAP-MOD09-102',
   'as1.warning.closed': 'GAP-MOD09-102',
   'as1.warning.banner': 'GAP-MOD09-102',
+  // GAP-MOD16-42: 38 (P-1439, LG6 privacy and data: row titles, the sensitive consent sheet and withdraw confirm, the consent history and its kind labels)
+  'lg6.title': 'GAP-MOD16-42',
+  'lg6.sensitive': 'GAP-MOD16-42',
+  'lg6.sensitiveHint': 'GAP-MOD16-42',
+  'lg6.on.title': 'GAP-MOD16-42',
+  'lg6.on.purpose': 'GAP-MOD16-42',
+  'lg6.on.version': 'GAP-MOD16-42',
+  'lg6.on.policy': 'GAP-MOD16-42',
+  'lg6.on.agree': 'GAP-MOD16-42',
+  'lg6.on.cancel': 'GAP-MOD16-42',
+  'lg6.off.title': 'GAP-MOD16-42',
+  'lg6.off.body': 'GAP-MOD16-42',
+  'lg6.off.bodyNoDate': 'GAP-MOD16-42',
+  'lg6.off.confirm': 'GAP-MOD16-42',
+  'lg6.off.cancel': 'GAP-MOD16-42',
+  'lg6.history': 'GAP-MOD16-42',
+  'lg6.history.empty': 'GAP-MOD16-42',
+  'lg6.action.granted': 'GAP-MOD16-42',
+  'lg6.action.withdrawn': 'GAP-MOD16-42',
+  'lg6.history.line': 'GAP-MOD16-42',
+  'lg6.history.more': 'GAP-MOD16-42',
+  'lg6.sessions': 'GAP-MOD16-42',
+  'lg6.dpo': 'GAP-MOD16-42',
+  'lg6.policy': 'GAP-MOD16-42',
+  'lg6.terms': 'GAP-MOD16-42',
+  'lg6.kind.age_18': 'GAP-MOD16-42',
+  'lg6.kind.terms': 'GAP-MOD16-42',
+  'lg6.kind.privacy': 'GAP-MOD16-42',
+  'lg6.kind.guidelines': 'GAP-MOD16-42',
+  'lg6.kind.biometric': 'GAP-MOD16-42',
+  'lg6.kind.genotype': 'GAP-MOD16-42',
+  'lg6.kind.faith': 'GAP-MOD16-42',
+  'lg6.kind.marketing': 'GAP-MOD16-42',
+  'lg6.kind.research': 'GAP-MOD16-42',
+  'lg6.kind.location': 'GAP-MOD16-42',
+  'lg6.kind.push': 'GAP-MOD16-42',
+  'lg6.kind.analytics': 'GAP-MOD16-42',
+  'lg6.kind.cross_border_safety': 'GAP-MOD16-42',
+  'lg6.kind.trusted_contact': 'GAP-MOD16-42',
   // GAP-MOD10-128: 11 (P-1434, D15 plans: title, current plan, price at checkout, renews line, top plan, verification first, Continue, Billing; P-1436, the upsell buttons: See plans, Get Premium, Get Gold)
   'd15.title': 'GAP-MOD10-128',
   'd15.current': 'GAP-MOD10-128',
@@ -816,5 +855,7 @@ export type PlaceholderGap =
   | 'GAP-MOD16-70'
   // P-1434: D15 plans, raised by mobile-agent (coordinator's ruling) on 2 Jan 2027.
   | 'GAP-MOD10-128'
+  // P-1439: LG6's words, under the export keys' gap (api-coordinator, 2 Jan 2027).
+  | 'GAP-MOD16-42'
   // P-1437: AS1's warnings, raised by mobile-agent (coordinator's ruling) on 2 Jan 2027.
   | 'GAP-MOD09-102';

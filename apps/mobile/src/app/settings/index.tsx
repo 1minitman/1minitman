@@ -2,10 +2,11 @@ import type { MemberSettingsUpdate } from '@1minitman/contracts';
 import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, type Href } from 'expo-router';
-import { useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, Switch, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
+import { Row, Section, SwitchRow } from '@/components/settings/rows';
 import { ErrorText } from '@/components/feedback';
 import { securityCalls, SESSIONS_KEY } from '@/lib/auth/security';
 import { session } from '@/lib/auth/session';
@@ -49,7 +50,7 @@ const INTRO_TIMES = ['standard', 'extended', 'untimed'] as const;
  * appearance. Each switch saves at once through `PUT /v1/me/settings` and goes back if refused.
  * A row whose screen is not built opens nothing (`SETTINGS_LINKS`); a row with neither a screen nor
  * a value is not shown. Hidden until their APIs land (GAP-MOD03-104): DISCOVERY, NOTIFICATIONS,
- * read receipts, incognito, trusted contacts, and privacy and data. DELETE ACCOUNT (P-1433) is the
+ * read receipts, incognito and trusted contacts; privacy and data opens LG6 (P-1439). DELETE ACCOUNT (P-1433) is the
  * last row, shown while `GET /v1/me/account-status` lists `delete`; it opens AS2.
  * ACCESSIBILITY (P-1308): the 1-Minute Intro length the member needs (STD-03 §7.4 rule 7).
  */
@@ -251,6 +252,13 @@ export default function Settings() {
                 onPress={open('partnerPreferences')}
                 testID="settings.partnerPreferences"
               />
+              {/* LG6 (P-1439). */}
+              <Row
+                label={t('lg6.title')}
+                value=""
+                onPress={open('privacy')}
+                testID="settings.privacy"
+              />
               {me.data && plan && showsBriefingRow(plan, goldFlow.data) ? (
                 <Row
                   label={t('settings.safetyBriefing')}
@@ -405,87 +413,3 @@ export default function Settings() {
     </SafeAreaView>
   );
 }
-
-const Section = ({ label, children }: { label: string; children: ReactNode }) => (
-  <View>
-    <Text variant="label" className="mb-2 mt-4.5 text-fg-2">
-      {label}
-    </Text>
-    <View className="overflow-hidden rounded border border-border">{children}</View>
-  </View>
-);
-
-/** A row with a value; it opens its screen only when one is built (`onPress`). */
-const Row = ({
-  label,
-  value,
-  onPress,
-  testID,
-}: {
-  label: string;
-  value: string;
-  onPress: (() => void) | null;
-  testID: string;
-}) => {
-  const body = (
-    <>
-      <Text className="flex-1 font-title">{label}</Text>
-      <Text variant="body-sm" className="max-w-[55%] text-fg-2" numberOfLines={1}>
-        {value}
-      </Text>
-      {onPress ? (
-        <Text className="text-fg-3" accessibilityElementsHidden>
-          ›
-        </Text>
-      ) : null}
-    </>
-  );
-  const style = 'min-h-13 flex-row items-center gap-3 border-b border-border px-3.5 py-1.5';
-  return onPress ? (
-    <Pressable
-      accessibilityRole="link"
-      accessibilityLabel={`${label}: ${value}`}
-      onPress={onPress}
-      className={style}
-      testID={testID}
-    >
-      {body}
-    </Pressable>
-  ) : (
-    <View accessible accessibilityLabel={`${label}: ${value}`} className={style} testID={testID}>
-      {body}
-    </View>
-  );
-};
-
-const SwitchRow = ({
-  label,
-  hint,
-  value,
-  onChange,
-  disabled = false,
-  testID,
-}: {
-  label: string;
-  hint: string;
-  value: boolean;
-  onChange: (on: boolean) => void;
-  disabled?: boolean;
-  testID: string;
-}) => (
-  <View className="min-h-13 flex-row items-center gap-3 border-b border-border px-3.5 py-1.5">
-    <View className="flex-1">
-      <Text className="font-title">{label}</Text>
-      <Text variant="caption" muted>
-        {hint}
-      </Text>
-    </View>
-    <Switch
-      value={value}
-      onValueChange={onChange}
-      disabled={disabled}
-      accessibilityLabel={label}
-      testID={testID}
-    />
-  </View>
-);

@@ -1,0 +1,67 @@
+# P-1439 (TRX-1214): D17 › LG6 Privacy and data. Genotype is switched on only through the consent
+# sheet ("I agree"), then off after the confirm; the consent history lists both.
+appId: ${APP_ID}
+name: LG6 · privacy and data
+tags:
+  - signed-in
+  - account
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- tapOn:
+    id: 'tabs.profile'
+- tapOn:
+    id: 'me.settings'
+- scrollUntilVisible:
+    element:
+      id: 'settings.privacy'
+    direction: DOWN
+- tapOn:
+    id: 'settings.privacy'
+- extendedWaitUntil:
+    visible:
+      id: 'lg6.genotype'
+    timeout: 15000
+- assertVisible:
+    id: 'lg6.genotype'
+    checked: false
+# On: the consent sheet, then "I agree".
+- tapOn:
+    id: 'lg6.genotype'
+- extendedWaitUntil:
+    visible:
+      id: 'lg6.sheet.purpose'
+    timeout: 10000
+- tapOn:
+    id: 'lg6.sheet.confirm'
+- extendedWaitUntil:
+    notVisible:
+      id: 'lg6.sheet'
+    timeout: 15000
+- assertVisible:
+    id: 'lg6.genotype'
+    checked: true
+# Off: asked first.
+- tapOn:
+    id: 'lg6.genotype'
+- extendedWaitUntil:
+    visible:
+      id: 'lg6.sheet.off'
+    timeout: 10000
+- tapOn:
+    id: 'lg6.sheet.confirm'
+- extendedWaitUntil:
+    notVisible:
+      id: 'lg6.sheet'
+    timeout: 15000
+- assertVisible:
+    id: 'lg6.genotype'
+    checked: false
+- scrollUntilVisible:
+    element:
+      id: 'lg6.history.*'
+    direction: DOWN
+- takeScreenshot: privacy

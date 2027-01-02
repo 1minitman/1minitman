@@ -199,18 +199,15 @@ describe('D17 settings', () => {
     expect(screen.getByText('Not yet')).toBeOnTheScreen();
     expect(screen.queryByTestId('settings.phone')).toBeNull();
     expect(screen.queryByTestId('settings.providers')).toBeNull();
-    for (const hidden of [
-      'NOTIFICATIONS',
-      'Read receipts',
-      'Trusted contacts',
-      'Privacy & data',
-      'Delete account',
-    ]) {
+    for (const hidden of ['NOTIFICATIONS', 'Read receipts', 'Trusted contacts', 'Delete account']) {
       expect(screen.queryByText(hidden)).toBeNull();
     }
     // H5 (P-0751): blocked and hidden people.
     await fireEvent.press(screen.getByTestId('settings.blocked'));
     expect(mockRouter.push).toHaveBeenCalledWith('/settings/blocked');
+    // LG6 (P-1439): privacy and data.
+    await fireEvent.press(screen.getByTestId('settings.privacy'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/settings/privacy');
     // P3 (P-0778): partner preferences.
     await fireEvent.press(screen.getByTestId('settings.partnerPreferences'));
     expect(mockRouter.push).toHaveBeenCalledWith('/upgrade/preferences');
