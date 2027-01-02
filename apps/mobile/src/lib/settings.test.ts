@@ -60,6 +60,8 @@ const SETTINGS = {
   // P-1034 (TRX-810): D17's profile switches.
   show_distance: true,
   incognito: false,
+  paused: false,
+  paused_at: null,
   // #372's field (TRX-196): the answer parses with it once that merges, and is ignored before.
   coach_tips_done_at: null,
 };

@@ -30,6 +30,8 @@ const settings = (done: string | null) => ({
   // P-1034 (TRX-810): D17's profile switches.
   show_distance: true,
   incognito: false,
+  paused: false,
+  paused_at: null,
   coach_tips_done_at: done,
 });
 const json = (status: number, body: unknown) =>
