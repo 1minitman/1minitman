@@ -132,3 +132,59 @@ export const workBody = (
   ...(draft.identity ? { identity_verified: true as const } : {}),
   reason: draft.reason.trim(),
 });
+
+// P-1458 (TRX-1233): the request page's other work. "Start export" for an open `access` or
+// `export` request naming a member (rulings Q2–Q4: no approval; held until the identity is
+// recorded for a request not made in the app). "Rectify birth date" for an open `rectify`
+// request of `birth_date` naming a member, with the identity recorded when not made in the app
+// (rule 22) and evidence on its list (GAP-MOD16-58): an approval request under `privacy.rectify`
+// (rule 28). The evidence list itself is whole in each PATCH (P-0759).
+
+export interface RequestExtraActions {
+  startExport: boolean;
+  /** Offered to an admin holding `privacy.rectify`; disabled with `rectifyBlocker` until ready. */
+  rectify: boolean;
+  rectifyBlocker: 'identity' | 'evidence' | null;
+  /** Evidence can be put on or taken off the list while the request is open. */
+  editEvidence: boolean;
+}
+
+export const requestExtraActions = (
+  request: Pick<
+    PrivacyRequest,
+    'status' | 'kind' | 'field' | 'source' | 'user_id' | 'identity_verified_at' | 'evidence_count'
+  >,
+  canRectify: boolean,
+): RequestExtraActions => {
+  const open = OPEN_REQUEST_STATUSES.includes(request.status);
+  const member = request.user_id !== null;
+  const rectify =
+    canRectify && open && member && request.kind === 'rectify' && request.field === 'birth_date';
+  const blocker = !rectify
+    ? null
+    : request.source !== 'app' && request.identity_verified_at === null
+      ? 'identity'
+      : request.evidence_count === 0
+        ? 'evidence'
+        : null;
+  return {
+    startExport: open && member && (request.kind === 'access' || request.kind === 'export'),
+    rectify,
+    rectifyBlocker: blocker,
+    editEvidence: open,
+  };
+};
+
+/** The evidence list after putting one file on it or taking it off, in upload order. */
+export const evidenceListWith = (
+  files: readonly { id: string; listed: boolean }[],
+  id: string,
+  listed: boolean,
+) => files.filter((file) => (file.id === id ? listed : file.listed)).map((file) => file.id);
+
+/** A date the birth-date field accepts: YYYY-MM-DD, after 1900 and not in the future. */
+export const birthDateOk = (value: string, now = Date.now()) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(`${value}T00:00:00Z`);
+  return !Number.isNaN(time) && value > '1900-12-31' && time <= now;
+};

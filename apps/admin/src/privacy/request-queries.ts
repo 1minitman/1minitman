@@ -9,6 +9,7 @@ import { call, problemOf, type ApiProblem } from '../lib/problem';
 // The request page's reads and writes (P-1452, TRX-1227): `privacy.requests`. Each write has its
 // own `Idempotency-Key` (kept for a retry of the same send) and asks for a step-up when the API
 // does. The address reveal takes no key: a value is never kept for a replay (GAP-MOD16-55).
+// P-1458 adds Start export and Rectify birth date (an approval request, 202).
 
 export interface Evidence {
   id: string;
@@ -118,5 +119,30 @@ export const useRequestWrites = (id: string) => {
       ),
     );
 
-  return { write, reveal, viewEvidence, busy };
+  // P-1458 (TRX-1233).
+  const startExport = (label: string, reason: string) =>
+    run<{ status: string }>(label, () =>
+      key.run({ reason }, (header) =>
+        call(
+          api.POST('/admin/v1/privacy/requests/{id}/export', {
+            params: { path: { id }, header },
+            body: { reason },
+          } as never),
+        ),
+      ),
+    );
+
+  const rectify = (label: string, body: Record<string, unknown>) =>
+    run<{ approval_id: string; expires_at: string }>(label, () =>
+      key.run(body, (header) =>
+        call(
+          api.POST('/admin/v1/privacy/requests/{id}/rectify-birth-date', {
+            params: { path: { id }, header },
+            body,
+          } as never),
+        ),
+      ),
+    );
+
+  return { write, reveal, viewEvidence, startExport, rectify, busy };
 };

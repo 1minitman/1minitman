@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   REQUEST_DUE_SOON_MS,
+  birthDateOk,
+  evidenceListWith,
+  requestExtraActions,
   requestActions,
   requestKindLabel,
   requestSla,
@@ -136,5 +139,68 @@ describe('workBody', () => {
         { notes: 'Same ', identity: false, reason: 'Nothing new' },
       ),
     ).toEqual({ reason: 'Nothing new' });
+  });
+});
+
+// P-1458 (TRX-1233): Start export, Rectify birth date and the evidence list.
+describe('requestExtraActions', () => {
+  const base = {
+    status: 'open' as const,
+    kind: 'access' as const,
+    field: null,
+    source: 'app' as const,
+    user_id: '0191a2b3-c4d5-7e6f-8a9b-c0c0c0c0c0c2',
+    identity_verified_at: null,
+    evidence_count: 0,
+  };
+
+  it('Start export: an open access or export request naming a member', () => {
+    expect(requestExtraActions(base, false).startExport).toBe(true);
+    expect(requestExtraActions({ ...base, kind: 'export' }, false).startExport).toBe(true);
+    expect(requestExtraActions({ ...base, kind: 'object' }, false).startExport).toBe(false);
+    expect(requestExtraActions({ ...base, user_id: null }, false).startExport).toBe(false);
+    expect(requestExtraActions({ ...base, status: 'completed' }, false).startExport).toBe(false);
+  });
+
+  it('Rectify: privacy.rectify, a birth_date rectify naming a member; waits for identity, then evidence', () => {
+    const rectify = { ...base, kind: 'rectify' as const, field: 'birth_date' };
+    expect(requestExtraActions(rectify, false).rectify).toBe(false);
+    expect(requestExtraActions({ ...rectify, field: 'other' }, true).rectify).toBe(false);
+    expect(requestExtraActions(rectify, true)).toMatchObject({
+      rectify: true,
+      rectifyBlocker: 'evidence',
+    });
+    expect(requestExtraActions({ ...rectify, source: 'email' }, true).rectifyBlocker).toBe(
+      'identity',
+    );
+    expect(requestExtraActions({ ...rectify, evidence_count: 1 }, true).rectifyBlocker).toBeNull();
+  });
+
+  it('the evidence list is edited only while the request is open', () => {
+    expect(requestExtraActions(base, false).editEvidence).toBe(true);
+    expect(requestExtraActions({ ...base, status: 'withdrawn' }, false).editEvidence).toBe(false);
+  });
+});
+
+describe('evidenceListWith', () => {
+  const files = [
+    { id: 'a', listed: true },
+    { id: 'b', listed: false },
+    { id: 'c', listed: true },
+  ];
+  it('puts one file on or takes it off, keeping upload order', () => {
+    expect(evidenceListWith(files, 'b', true)).toEqual(['a', 'b', 'c']);
+    expect(evidenceListWith(files, 'a', false)).toEqual(['c']);
+  });
+});
+
+describe('birthDateOk', () => {
+  const now = Date.parse('2027-01-02T12:00:00Z');
+  it('a real date after 1900 and not in the future', () => {
+    expect(birthDateOk('1995-06-15', now)).toBe(true);
+    expect(birthDateOk('1900-12-31', now)).toBe(false);
+    expect(birthDateOk('2027-01-03', now)).toBe(false);
+    expect(birthDateOk('1995-6-15', now)).toBe(false);
+    expect(birthDateOk('', now)).toBe(false);
   });
 });
