@@ -218,8 +218,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // adds `webhooks.inbound`; 0307 (P-1049, TRX-825) adds the phone step's, the paid sends'
     // and the reset start's six; 0308 (P-1050, TRX-826) the three counted without a row and the
     // per-address sign-in pause; 0311 (P-1055, TRX-831) `media.complete`; 0321 (P-1051, TRX-827) the
-    // code checks per address, call starts, story partner mails and six per-form caps; 0381 (P-1446,
-    // TRX-1221) `verify_phone.confirm.account` (56).
+    // code checks per address, call starts, story partner mails and six per-form caps; 0379 (P-1423,
+    // TRX-1198) `admin.test_send` (56).
     const seeded = admin.db
       .select({ key: rateLimitPolicies.key })
       .from(rateLimitPolicies)
@@ -228,6 +228,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'admin.abuse_rule_test',
       'admin.login',
       'admin.search',
+      'admin.test_send',
       'billing.checkout',
       'billing.reads',
       'billing.restore',
@@ -278,7 +279,6 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'support.messages',
       'trusted_contacts.add',
       'verify_phone.account',
-      'verify_phone.confirm.account',
       'verify_phone.ip',
       'webhooks.inbound',
     ]);
@@ -290,8 +290,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       .from(rateLimitPolicies)
       .where(sql`${rateLimitPolicies.failClosed}`);
     // 0321 (P-1051, TRX-827) adds call starts, story partner mails and the per-form caps of the
-    // forms that mail the address typed in them; 0381 (P-1446) B2's per-member cap.
+    // forms that mail the address typed in them; 0379 (P-1423) an admin's test sends.
     expect(await keysOf(closed)).toEqual([
+      'admin.test_send',
       'calls.user',
       'otp.send',
       'otp.send.email',
@@ -308,7 +309,6 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'sms.global',
       'stories.partner_mail',
       'verify_phone.account',
-      'verify_phone.confirm.account',
       'verify_phone.ip',
     ]);
     const login = await admin.db
