@@ -5,7 +5,7 @@
  * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
  */
 export const PLACEHOLDER_COPY = {
-  // GAP-MOD02-10: 133 (P-1016, the console's own wording for API refusals; P-1056, A35's
+  // GAP-MOD02-10: 148 (P-1016, the console's own wording for API refusals; P-1056, A35's
   // fail-closed switch; P-1201, A27's audience and staff help; P-1208, A27's "No, then chat" count;
   // P-1203, A19's flagged store trials; P-1043, the export link's life, now at most an hour and set
   // by a key, so without a number; P-1209, A21's price warnings and approval notice; P-1207, A09's
@@ -13,7 +13,7 @@ export const PLACEHOLDER_COPY = {
   // refusal; P-1311, A19's waiting payments and the refund's renewal check; P-1305, A19's purchases
   // flagged for review; P-1316, the job.failed notice's title and body; P-1323, A27's ticket from
   // feedback; P-1417, a deletion's state on A10 and A36; P-1418, A36's Deletions tab; P-1423, the
-  // SMS that carries an admin's test-number code; English only)
+  // SMS that carries an admin's test-number code; P-1445, its Erase now; English only)
   'admin.deletions.caption': 'GAP-MOD02-10',
   'admin.deletions.column_ended': 'GAP-MOD02-10',
   'admin.deletions.column_hold': 'GAP-MOD02-10',
@@ -39,6 +39,21 @@ export const PLACEHOLDER_COPY = {
   'admin.deletions.tab': 'GAP-MOD02-10',
   'admin.deletions.tabs_label': 'GAP-MOD02-10',
   'admin.deletions.yes': 'GAP-MOD02-10',
+  'admin.deletions.column_actions': 'GAP-MOD02-10',
+  'admin.deletions.erase_now': 'GAP-MOD02-10',
+  'admin.deletions.erase_held': 'GAP-MOD02-10',
+  'admin.deletions.erase_title': 'GAP-MOD02-10',
+  'admin.deletions.erase_explain': 'GAP-MOD02-10',
+  'admin.deletions.erase_reason': 'GAP-MOD02-10',
+  'admin.deletions.erase_reason_hint': 'GAP-MOD02-10',
+  'admin.deletions.erase_reason_error': 'GAP-MOD02-10',
+  'admin.deletions.erase_continue': 'GAP-MOD02-10',
+  'admin.deletions.erase_back': 'GAP-MOD02-10',
+  'admin.deletions.erase_confirm_title': 'GAP-MOD02-10',
+  'admin.deletions.erase_member': 'GAP-MOD02-10',
+  'admin.deletions.erase_confirm_body': 'GAP-MOD02-10',
+  'admin.deletions.erase_send': 'GAP-MOD02-10',
+  'admin.deletions.erase_refused_state': 'GAP-MOD02-10',
   'admin.deletions.state_scheduled': 'GAP-MOD02-10',
   'admin.deletions.state_cancelled': 'GAP-MOD02-10',
   'admin.deletions.state_failed': 'GAP-MOD02-10',
