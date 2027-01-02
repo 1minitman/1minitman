@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { createFile, MP4BoxBuffer } from 'mp4box';
-import { stripMp4Metadata } from './mp4-metadata';
+import { MAX_INPUT_BYTES, MAX_MOOV_BYTES, stripMp4Metadata } from './mp4-metadata';
 import {
   cc,
   text,
@@ -21,6 +21,8 @@ import {
   iphone,
   android,
   m4a,
+  zeros,
+  audio,
 } from './mp4-test-fixtures';
 
 // P-1481 (TRX-1256, GAP-MOD04-47): the container metadata strip against synthetic files built here
@@ -74,7 +76,7 @@ const walk = (bytes: Uint8Array, from = 0, to = bytes.length, prefix = ''): Walk
   expect(at).toBe(to);
   return out;
 };
-const latin1 = (bytes: Uint8Array) => String.fromCharCode(...bytes);
+const latin1 = (bytes: Uint8Array) => Buffer.from(bytes).toString('latin1');
 
 /** mp4box.js's view of the file: the tracks and, per track, each sample's bytes at its offset. */
 const independent = (bytes: Uint8Array) => {
@@ -224,5 +226,120 @@ describe('stripMp4Metadata (P-1481)', () => {
     for (const [name, bytes] of Object.entries(cases)) {
       expect({ name, result: stripMp4Metadata(bytes) }).toEqual({ name, result: null });
     }
+  });
+
+  describe('bounded work: a number written in the file never sets how long it runs', () => {
+    /** The result, and how long it took, in milliseconds. */
+    const timed = (bytes: Uint8Array) => {
+      const started = performance.now();
+      const result = stripMp4Metadata(bytes);
+      return { result, ms: performance.now() - started };
+    };
+    const good = build(iphone());
+    const boxes = walk(good);
+    const moov = boxes.find((b) => b.type === 'moov')!;
+    const trakOf = (kind: string) =>
+      boxes.find(
+        (b) => b.type === 'trak' && latin1(good.subarray(b.start, b.start + b.size)).includes(kind),
+      )!;
+    const inTrak = (trak: Walked, type: string) =>
+      boxes.find(
+        (b) => b.type === type && b.start > trak.start && b.start < trak.start + trak.size,
+      )!;
+    const metadata = trakOf('mebx');
+    const kept = trakOf('avc1');
+    const patch = (...writes: [number, number][]) => {
+      const copy = good.slice();
+      const view = new DataView(copy.buffer);
+      for (const [at, value] of writes) view.setUint32(at, value);
+      return copy;
+    };
+    // Full boxes: size, type, version and flags, then the fields.
+    const stsc = inTrak(metadata, 'stsc');
+    const stsz = inTrak(metadata, 'stsz');
+    const stco = inTrak(metadata, 'stco');
+
+    test('crafted sample-table counts are refused at once', () => {
+      const cases: Record<string, Uint8Array> = {
+        // 2^32 - 1 one-byte samples in one chunk: a per-sample loop would run for minutes.
+        'huge counts with one size for every sample': patch(
+          [stsc.start + 20, 0xffffffff],
+          [stsz.start + 12, 1],
+          [stsz.start + 16, 0xffffffff],
+        ),
+        'fixed-size samples larger than the file': patch([stsz.start + 12, good.length]),
+        'a sample count past its stsz': patch([stsz.start + 16, 0xffffffff]),
+        'a chunk count past its stco': patch([stco.start + 12, 0xffffffff]),
+        'a run count past its stsc': patch([stsc.start + 12, 0xffffffff]),
+        'a kept track chunk count past its stco': patch([
+          inTrak(kept, 'stco').start + 12,
+          0xffffffff,
+        ]),
+        // A dropped track's samples are zeroed: never inside moov, whose bytes are rebuilt.
+        'a dropped track chunk inside moov': patch([stco.start + 16, moov.start + 8]),
+      };
+      for (const [name, bytes] of Object.entries(cases)) {
+        const { result, ms } = timed(bytes);
+        expect({ name, result, fast: ms < 100 }).toEqual({ name, result: null, fast: true });
+      }
+    });
+
+    test('a deep or wide box tree: fixed depth, bounded breadth, no stack or memory blow-up', () => {
+      /** `depth` boxes of `type`, each inside the one before, written straight into one array. */
+      const nested = (type: string, depth: number) => {
+        const out = new Uint8Array(depth * 8);
+        const view = new DataView(out.buffer);
+        for (let i = 0; i < depth; i += 1) {
+          view.setUint32(i * 8, (depth - i) * 8);
+          out.set(cc(type), i * 8 + 4);
+        }
+        return out;
+      };
+      const deepInKeptTrack = build({
+        ...iphone(),
+        tracks: [video(1, { extra: [nested('mdia', 100_000)] }), audio(2), mebx(3)],
+      });
+      const deep = timed(deepInKeptTrack);
+      // Read and written once (the nesting is copied, not walked): the metadata still goes.
+      expect({ stripped: deep.result !== null, fast: deep.ms < 500 }).toEqual({
+        stripped: true,
+        fast: true,
+      });
+      expect(latin1(deep.result!).includes(IPHONE_GPS)).toBe(false);
+
+      const cases: Record<string, Uint8Array> = {
+        'nested tracks with no track header': build({
+          ...iphone(),
+          moovExtra: [nested('trak', 100_000)],
+        }),
+        'more boxes in moov than any file needs': build({
+          ...iphone(),
+          moovExtra: Array.from({ length: 5000 }, () => box('free')),
+        }),
+        'more boxes at the top level than any file needs': cat(
+          good,
+          ...Array.from({ length: 70_000 }, () => box('free')),
+        ),
+      };
+      for (const [name, bytes] of Object.entries(cases)) {
+        const { result, ms } = timed(bytes);
+        expect({ name, result, fast: ms < 500 }).toEqual({ name, result: null, fast: true });
+      }
+    });
+
+    test('an oversize moov, or a file larger than any stored upload, is refused unread', () => {
+      const oversize = build({ ...iphone(), moovExtra: [box('free', zeros(MAX_MOOV_BYTES))] });
+      const big = timed(oversize);
+      expect({ result: big.result, fast: big.ms < 100 }).toEqual({ result: null, fast: true });
+      // Just under the ceiling is read, in one pass, into one output array.
+      const large = timed(
+        build({ ...iphone(), moovExtra: [box('free', zeros(MAX_MOOV_BYTES - 64 * 1024))] }),
+      );
+      expect({ stripped: large.result !== null, fast: large.ms < 1000 }).toEqual({
+        stripped: true,
+        fast: true,
+      });
+      expect(stripMp4Metadata(new Uint8Array(MAX_INPUT_BYTES + 1))).toBeNull();
+    });
   });
 });

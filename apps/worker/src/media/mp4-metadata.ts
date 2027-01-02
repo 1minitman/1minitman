@@ -18,6 +18,11 @@
 // `moov` or more than one, a chunk offset outside the file or into removed bytes, a fragmented
 // file it would have to shift) gives null, and the caller refuses the upload. Nothing here passes
 // bytes through unread.
+//
+// Bounded work: the input, `moov` and the boxes per container have ceilings; every count in a
+// sample table is checked against its box's bytes and the file before it is used, and chunk
+// lengths are computed, not counted, so the work grows with the file's bytes, never with a number
+// written in it. The output is one array sized before it is written.
 
 export const CONTAINER_MIMES: ReadonlySet<string> = new Set([
   'video/mp4',
@@ -27,8 +32,26 @@ export const CONTAINER_MIMES: ReadonlySet<string> = new Set([
 
 /** Dropped wherever they are found: user data, item metadata, vendor and XMP boxes. */
 const DROPPED = new Set(['udta', 'meta', 'uuid']);
-/** Rebuilt child by child; every other box is copied as it is. */
-const REBUILT = new Set(['moov', 'trak', 'mdia', 'minf', 'stbl']);
+/** Rebuilt child by child, each under its one parent; every other box is copied as it is. */
+const REBUILT_CHILD: Readonly<Record<string, string>> = {
+  moov: 'trak',
+  trak: 'mdia',
+  mdia: 'minf',
+  minf: 'stbl',
+};
+/**
+ * The largest input read: `media_assets.bytes <= 104857600` is the ceiling every upload limit
+ * (`media.upload.max_bytes`) sits under. Anything larger is refused unread.
+ */
+export const MAX_INPUT_BYTES = 104_857_600;
+/**
+ * The largest `moov` read. Its sample tables grow with length: an hour of 4K video at 30 frames a
+ * second needs well under 8 MiB; a clip is at most 30 seconds.
+ */
+export const MAX_MOOV_BYTES = 8 * 1024 * 1024;
+/** The most boxes one container may hold (the top level of a fragmented file: twice this). */
+const MAX_CHILDREN = 4096;
+const MAX_TOP_LEVEL = 65_536;
 /** Sample entries of timed metadata (QuickTime `mebx`, Google `camm`, GoPro `gpmd`, ISO `mett`…). */
 const METADATA_ENTRIES = new Set(['mebx', 'camm', 'gpmd', 'mett', 'metx', 'urim', 'stpp']);
 
@@ -83,6 +106,9 @@ const children = (bytes: Uint8Array, from: number, to: number, topLevel = false)
     }
     if (size < header || at + size > to) throw new Unreadable(`${type} overflows its parent`);
     boxes.push({ type, start: at, header, size });
+    if (boxes.length > (topLevel ? MAX_TOP_LEVEL : MAX_CHILDREN)) {
+      throw new Unreadable('more boxes than any file needs');
+    }
     at += size;
   }
   return boxes;
@@ -100,21 +126,23 @@ const path = (bytes: Uint8Array, box: Box, ...types: string[]): Box | undefined 
   return current;
 };
 
-/** A box's header for `size` bytes of body and header: 32-bit when it fits, else largesize. */
-const header = (type: string, bodySize: number): number[] => {
-  const out: number[] = [];
-  const push32 = (value: number) =>
-    out.push((value >>> 24) & 0xff, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff);
-  const name = [...type].map((char) => char.charCodeAt(0));
-  if (bodySize + 8 <= 0xffffffff) {
-    push32(bodySize + 8);
-    out.push(...name);
-  } else {
-    push32(1);
-    out.push(...name);
+const writeU32 = (into: Uint8Array, at: number, value: number) => {
+  into[at] = (value >>> 24) & 0xff;
+  into[at + 1] = (value >>> 16) & 0xff;
+  into[at + 2] = (value >>> 8) & 0xff;
+  into[at + 3] = value & 0xff;
+};
+
+/** A box's header for `bodySize` bytes of body: 32-bit size when it fits, else largesize. */
+const header = (type: string, bodySize: number): Uint8Array => {
+  const large = bodySize + 8 > 0xffffffff;
+  const out = new Uint8Array(large ? 16 : 8);
+  writeU32(out, 0, large ? 1 : bodySize + 8);
+  for (let i = 0; i < 4; i += 1) out[4 + i] = type.charCodeAt(i);
+  if (large) {
     const total = bodySize + 16;
-    push32(Math.floor(total / 2 ** 32));
-    push32(total >>> 0);
+    writeU32(out, 8, Math.floor(total / 2 ** 32));
+    writeU32(out, 12, total >>> 0);
   }
   return out;
 };
@@ -152,39 +180,60 @@ const chunkRanges = (bytes: Uint8Array, trak: Box): [number, number][] => {
   const stsz = find(bytes, stbl, 'stsz');
   const stco = find(bytes, stbl, 'stco') ?? find(bytes, stbl, 'co64');
   if (!stsc || !stsz || !stco) throw new Unreadable('a sample table without stsc, stsz or stco');
+  // Every count is bounded by the bytes of its own box before anything is read or looped over.
   const wide = stco.type === 'co64';
   const chunkCount = u32(bytes, stco.start + stco.header + 4);
-  const offsets: number[] = [];
-  for (let i = 0; i < chunkCount; i += 1) {
-    const at = stco.start + stco.header + 8 + i * (wide ? 8 : 4);
-    offsets.push(wide ? u64(bytes, at) : u32(bytes, at));
+  if (chunkCount * (wide ? 8 : 4) > stco.size - stco.header - 8) {
+    throw new Unreadable('a chunk count past its box');
   }
   const fixedSize = u32(bytes, stsz.start + stsz.header + 4);
   const sampleCount = u32(bytes, stsz.start + stsz.header + 8);
-  const sizeOf = (sample: number) =>
-    fixedSize !== 0 ? fixedSize : u32(bytes, stsz.start + stsz.header + 12 + sample * 4);
+  if (fixedSize === 0 && sampleCount * 4 > stsz.size - stsz.header - 12) {
+    throw new Unreadable('a sample count past its box');
+  }
+  // With one size for every sample, the samples together cannot be more than the file.
+  if (fixedSize !== 0 && sampleCount * fixedSize > bytes.length) {
+    throw new Unreadable('samples larger than the file');
+  }
   const runs = u32(bytes, stsc.start + stsc.header + 4);
-  const perChunk: number[] = new Array<number>(chunkCount).fill(0);
+  if (runs * 12 > stsc.size - stsc.header - 8) throw new Unreadable('a run count past its box');
+
+  // Samples per chunk: each run covers chunks [first, next), in order, so this is one pass.
+  const perChunk = new Float64Array(chunkCount);
   for (let r = 0; r < runs; r += 1) {
     const at = stsc.start + stsc.header + 8 + r * 12;
     const first = u32(bytes, at);
     const samples = u32(bytes, at + 4);
     const next = r + 1 < runs ? u32(bytes, at + 12) : chunkCount + 1;
     if (first < 1 || next < first) throw new Unreadable('stsc out of order');
-    for (let chunk = first; chunk < next && chunk <= chunkCount; chunk += 1) {
-      perChunk[chunk - 1] = samples;
-    }
+    perChunk.fill(samples, Math.min(first - 1, chunkCount), Math.min(next - 1, chunkCount));
   }
+
   const ranges: [number, number][] = [];
   let sample = 0;
+  let total = 0;
   for (let chunk = 0; chunk < chunkCount; chunk += 1) {
-    let length = 0;
-    for (let s = 0; s < perChunk[chunk]!; s += 1) {
-      if (sample >= sampleCount) throw new Unreadable('more samples in chunks than in stsz');
-      length += sizeOf(sample);
-      sample += 1;
+    const at = stco.start + stco.header + 8 + chunk * (wide ? 8 : 4);
+    const offset = wide ? u64(bytes, at) : u32(bytes, at);
+    const count = perChunk[chunk]!;
+    if (sample + count > sampleCount) throw new Unreadable('more samples in chunks than in stsz');
+    let length: number;
+    if (fixedSize !== 0) {
+      length = count * fixedSize;
+    } else {
+      // Bounded: sampleCount entries fit in stsz, and `sample` only grows to sampleCount.
+      length = 0;
+      for (let s = sample; s < sample + count; s += 1) {
+        length += u32(bytes, stsz.start + stsz.header + 12 + s * 4);
+        if (offset + length > bytes.length) throw new Unreadable('a chunk outside the file');
+      }
     }
-    ranges.push([offsets[chunk]!, offsets[chunk]! + length]);
+    sample += count;
+    if (offset + length > bytes.length) throw new Unreadable('a chunk outside the file');
+    // Chunks do not overlap, so together they are never more than the file.
+    total += length;
+    if (total > bytes.length) throw new Unreadable('chunks larger than the file');
+    if (length > 0) ranges.push([offset, offset + length]);
   }
   return ranges;
 };
@@ -202,11 +251,30 @@ export const stripMp4Metadata = (input: Uint8Array): Uint8Array | null => {
   }
 };
 
+/** What the output is made of, sized before a byte is written. */
+type Node =
+  | { kind: 'copy'; from: number; to: number }
+  | { kind: 'bytes'; data: Uint8Array }
+  | { kind: 'box'; head: Uint8Array; children: Node[]; size: number }
+  | { kind: 'offsets'; box: Box; wide: boolean; count: number };
+
+const nodeSize = (node: Node): number =>
+  node.kind === 'copy'
+    ? node.to - node.from
+    : node.kind === 'bytes'
+      ? node.data.length
+      : node.kind === 'box'
+        ? node.size
+        : node.box.size;
+
 const strip = (input: Uint8Array): Uint8Array => {
+  if (input.length > MAX_INPUT_BYTES) throw new Unreadable('larger than any stored upload');
   const top = children(input, 0, input.length, true);
   const moovs = top.filter((box) => box.type === 'moov');
   if (moovs.length !== 1) throw new Unreadable('not exactly one moov');
   const moov = moovs[0]!;
+  if (moov.size > MAX_MOOV_BYTES) throw new Unreadable('a moov larger than any clip needs');
+  const moovEnd = moov.start + moov.size;
   const traks = childrenOf(input, moov).filter((box) => box.type === 'trak');
   if (traks.length === 0) throw new Unreadable('a moov without tracks');
   const tracks: Track[] = traks.map((box) => ({
@@ -217,164 +285,177 @@ const strip = (input: Uint8Array): Uint8Array => {
   const droppedIds = new Set(tracks.filter((t) => t.metadata).map((t) => t.id));
   if (droppedIds.size === tracks.length) throw new Unreadable('only metadata tracks');
 
-  // Dropped tracks' samples are zeroed in a copy, so mdat keeps its length and every offset.
-  const bytes = Uint8Array.from(input);
-  for (const track of tracks.filter((t) => t.metadata)) {
-    for (const [from, to] of chunkRanges(input, track.box)) {
-      if (from < 0 || to > input.length || from > to)
-        throw new Unreadable('a chunk outside the file');
-      bytes.fill(0, from, to);
-    }
-  }
-
   // Bytes removed, at their position in the input: each later offset moves back by them.
   const removed: [number, number][] = [];
-  const removedBefore = (offset: number) => {
-    let shift = 0;
-    for (const [at, length] of removed) {
-      if (offset >= at && offset < at + length)
-        throw new Unreadable('an offset into removed bytes');
-      if (at + length <= offset) shift += length;
-    }
-    return shift;
-  };
-
-  /** Appends input bytes [from, to) to a body, one at a time (moov is small; mdat is sliced). */
-  const copy = (from: number, to: number, into: number[]) => {
-    for (let i = from; i < to; i += 1) into.push(bytes[i]!);
-  };
-  const append = (into: number[], more: number[]) => {
-    for (const value of more) into.push(value);
-  };
-
-  /** Chunk offsets to write once every removed range is known: where, how wide, the old value. */
-  const offsetTables: { into: number[]; at: number; wide: boolean; original: number }[] = [];
 
   /** A rebuilt container: its kept children, rebuilt or copied, under a new header. */
-  const rebuild = (box: Box, into: number[]): void => {
-    const body: number[] = [];
+  const rebuild = (box: Box): Node => {
+    const kept: Node[] = [];
     for (const child of childrenOf(input, box)) {
       if (DROPPED.has(child.type)) {
         removed.push([child.start, child.size]);
         continue;
       }
-      if (child.type === 'trak' && droppedIds.has(trackId(input, child))) {
+      if (box.type === 'moov' && child.type === 'trak' && droppedIds.has(trackId(input, child))) {
         removed.push([child.start, child.size]);
         continue;
       }
-      if (child.type === 'tref') {
-        rebuildTref(child, body);
+      if (box.type === 'trak' && child.type === 'tref') {
+        const tref = rebuildTref(child);
+        if (tref) kept.push(tref);
         continue;
       }
-      if (REBUILT.has(child.type)) {
-        rebuild(child, body);
+      // Only the one box each level holds is rebuilt (moov → trak → mdia → minf → stbl), so the
+      // depth is fixed whatever the file nests.
+      if (REBUILT_CHILD[box.type] === child.type) {
+        kept.push(rebuild(child));
         continue;
       }
-      if (child.type === 'stco' || child.type === 'co64') {
+      if (box.type === 'stbl' && (child.type === 'stco' || child.type === 'co64')) {
         const wide = child.type === 'co64';
         const count = u32(input, child.start + child.header + 4);
-        if (child.header + 8 + count * (wide ? 8 : 4) > child.size) {
+        if (count * (wide ? 8 : 4) > child.size - child.header - 8) {
           throw new Unreadable('a chunk offset table past its box');
         }
-        const startInBody = body.length;
-        copy(child.start, child.start + child.size, body);
-        for (let i = 0; i < count; i += 1) {
-          const rel = child.header + 8 + i * (wide ? 8 : 4);
-          offsetTables.push({
-            into: body,
-            at: startInBody + rel,
-            wide,
-            original: wide ? u64(input, child.start + rel) : u32(input, child.start + rel),
-          });
-        }
+        kept.push({ kind: 'offsets', box: child, wide, count });
         continue;
       }
-      copy(child.start, child.start + child.size, body);
+      kept.push({ kind: 'copy', from: child.start, to: child.start + child.size });
     }
-    const head = header(box.type, body.length);
-    if (head.length + body.length > box.size) throw new Unreadable('a rebuilt box grew');
-    const before = into.length;
-    append(into, head);
-    // The offset tables in `body` now sit after the header in `into`.
-    for (const table of offsetTables) {
-      if (table.into === body) {
-        table.into = into;
-        table.at += before + head.length;
-      }
-    }
-    append(into, body);
+    const body = kept.reduce((sum, node) => sum + nodeSize(node), 0);
+    const head = header(box.type, body);
+    if (head.length + body > box.size) throw new Unreadable('a rebuilt box grew');
+    return { kind: 'box', head, children: kept, size: head.length + body };
   };
 
   /** tref without the references to dropped tracks; an emptied type, and an emptied tref, go. */
-  const rebuildTref = (tref: Box, into: number[]): void => {
-    const body: number[] = [];
+  const rebuildTref = (tref: Box): Node | null => {
+    const kinds: Uint8Array[] = [];
     for (const kind of childrenOf(input, tref)) {
-      const kept: number[] = [];
-      for (let at = kind.start + kind.header; at < kind.start + kind.size; at += 4) {
+      const ids: number[] = [];
+      for (let at = kind.start + kind.header; at + 4 <= kind.start + kind.size; at += 4) {
         const id = u32(input, at);
-        if (!droppedIds.has(id)) kept.push(id);
+        if (!droppedIds.has(id)) ids.push(id);
       }
-      if (kept.length === 0) continue;
-      append(body, header(kind.type, kept.length * 4));
-      for (const id of kept)
-        body.push((id >>> 24) & 0xff, (id >>> 16) & 0xff, (id >>> 8) & 0xff, id & 0xff);
+      if (ids.length === 0) continue;
+      const head = header(kind.type, ids.length * 4);
+      const out = new Uint8Array(head.length + ids.length * 4);
+      out.set(head);
+      ids.forEach((id, i) => writeU32(out, head.length + i * 4, id));
+      kinds.push(out);
     }
-    if (body.length > 0) append(into, [...header('tref', body.length), ...body]);
+    if (kinds.length === 0) return null;
+    const body = kinds.reduce((sum, part) => sum + part.length, 0);
+    const head = header('tref', body);
+    const out = new Uint8Array(head.length + body);
+    out.set(head);
+    let at = head.length;
+    for (const part of kinds) {
+      out.set(part, at);
+      at += part.length;
+    }
+    return { kind: 'bytes', data: out };
   };
 
-  // The top level: moov rebuilt in memory, every other kept box sliced as it is.
-  const pieces: (Uint8Array | number[])[] = [];
+  // The top level: moov rebuilt, every other kept box copied as it is.
+  const nodes: Node[] = [];
   for (const box of top) {
     if (DROPPED.has(box.type)) {
       removed.push([box.start, box.size]);
       continue;
     }
     if (box.type !== 'moov') {
-      pieces.push(bytes.subarray(box.start, box.start + box.size));
+      nodes.push({ kind: 'copy', from: box.start, to: box.start + box.size });
       continue;
     }
-    const rebuilt: number[] = [];
-    const listedBefore = removed.reduce((sum, [, length]) => sum + length, 0);
-    rebuild(box, rebuilt);
-    const listed = removed.reduce((sum, [, length]) => sum + length, 0) - listedBefore;
-    // What shrank in moov beyond the dropped boxes (tref entries, a header made shorter) counts
-    // at moov's start for the offsets after it.
-    const unlisted = box.size - rebuilt.length - listed;
-    if (unlisted < 0) throw new Unreadable('moov accounting');
-    if (unlisted > 0) removed.push([box.start, unlisted]);
-    pieces.push(rebuilt);
+    const listedBefore = removed.length;
+    const rebuilt = rebuild(box);
+    // Everything removed inside moov (dropped boxes, tref entries, a shorter header) counts as one
+    // range at moov's start: no chunk offset may point inside moov.
+    removed.length = listedBefore;
+    const shrunk = box.size - nodeSize(rebuilt);
+    if (shrunk < 0) throw new Unreadable('moov accounting');
+    if (shrunk > 0) removed.push([box.start, shrunk]);
+    nodes.push(rebuilt);
   }
 
   if (removed.length > 0 && top.some((box) => box.type === 'moof')) {
     throw new Unreadable('a fragmented file would need its fragments moved');
   }
 
-  // Chunk offsets: each moves back by the bytes removed before it.
-  for (const table of offsetTables) {
-    if (table.original >= input.length) throw new Unreadable('a chunk offset past the file');
-    // Sample data lives outside moov (in mdat); an offset into the box being rebuilt is refused.
-    if (table.original >= moov.start && table.original < moov.start + moov.size) {
+  // Removed ranges are disjoint (top-level boxes, and one range for moov): sorted, with running
+  // totals, each offset's shift is a binary search.
+  removed.sort((a, b) => a[0] - b[0]);
+  const before: number[] = [0];
+  for (const [, length] of removed) before.push(before[before.length - 1]! + length);
+  const shiftOf = (offset: number): number => {
+    let low = 0;
+    let high = removed.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (removed[mid]![0] <= offset) low = mid + 1;
+      else high = mid;
+    }
+    if (low === 0) return 0;
+    const [at, length] = removed[low - 1]!;
+    if (offset < at + length) throw new Unreadable('an offset into removed bytes');
+    return before[low]!;
+  };
+  /** Sample data lives outside moov and outside anything removed. */
+  const moved = (offset: number): number => {
+    if (offset >= input.length) throw new Unreadable('a chunk offset past the file');
+    if (offset >= moov.start && offset < moovEnd)
       throw new Unreadable('a chunk offset inside moov');
-    }
-    const value = table.original - removedBefore(table.original);
-    const target = table.into;
-    const write32 = (at: number, part: number) => {
-      for (let b = 0; b < 4; b += 1) target[at + b] = (part >>> (24 - b * 8)) & 0xff;
-    };
-    if (table.wide) {
-      write32(table.at, Math.floor(value / 2 ** 32));
-      write32(table.at + 4, value >>> 0);
-    } else {
-      write32(table.at, value);
-    }
-  }
+    return offset - shiftOf(offset);
+  };
 
-  const length = pieces.reduce((sum, piece) => sum + piece.length, 0);
-  const output = new Uint8Array(length);
+  // One pre-sized output, written node by node (depth at most six).
+  const total = nodes.reduce((sum, node) => sum + nodeSize(node), 0);
+  const output = new Uint8Array(total);
+  const write = (node: Node, at: number): number => {
+    switch (node.kind) {
+      case 'copy':
+        output.set(input.subarray(node.from, node.to), at);
+        return at + node.to - node.from;
+      case 'bytes':
+        output.set(node.data, at);
+        return at + node.data.length;
+      case 'box': {
+        output.set(node.head, at);
+        let next = at + node.head.length;
+        for (const child of node.children) next = write(child, next);
+        return next;
+      }
+      case 'offsets': {
+        const { box, wide, count } = node;
+        output.set(input.subarray(box.start, box.start + box.size), at);
+        for (let i = 0; i < count; i += 1) {
+          const rel = box.header + 8 + i * (wide ? 8 : 4);
+          const value = moved(wide ? u64(input, box.start + rel) : u32(input, box.start + rel));
+          if (wide) {
+            writeU32(output, at + rel, Math.floor(value / 2 ** 32));
+            writeU32(output, at + rel + 4, value >>> 0);
+          } else {
+            writeU32(output, at + rel, value);
+          }
+        }
+        return at + box.size;
+      }
+    }
+  };
   let at = 0;
-  for (const piece of pieces) {
-    output.set(piece, at);
-    at += piece.length;
+  for (const node of nodes) at = write(node, at);
+
+  // Dropped tracks' samples are zeroed where they now sit (same length, so nothing moves). Each
+  // range lies in kept bytes outside moov, in one piece.
+  for (const track of tracks.filter((t) => t.metadata)) {
+    for (const [from, to] of chunkRanges(input, track.box)) {
+      if (from < moovEnd && to > moov.start) throw new Unreadable('a chunk inside moov');
+      const first = moved(from);
+      if (moved(to - 1) - first !== to - 1 - from)
+        throw new Unreadable('a chunk across removed bytes');
+      output.fill(0, first, first + (to - from));
+    }
   }
   return output;
 };
