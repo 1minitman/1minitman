@@ -243,7 +243,8 @@ describe.skipIf(!url)('MOD-15-API-04: A28 site settings and redirects', () => {
     );
   });
 
-  test('rule 14: an emergency number with no verification is refused before any request', async () => {
+  // P-1429 (TRX-1204): the setting holds no number (countries is its source), so one is refused.
+  test('rule 14 with P-1429: an emergency number in the setting is refused before any request', async () => {
     const numbers = await settingOf('emergency_numbers');
     const res = await call(
       editor,
