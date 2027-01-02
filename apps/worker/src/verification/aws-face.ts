@@ -165,8 +165,12 @@ export const DUPLICATE_FACE_THRESHOLD_KEY = 'verification.duplicate_face_thresho
 export const awsDuplicateSearch = (options: {
   client: RekognitionClient;
   threshold: () => Promise<number | null>;
+  /** P-1477: `verification.duplicate_face_search_enabled`; false (the seed) makes no call at all. */
+  enabled: () => Promise<boolean>;
 }): DuplicateFaceSearch => ({
   async search(faceId) {
+    // P-1477 (TRX-1252, GAP-MOD06-39): off until the biometric notice names the search.
+    if (!(await options.enabled())) return null;
     const threshold = await options.threshold();
     if (threshold === null) return null;
     // Each call is bounded by vendors.aws.timeout_ms, as every Rekognition call is.
@@ -183,6 +187,15 @@ export const awsDuplicateSearch = (options: {
     );
   },
 });
+
+/** `verification.duplicate_face_search_enabled` (migration 0385): true only when set to true. */
+export const DUPLICATE_FACE_SEARCH_ENABLED_KEY = 'verification.duplicate_face_search_enabled';
+
+export const readDuplicateFaceSearchEnabled = async (database: Database): Promise<boolean> => {
+  const [row] = await database.sql<{ value: unknown }[]>`
+    SELECT value FROM remote_config WHERE key = ${DUPLICATE_FACE_SEARCH_ENABLED_KEY}`;
+  return row?.value === true;
+};
 
 export const readDuplicateFaceThreshold = async (database: Database): Promise<number | null> => {
   const [row] = await database.sql<{ value: unknown }[]>`
