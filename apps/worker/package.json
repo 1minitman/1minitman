@@ -32,6 +32,7 @@
   "devDependencies": {
     "@types/bun": "catalog:",
     "bun": "catalog:",
+    "mp4box": "2.6.0",
     "typescript": "catalog:"
   }
 }
