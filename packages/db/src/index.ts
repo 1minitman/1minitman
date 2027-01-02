@@ -428,6 +428,7 @@ export {
   recordMeetupFeedback,
   raiseEscalation,
   snoozeCheckin,
+  setCheckinCoarseLocation,
   cancelMeetup,
   cancelMeetupsForPair,
   createMeetup,
@@ -438,6 +439,7 @@ export {
 } from './meetup-writes';
 export type {
   AddTrustedContactInput,
+  CoarsePoint,
   EscalationKind,
   RaisedEscalation,
   RaiseEscalationInput,

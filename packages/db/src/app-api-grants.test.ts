@@ -685,6 +685,8 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
     'definer',
   'send_message(p_conversation uuid, p_sender uuid, p_client_msg_id uuid, p_kind message_kind_t, p_body text, p_reply_to uuid, p_effect_key text, p_media uuid[], p_safety_verdict safety_verdict_t, p_safety_flags text[], p_slot_limit integer)':
     'definer',
+  'set_checkin_coarse_location(p_actor uuid, p_meetup uuid, p_latitude double precision, p_longitude double precision)':
+    'definer',
   'set_group_member_role(p_owner uuid, p_group uuid, p_user uuid, p_role group_role_t)': 'definer',
   'set_group_message_pinned(p_actor uuid, p_group uuid, p_message uuid, p_pinned boolean)':
     'definer',

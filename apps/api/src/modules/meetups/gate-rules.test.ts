@@ -32,6 +32,7 @@ const TCU = 'apps/api/src/modules/meetups/trusted-contacts.test.ts';
 const FBI = 'apps/api/src/modules/meetups/feedback.integration.test.ts';
 const MU = 'apps/api/src/modules/meetups/meetups.test.ts';
 const MSI = 'apps/api/src/modules/meetups/meetups-store.integration.test.ts';
+const CS382 = 'packages/db/src/change-set-0382.test.ts';
 const CON = 'packages/contracts/src/schemas/meetups.test.ts';
 const AEI = 'apps/api/src/modules/meetups/admin-events.integration.test.ts';
 const CS242 = 'packages/db/src/change-set-0242.test.ts';
@@ -99,9 +100,11 @@ const GATE_RULES: Record<number, Row> = {
     proof: [
       `${CJ} › rule 11 (P-0568): each active trusted contact gets one missed_checkin message, a contact still waiting for YES none; a second run adds nothing`,
       `${CJ} › rule 11: checkin.escalate: past respond_by with no answer, both alerted, one missed_checkin escalation each and a desk notice; an answered one and one still in time are left; a second run adds nothing`,
+      // P-1431 (TRX-1206, GAP-MOD13-03): the last coarse area the alert carries.
+      `${MSI} › P-1431 (rule 11): the coarse location on the member’s own check-in: snapped, replaced, kept by a snooze, need_help and help, cleared by ok; never failing the answer or the press`,
+      `${CS382} › rule 11: a precise point is stored snapped to the 0.01-degree grid, on the actor’s own check-in only`,
+      `${CS382} › rule 11: refused once answered ok; NULL clears it`,
     ],
-    pending:
-      "GAP-MOD13-03 (owner): the alert's last coarse area; nothing writes last_coarse_location until the owner rules how the coarse location reaches the server",
   },
   12: {
     proof: [
@@ -234,7 +237,6 @@ const GATE_RULES: Record<number, Row> = {
  * (GAP-…); the first word of the row's `pending`, before any colon.
  */
 const PENDING: Record<number, string> = {
-  11: 'GAP-MOD13-03',
   26: 'GAP-MOD13-06',
 };
 
@@ -318,11 +320,10 @@ describe("MOD-13's API gate: rules 1–30", () => {
     );
   });
 
-  test('the gate is not claimed while anything waits: today GAP-MOD13-03 and GAP-MOD13-06', () => {
-    // When rule 11's coarse location is built and the notices are worded and seeded, these go
-    // and the list is empty: the gate can then be claimed (plan §8).
+  test('the gate is not claimed while anything waits: today GAP-MOD13-06', () => {
+    // Rule 11's coarse location is built (P-1431). When the notices are worded and seeded, these
+    // go and the list is empty: the gate can then be claimed (plan §8).
     expect(GATE_WAITS).toEqual([
-      'rule 11: GAP-MOD13-03',
       'rule 26: GAP-MOD13-06',
       "the meet-up notices' wording approved: GAP-MOD13-06: the owner's wording for the meet-up notices (the invite-expired notice, the EV6 prompt, the members' notice of an admin cancel), then MOD-11 seeds their codes (TRX-059)",
       'seeded templates verified against a migrated database: GAP-MOD13-06: once the meet-up notice templates are seeded, a test checks them on a migrated database (none does today: P-1425 survey)',

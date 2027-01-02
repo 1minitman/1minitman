@@ -253,7 +253,11 @@ export const VenuePointSchema = z
   .object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) })
   .openapi('VenuePoint');
 
-/** LG5's and A15's coarse area: two decimals, about 1 km (rule 20). */
+/**
+ * LG5's and A15's coarse area: two decimals, about 1 km (rule 20). Sent by the app on a check-in,
+ * a snooze or a help press (P-1431, rule 11), it is snapped to that grid by the server before it is
+ * kept: never trusted as precise.
+ */
 export const CoarseAreaSchema = z
   .object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) })
   .openapi('CoarseArea');
@@ -430,9 +434,15 @@ export const MeetupCancelRequestSchema = z
   .openapi('MeetupCancelRequest');
 
 export const MeetupCheckinRequestSchema = z
-  .object({ response: CheckinResponseSchema })
+  .object({ response: CheckinResponseSchema, coarse_location: CoarseAreaSchema.optional() })
   .strict()
   .openapi('MeetupCheckinRequest');
+
+/** P-1431: "Add 1 hour" may carry the member's coarse area; an empty body is as before. */
+export const MeetupCheckinSnoozeRequestSchema = z
+  .object({ coarse_location: CoarseAreaSchema.optional() })
+  .strict()
+  .openapi('MeetupCheckinSnoozeRequest');
 
 export const MeetupFeedbackRequestSchema = z
   .object({ feeling: MeetupFeelingSchema })
@@ -480,7 +490,13 @@ export const TrustedContactIdParamsSchema = z
  * `client_id` makes a double tap raise one escalation.
  */
 export const SafetyHelpRequestSchema = z
-  .object({ kind: HelpKindSchema, meetup_id: z.uuid().optional(), client_id: z.uuid() })
+  .object({
+    kind: HelpKindSchema,
+    meetup_id: z.uuid().optional(),
+    client_id: z.uuid(),
+    // P-1431 (rule 11): kept on the check-in of `meetup_id` only; ignored without one.
+    coarse_location: CoarseAreaSchema.optional(),
+  })
   .strict()
   .openapi('SafetyHelpRequest');
 

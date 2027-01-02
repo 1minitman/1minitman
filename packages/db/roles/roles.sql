@@ -778,6 +778,9 @@ GRANT EXECUTE ON FUNCTION opt_out_trusted_number(e164) TO app_worker;
 -- admin and worker logins. checkin_response_window() and meetup_checkins_sync() have no grant.
 GRANT EXECUTE ON FUNCTION answer_checkin(uuid, uuid, text) TO app_api;
 GRANT EXECUTE ON FUNCTION snooze_checkin(uuid, uuid) TO app_api;
+-- P-1431 (TRX-1206, migration 0382): the member's coarse location on their own check-in (rule 11).
+GRANT EXECUTE ON FUNCTION set_checkin_coarse_location(uuid, uuid, double precision, double precision)
+  TO app_api;
 -- P-0768 (TRX-543, migration 0236): EV6 feedback and its trust signal (rule 22), member API only.
 GRANT EXECUTE ON FUNCTION record_meetup_feedback(uuid, uuid, text) TO app_api;
 GRANT EXECUTE ON FUNCTION raise_escalation(uuid, escalation_kind_t, uuid, uuid, uuid, uuid)

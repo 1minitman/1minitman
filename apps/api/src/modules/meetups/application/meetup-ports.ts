@@ -1,4 +1,5 @@
 import type {
+  CoarsePoint,
   MeetupRefusal,
   MeetupWrite,
   RaisedEscalation,
@@ -148,13 +149,23 @@ export interface MeetupsStore {
   /** The member's own RSVP row and the proposal written, after a write (null when not readable). */
   rsvp(memberId: string, meetupId: string): Promise<RsvpRow | null>;
   proposal(memberId: string, proposalId: string): Promise<ProposalRow | null>;
-  /** 0161: the member's own check-in (rules 10, 12). */
+  /**
+   * 0161: the member's own check-in (rules 10, 12). P-1431 (0382, rule 11): in the same
+   * transaction, `need_help` keeps `location` on it, snapped by the database; `ok` clears it. The
+   * location never fails the answer.
+   */
   answerCheckin(
     memberId: string,
     meetupId: string,
     response: 'ok' | 'need_help',
+    location?: CoarsePoint | null,
   ): Promise<MeetupWrite<string>>;
-  snoozeCheckin(memberId: string, meetupId: string): Promise<MeetupWrite<string>>;
+  /** 0161; P-1431: keeps `location` on the check-in as the answer does. */
+  snoozeCheckin(
+    memberId: string,
+    meetupId: string,
+    location?: CoarsePoint | null,
+  ): Promise<MeetupWrite<string>>;
   /** 0236 (rule 22): the member's private feedback, once, and its trust signal. */
   recordFeedback(
     memberId: string,
@@ -164,7 +175,14 @@ export interface MeetupsStore {
   /** The member's own check-in for a meet-up, read under row security. */
   checkin(memberId: string, meetupId: string): Promise<CheckinRow | null>;
   /** 0161 `raise_escalation()`, in the member's transaction: their own only. */
-  raise(input: RaiseEscalationInput): Promise<MeetupWrite<RaisedEscalation>>;
+  /**
+   * P-1431: a help press naming a meet-up keeps `location` on the member's check-in for it, in the
+   * same transaction; the location never fails the press.
+   */
+  raise(
+    input: RaiseEscalationInput,
+    location?: CoarsePoint | null,
+  ): Promise<MeetupWrite<RaisedEscalation>>;
 }
 
 export type { MeetupRefusal };
