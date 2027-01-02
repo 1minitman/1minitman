@@ -125,6 +125,7 @@ export const runAttempt = async (
     return job.handle(payload, {
       ...deps.context,
       signal: attempt.signal,
+      lastAttempt: attempt.retryCount >= attempt.retryLimit,
       ...(lockAlive ? { lockAlive } : {}),
     });
   };

@@ -3,6 +3,7 @@ import type { Database } from '@1minitman/db';
 import { RekognitionError, type RekognitionClient } from '@1minitman/storage';
 import {
   AWS_REKOGNITION_VENDOR,
+  awsDuplicateSearch,
   awsFaceMatcher,
   awsLivenessVendor,
   awsTemplateSource,
@@ -195,4 +196,49 @@ test('thresholdOf: a number from 0 to 100, else not set', () => {
   expect(thresholdOf(0)).toBe(0);
   expect(thresholdOf(88.5)).toBe(88.5);
   expect(thresholdOf(100)).toBe(100);
+});
+
+describe('awsDuplicateSearch (P-1467, GAP-MOD06-36)', () => {
+  test('SearchFaces with the FaceId at the threshold; every other face back, never the own', async () => {
+    const { client, calls } = fakeClient(() => ({
+      FaceMatches: [
+        { Similarity: 93.2, Face: { FaceId: 'other-1' } },
+        { Similarity: 99.9, Face: { FaceId: 'own' } },
+        { Face: { FaceId: 'other-2' } },
+        { Similarity: 90 },
+      ],
+    }));
+    const search = awsDuplicateSearch({ client, threshold: () => Promise.resolve(80) });
+    expect(await search.search('own')).toEqual([
+      { faceId: 'other-1', similarity: 93.2 },
+      // No similarity given: the threshold, the least it can be.
+      { faceId: 'other-2', similarity: 80 },
+    ]);
+    expect(calls).toEqual([
+      {
+        action: 'SearchFaces',
+        body: {
+          CollectionId: 'faces',
+          FaceId: 'own',
+          FaceMatchThreshold: 80,
+          MaxFaces: SEARCH_MAX_FACES,
+        },
+      },
+    ]);
+  });
+
+  test('off while the threshold is not set: no call', async () => {
+    const { client, calls } = fakeClient(() => ({}));
+    const search = awsDuplicateSearch({ client, threshold: () => Promise.resolve(null) });
+    expect(await search.search('own')).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  test('an AWS refusal throws, so the job retries it', async () => {
+    const { client } = fakeClient(() => {
+      throw new RekognitionError('SearchFaces', 503, 'ServiceUnavailableException');
+    });
+    const search = awsDuplicateSearch({ client, threshold: () => Promise.resolve(80) });
+    await expect(search.search('own')).rejects.toBeInstanceOf(RekognitionError);
+  });
 });

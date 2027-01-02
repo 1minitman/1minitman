@@ -54,10 +54,29 @@ export const placeholderTemplateSource = (appEnv: string): LivenessTemplateSourc
         }),
 });
 
+/** One face of another account the duplicate search found, at the search's threshold or above. */
+export interface DuplicateFaceMatch {
+  /** The vendor's reference of that face (for AWS, the collection's FaceId). */
+  faceId: string;
+  /** 0 to 100. */
+  similarity: number;
+}
+
+/**
+ * P-1467 (TRX-1242, GAP-MOD06-36): the faces in the vendor's collection like a new template's. It
+ * flags for review only; nothing decides on it. `null`: the search is off (its threshold not set).
+ * Only the AWS adapter implements it, so without the AWS settings there is no search.
+ */
+export interface DuplicateFaceSearch {
+  search(faceId: string): Promise<DuplicateFaceMatch[] | null>;
+}
+
 export interface LivenessTemplateSettings {
   /** Null when no field-encryption key is set: the job then fails and the session waits. */
   cipher: FieldCipher | null;
   source: LivenessTemplateSource;
+  /** P-1467: present only with the AWS face collection configured. */
+  duplicates?: DuplicateFaceSearch;
 }
 
 export const livenessTemplateSettingsFromEnv = (

@@ -42,6 +42,16 @@ describe('runAttempt()', () => {
     expect(logger.lines.at(-1)?.message).toBe('job done');
   });
 
+  test('P-1467: the handler is told when its attempt is the last, so it may settle instead of fail', async () => {
+    const { job, calls } = counting();
+    const { deps } = fakeDeps([catalogueRow(job.name)]);
+    await runAttempt(job, attempt({ retryCount: 0, retryLimit: 2 }), deps);
+    await runAttempt(job, attempt({ retryCount: 1, retryLimit: 2 }), deps);
+    await runAttempt(job, attempt({ retryCount: 2, retryLimit: 2 }), deps);
+    await runAttempt(job, attempt({ retryCount: 0, retryLimit: 0 }), deps);
+    expect(calls.map((call) => call.context.lastAttempt)).toEqual([false, false, true, true]);
+  });
+
   test('P-1333: the output a handler resolves with is the completed result, for pg-boss to store', async () => {
     const job = defineJob({
       name: 'test.output',

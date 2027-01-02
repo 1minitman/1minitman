@@ -268,7 +268,10 @@ const stories = async (tx: Tx, member: string) => {
 const faceTemplate = (tx: Tx, member: string, keepFingerprint: boolean) =>
   tx.execute(sql`
     UPDATE face_templates SET deleted_at = COALESCE(deleted_at, now()),
-           dedupe_fingerprint = CASE WHEN ${keepFingerprint} THEN dedupe_fingerprint ELSE NULL END
+           dedupe_fingerprint = CASE WHEN ${keepFingerprint} THEN dedupe_fingerprint ELSE NULL END,
+           -- P-1467: the FaceId's hash goes with the template, unless a ban keeps the template.
+           vendor_face_ref_hash =
+             CASE WHEN ${keepFingerprint} THEN vendor_face_ref_hash ELSE NULL END
      WHERE user_id = ${member}::uuid`);
 
 /** Escalations stay while open (MOD-13); closed ones go. Check-ins go with the plain deletes. */

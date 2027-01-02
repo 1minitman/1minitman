@@ -1,6 +1,9 @@
+import { createHash } from 'node:crypto';
 import {
   recomputeProfileStrength,
+  recordTrustSignal,
   strengthPlanOfRole,
+  TrustSignalWeightMissing,
   withWorkerTx,
   type Database,
   type Tx,
@@ -11,9 +14,12 @@ import { z } from 'zod';
 import type { FaceMatcher } from '../media/ports';
 import type { MediaStorage } from '../media/settings';
 import { defineJob } from '../platform/job';
+import { errorLabel } from '../platform/logger';
+import { AWS_REKOGNITION_VENDOR } from '../verification/aws-face';
 import {
   FaceNotKeptError,
   FACE_TEMPLATE_REF_COLUMN,
+  type DuplicateFaceMatch,
   type LivenessTemplateSettings,
 } from '../verification/liveness-template';
 
@@ -22,9 +28,11 @@ import {
 //   1. stores the vendor's template reference, sealed, in `face_templates` (latest biometric
 //      consent; a new pass rotates it);
 //   2. links the member to any other account whose live or ban-retained template has the same
-//      fingerprint (`identity_links`, `face`, for A11d's duplicates review), and a match with a
-//      ban-retained template sends the session to manual review, so the application cannot be
-//      decided automatically while that link is unreviewed;
+//      fingerprint, or (P-1467, AWS only) a face the collection finds similar at the admin's
+//      threshold (`identity_links`, `face`, for A11d's duplicates review), and a match with a
+//      ban-retained template or a banned account sends the session to manual review and writes a
+//      `banned_face_match` trust signal, so the application cannot be decided automatically while
+//      that link is unreviewed; nothing here rejects or bans;
 //   3. matches the member's active photos and clips against the new template: a photo accepted
 //      before the face check (no template then, so no match was required) that does not match
 //      follows rule 10 (slot removed, kept for review); one for manual review is hidden with a
@@ -133,7 +141,7 @@ export const createLivenessTemplate = (deps: LivenessTemplateDeps) =>
   defineJob({
     name: LIVENESS_TEMPLATE_JOB,
     payload: LivenessTemplateJobSchema,
-    async handle({ session_id: sessionId }, { database, logger, signal }) {
+    async handle({ session_id: sessionId }, { database, logger, signal, lastAttempt }) {
       const due = await loadSession(database, sessionId);
       // P-1024: the template may already be stored by an attempt that died during the re-match.
       const unfinished = due ? null : await loadUnfinishedPass(database, sessionId);
@@ -143,7 +151,7 @@ export const createLivenessTemplate = (deps: LivenessTemplateDeps) =>
       await rematch((due ?? unfinished)!, linked);
 
       async function storeTemplate(session: SessionRow) {
-        const { cipher, source } = deps.settings(database);
+        const { cipher, source, duplicates } = deps.settings(database);
         if (!cipher)
           throw new Error('field encryption is not configured: the template cannot be sealed');
         let fetched: Awaited<ReturnType<typeof source.fetchTemplate>>;
@@ -172,6 +180,26 @@ export const createLivenessTemplate = (deps: LivenessTemplateDeps) =>
           session.user_id,
           fetched.templateRef,
         );
+        // P-1467 (TRX-1242, GAP-MOD06-36): the faces of other accounts like this one, searched
+        // before the transaction (AWS already holds the face), so a failed search commits nothing
+        // and the retry does the whole step again. The attempt that exhausts the retries sends the
+        // session to a person instead, so a short outage never floods review.
+        const refHash = createHash('sha256').update(fetched.templateRef).digest();
+        let similar: DuplicateFaceMatch[] = [];
+        let searchFailed = false;
+        if (duplicates && session.vendor === AWS_REKOGNITION_VENDOR) {
+          try {
+            similar =
+              (await duplicates.search(new TextDecoder().decode(fetched.templateRef))) ?? [];
+          } catch (error) {
+            if (!lastAttempt) throw error;
+            searchFailed = true;
+            logger.error('face duplicate search failed: retries used, sent to manual review', {
+              session_id: session.id,
+              error: errorLabel(error),
+            });
+          }
+        }
 
         const linked = await withWorkerTx(database, async (tx) => {
           // Taken again under a lock: another attempt may have stored it first.
@@ -184,30 +212,60 @@ export const createLivenessTemplate = (deps: LivenessTemplateDeps) =>
             : null;
           await tx.execute(sql`
           INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc, dedupe_fingerprint,
-                                      consent_record_id)
+                                      consent_record_id, vendor_face_ref_hash)
           VALUES (${session.user_id}::uuid, ${session.vendor}, ${Buffer.from(sealed)}, ${fingerprint},
                   (SELECT id FROM consent_records
                     WHERE user_id = ${session.user_id}::uuid AND kind = 'biometric' AND action = 'granted'
-                    ORDER BY created_at DESC, id DESC LIMIT 1))
+                    ORDER BY created_at DESC, id DESC LIMIT 1), ${refHash})
           ON CONFLICT (user_id) DO UPDATE
              SET vendor = EXCLUDED.vendor, vendor_template_ref_enc = EXCLUDED.vendor_template_ref_enc,
                  dedupe_fingerprint = EXCLUDED.dedupe_fingerprint,
+                 vendor_face_ref_hash = EXCLUDED.vendor_face_ref_hash,
                  consent_record_id = EXCLUDED.consent_record_id, rotated_at = now(), deleted_at = NULL`);
           // P-1362: the sealed FaceId has moved into face_templates; the session keeps no copy.
           await tx.execute(sql`
           UPDATE liveness_sessions SET vendor_face_ref_enc = NULL
            WHERE id = ${session.id}::uuid AND vendor_face_ref_enc IS NOT NULL`);
-          if (!fingerprint) return { links: 0, banned: false };
-          const matches = await tx.execute<{ user_id: string; banned: boolean }>(sql`
-          SELECT user_id::text AS user_id, (deleted_at IS NOT NULL AND retained_for_ban) AS banned
-            FROM face_templates
-           WHERE dedupe_fingerprint = ${fingerprint} AND user_id <> ${session.user_id}::uuid
-             AND (deleted_at IS NULL OR retained_for_ban)`);
+          // The same face by fingerprint (exact), at confidence 1 (P-0423).
+          const matches: { user_id: string; banned: boolean; confidence: number }[] = fingerprint
+            ? (
+                await tx.execute<{ user_id: string; banned: boolean }>(sql`
+            SELECT user_id::text AS user_id, (deleted_at IS NOT NULL AND retained_for_ban) AS banned
+              FROM face_templates
+             WHERE dedupe_fingerprint = ${fingerprint} AND user_id <> ${session.user_id}::uuid
+               AND (deleted_at IS NULL OR retained_for_ban)`)
+              ).map((row) => ({ ...row, confidence: 1 }))
+            : [];
+          // P-1467: a similar face by the search, at its similarity. A FaceId maps to its member by
+          // the reference's hash; a deleted face counts only while a ban keeps it, as above.
+          if (similar.length > 0) {
+            const byHash = new Map(
+              similar.map((match) => [
+                createHash('sha256').update(match.faceId).digest('hex'),
+                match.similarity,
+              ]),
+            );
+            const found = await tx.execute<{ user_id: string; banned: boolean; hash: string }>(sql`
+            SELECT user_id::text AS user_id, (deleted_at IS NOT NULL AND retained_for_ban) AS banned,
+                   encode(vendor_face_ref_hash, 'hex') AS hash
+              FROM face_templates
+             WHERE vendor_face_ref_hash IN (
+                     SELECT decode(h, 'hex') FROM unnest(${`{${[...byHash.keys()].join(',')}}`}::text[]) h)
+               AND user_id <> ${session.user_id}::uuid
+               AND (deleted_at IS NULL OR retained_for_ban)`);
+            for (const row of found) {
+              const confidence = Math.min(1, Math.max(0, (byHash.get(row.hash) ?? 0) / 100));
+              if (!matches.some((match) => match.user_id === row.user_id)) {
+                matches.push({ user_id: row.user_id, banned: row.banned, confidence });
+              }
+            }
+          }
           for (const match of matches) {
             await tx.execute(sql`
             INSERT INTO identity_links (user_id, linked_user_id, link_type, confidence)
             VALUES (LEAST(${session.user_id}::uuid, ${match.user_id}::uuid),
-                    GREATEST(${session.user_id}::uuid, ${match.user_id}::uuid), 'face', 1)
+                    GREATEST(${session.user_id}::uuid, ${match.user_id}::uuid), 'face',
+                    ${match.confidence})
             ON CONFLICT (user_id, linked_user_id, link_type) DO NOTHING`);
           }
           // Linked to a banned account's kept template, or to any account under a ban: no automatic
@@ -224,11 +282,29 @@ export const createLivenessTemplate = (deps: LivenessTemplateDeps) =>
                                  )})) AS banned`)
               )[0]?.banned === true;
           if (banned) {
+            // P-1467 (GAP-MOD06-22): evidence for the person who decides, never an action, written
+            // by the shared writer at trust.signal_weights' weight (seeded 1, set in A24).
+            try {
+              await recordTrustSignal(tx, {
+                userId: session.user_id,
+                signal: 'banned_face_match',
+                sourceRef: session.id,
+              });
+            } catch (error) {
+              // An admin took the weight out of trust.signal_weights: nothing is written, the
+              // session still goes to a person, and the job does not fail over it.
+              if (!(error instanceof TrustSignalWeightMissing)) throw error;
+              logger.warn('banned_face_match has no weight: no trust signal written', {
+                session_id: session.id,
+              });
+            }
+          }
+          if (banned || searchFailed) {
             await tx.execute(
               sql`UPDATE liveness_sessions SET sent_to_manual_review = true WHERE id = ${session.id}::uuid`,
             );
           }
-          return { links: matches.length, banned };
+          return { links: matches.length, banned: banned || searchFailed };
         });
         return linked;
       }

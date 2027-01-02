@@ -4,8 +4,10 @@ import { placeholderProvidersFromProcess } from '../media/placeholders';
 import type { FaceReconcileDeps } from '../verification/face-reconcile';
 import type { FaceMatcher, MediaProviders } from '../media/ports';
 import {
+  awsDuplicateSearch,
   awsLivenessVendor,
   awsTemplateSource,
+  readDuplicateFaceThreshold,
   fieldCipherFromEnv,
   faceMatcherForRun,
   rekognitionFromEnv,
@@ -37,6 +39,11 @@ export const livenessTemplateSettingsForRun = (
     ? {
         ...settings,
         source: awsTemplateSource({ database, cipher: settings.cipher, appEnv: appEnvOf(env) }),
+        // P-1467: the duplicate search, only with the AWS face collection configured.
+        duplicates: awsDuplicateSearch({
+          client,
+          threshold: () => readDuplicateFaceThreshold(database),
+        }),
       }
     : settings;
 };

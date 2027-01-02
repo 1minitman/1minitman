@@ -59,22 +59,28 @@ describe.skipIf(!databaseTestsReady)('face_template.delete', () => {
       (await cipher.encrypt(FACE_TEMPLATE_REF_COLUMN, id, new TextEncoder().encode(`ref-${id}`)));
     await worker.sql`
       INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc, dedupe_fingerprint,
-                                  deleted_at, retained_for_ban)
+                                  deleted_at, retained_for_ban, vendor_face_ref_hash)
       VALUES (${id}, 'aws_rekognition', ${Buffer.from(ref)},
               ${Buffer.from(crypto.getRandomValues(new Uint8Array(32)))},
-              ${withdrawn ? worker.sql`now()` : null}, ${retainedForBan})`;
+              ${withdrawn ? worker.sql`now()` : null}, ${retainedForBan},
+              ${Buffer.from(crypto.getRandomValues(new Uint8Array(32)))})`;
     return id;
   };
   const rowOf = async (id: string) => {
     const [row] = await worker.sql<
-      { vendor_deleted: boolean; ref_bytes: number; fingerprint: boolean }[]
+      { vendor_deleted: boolean; ref_bytes: number; fingerprint: boolean; ref_hash: boolean }[]
     >`
       SELECT vendor_deleted_at IS NOT NULL AS vendor_deleted,
              octet_length(vendor_template_ref_enc) AS ref_bytes,
-             dedupe_fingerprint IS NOT NULL AS fingerprint
+             dedupe_fingerprint IS NOT NULL AS fingerprint,
+             vendor_face_ref_hash IS NOT NULL AS ref_hash
         FROM face_templates WHERE user_id = ${id}`;
-    return row!;
+    const { ref_hash: refHash, ...rest } = row!;
+    hashes.set(id, refHash);
+    return rest;
   };
+  /** P-1467: whether each row still held its FaceId's hash at its last read. */
+  const hashes = new Map<string, boolean>();
   const recordingVendor = (fail: Set<string> = new Set()) => {
     const calls: { vendor: string; ref: string }[] = [];
     const vendor: LivenessVendorDeletion = {
@@ -103,6 +109,8 @@ describe.skipIf(!databaseTestsReady)('face_template.delete', () => {
     expect(calls.every((c) => c.vendor === 'aws_rekognition')).toBe(true);
     for (const id of [a, b]) {
       expect(await rowOf(id)).toEqual({ vendor_deleted: true, ref_bytes: 0, fingerprint: false });
+      // P-1467: the FaceId's hash goes with the template.
+      expect(hashes.get(id)).toBe(false);
     }
     // A template still held, and (interim, pending DEC-021) one a ban holds as evidence, are
     // never touched; the held one is counted.
@@ -110,6 +118,7 @@ describe.skipIf(!databaseTestsReady)('face_template.delete', () => {
     for (const id of [live, banned]) {
       expect((await rowOf(id)).vendor_deleted).toBe(false);
       expect((await rowOf(id)).fingerprint).toBe(true);
+      expect(hashes.get(id)).toBe(true);
     }
   });
 

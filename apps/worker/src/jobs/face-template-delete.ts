@@ -202,7 +202,7 @@ const deletePass = async (
       const done = await database.sql`
         UPDATE face_templates
            SET vendor_deleted_at = now(), vendor_template_ref_enc = '\\x'::bytea,
-               dedupe_fingerprint = NULL
+               dedupe_fingerprint = NULL, vendor_face_ref_hash = NULL
          WHERE user_id = ${row.user_id}::uuid AND deleted_at = ${row.deleted_at}::timestamptz
            AND vendor_deleted_at IS NULL ${banHold}`;
       if (done.count > 0) outcome.deleted += 1;

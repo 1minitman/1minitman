@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { createDatabase, type Database } from '@1minitman/db';
 import { createFieldCipher, localMasterKeySource } from '@1minitman/storage';
 import { startLocalS3 } from '@1minitman/storage/testing';
@@ -10,8 +11,11 @@ import { recordingLogger } from '../platform/test-support';
 import {
   FACE_TEMPLATE_REF_COLUMN,
   placeholderTemplateSource,
+  type DuplicateFaceMatch,
+  type DuplicateFaceSearch,
   type LivenessTemplateSource,
 } from '../verification/liveness-template';
+import { AWS_REKOGNITION_VENDOR } from '../verification/aws-face';
 import { pollLivenessTemplates } from '../verification/poller';
 import { createLivenessTemplate, LIVENESS_TEMPLATE_JOB } from './liveness-template';
 
@@ -68,10 +72,10 @@ describe.skipIf(!databaseTestsReady)('liveness.template on PostgreSQL and S3 (P-
       VALUES (${id}::uuid, 'biometric', 'granted', '1.0', 'B3', now() - interval '1 hour')`);
     return id;
   };
-  const passed = async (memberId: string, minutesAgo = 1) => {
+  const passed = async (memberId: string, minutesAgo = 1, vendor = 'test') => {
     const [row] = await worker.db.execute<{ id: string }>(sql`
       INSERT INTO liveness_sessions (user_id, vendor, vendor_session_id, attempt_no, status, completed_at)
-      VALUES (${memberId}::uuid, 'test', ${crypto.randomUUID()}, 1, 'pass',
+      VALUES (${memberId}::uuid, ${vendor}, ${crypto.randomUUID()}, 1, 'pass',
               now() - make_interval(mins => ${minutesAgo}::int))
       RETURNING id::text AS id`);
     return row!.id;
@@ -114,12 +118,16 @@ describe.skipIf(!databaseTestsReady)('liveness.template on PostgreSQL and S3 (P-
       fingerprint?: Uint8Array | null;
       face?: (assetKind: string) => FaceMatchResult;
       noCipher?: boolean;
+      /** P-1467: the duplicate search (AWS only). */
+      duplicates?: DuplicateFaceSearch;
+      lastAttempt?: boolean;
     } = {},
   ) =>
     createLivenessTemplate({
       settings: () => ({
         cipher: options.noCipher ? null : cipher,
         source: source(options.fingerprint ?? null),
+        ...(options.duplicates ? { duplicates: options.duplicates } : {}),
       }),
       storage,
       faceMatcher: () => ({
@@ -130,7 +138,14 @@ describe.skipIf(!databaseTestsReady)('liveness.template on PostgreSQL and S3 (P-
             faceCount: 1,
           }),
       }),
-    }).handle({ session_id: sessionId }, { database: worker, logger: recordingLogger() });
+    }).handle(
+      { session_id: sessionId },
+      {
+        database: worker,
+        logger: recordingLogger(),
+        ...(options.lastAttempt === undefined ? {} : { lastAttempt: options.lastAttempt }),
+      },
+    );
   const template = async (memberId: string) => {
     const [row] = await worker.db.execute<Record<string, unknown>>(sql`
       SELECT vendor, vendor_template_ref_enc AS sealed, dedupe_fingerprint,
@@ -208,6 +223,111 @@ describe.skipIf(!databaseTestsReady)('liveness.template on PostgreSQL and S3 (P-
     const links = await worker.db.execute(sql`
       SELECT 1 FROM identity_links WHERE ${fresh}::uuid IN (user_id, linked_user_id)`);
     expect(links).toHaveLength(0);
+  });
+
+  test('P-1467 (GAP-MOD06-36, -22): the duplicate search links a similar face for review; a banned one adds the signal and manual review; it never decides', async () => {
+    const sha = (value: string) => createHash('sha256').update(value).digest();
+    const manual = async (sessionId: string) => {
+      const [row] = await worker.db.execute<{ manual: boolean }>(
+        sql`SELECT sent_to_manual_review AS manual FROM liveness_sessions WHERE id = ${sessionId}::uuid`,
+      );
+      return row!.manual;
+    };
+    const signals = (memberId: string) =>
+      worker.db.execute<{ signal: string; weight: number; source_ref: string }>(sql`
+        SELECT signal, weight::float AS weight, source_ref::text AS source_ref FROM trust_signals
+         WHERE user_id = ${memberId}::uuid`);
+    const linkOf = async (a: string, b: string) => {
+      const [row] = await worker.db.execute<{ confidence: number; review_status: string }>(sql`
+        SELECT confidence::float AS confidence, review_status FROM identity_links
+         WHERE link_type = 'face' AND user_id = LEAST(${a}::uuid, ${b}::uuid)
+           AND linked_user_id = GREATEST(${a}::uuid, ${b}::uuid)`);
+      return row;
+    };
+    const searched: string[] = [];
+    const search = (answer: () => Promise<DuplicateFaceMatch[] | null>): DuplicateFaceSearch => ({
+      search: (faceId) => {
+        searched.push(faceId);
+        return answer();
+      },
+    });
+
+    // Another live account with a face in the collection, and one kept for a ban.
+    const live = await newMember();
+    await worker.db.execute(sql`
+      INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc, vendor_face_ref_hash)
+      VALUES (${live}::uuid, ${AWS_REKOGNITION_VENDOR}, '\\x01'::bytea, ${sha(`live-${run}`)})`);
+    const kept = await newMember('banned');
+    await worker.db.execute(sql`
+      INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc, vendor_face_ref_hash,
+                                  deleted_at, retained_for_ban)
+      VALUES (${kept}::uuid, ${AWS_REKOGNITION_VENDOR}, '\\x01'::bytea, ${sha(`kept-${run}`)},
+              now(), true)`);
+
+    // A similar live face: linked at its similarity, for a person; no signal, no manual review.
+    const a = await newMember();
+    const aSession = await passed(a, 1, AWS_REKOGNITION_VENDOR);
+    await runJob(aSession, {
+      duplicates: search(() => Promise.resolve([{ faceId: `live-${run}`, similarity: 91 }])),
+    });
+    expect(await linkOf(a, live)).toEqual({ confidence: 0.91, review_status: 'unreviewed' });
+    expect(await manual(aSession)).toBe(false);
+    expect([...(await signals(a))]).toEqual([]);
+    // Its own FaceId's hash is kept, so a later search finds this member too.
+    const [own] = await worker.db.execute<{ hash: string }>(sql`
+      SELECT encode(vendor_face_ref_hash, 'hex') AS hash FROM face_templates
+       WHERE user_id = ${a}::uuid`);
+    expect(own!.hash).toBe(sha(searched.at(-1)!).toString('hex'));
+
+    // A face kept for a ban: linked, the banned_face_match signal at trust.signal_weights'
+    // weight, and manual review. No rejection: the session stays a pass.
+    const b = await newMember();
+    const bSession = await passed(b, 1, AWS_REKOGNITION_VENDOR);
+    await runJob(bSession, {
+      duplicates: search(() => Promise.resolve([{ faceId: `kept-${run}`, similarity: 97.5 }])),
+    });
+    expect(await linkOf(b, kept)).toEqual({ confidence: 0.975, review_status: 'unreviewed' });
+    expect(await manual(bSession)).toBe(true);
+    expect([...(await signals(b))]).toEqual([
+      { signal: 'banned_face_match', weight: 1, source_ref: bSession },
+    ]);
+    const [stillPass] = await worker.db.execute<{ status: string }>(
+      sql`SELECT status::text AS status FROM liveness_sessions WHERE id = ${bSession}::uuid`,
+    );
+    expect(stillPass!.status).toBe('pass');
+
+    // Off (no threshold), or a session another vendor ran: no search, nothing linked.
+    const c = await newMember();
+    await runJob(await passed(c, 1, AWS_REKOGNITION_VENDOR), {
+      duplicates: search(() => Promise.resolve(null)),
+    });
+    const before = searched.length;
+    const d = await newMember();
+    await runJob(await passed(d), {
+      duplicates: search(() => Promise.resolve([{ faceId: `live-${run}`, similarity: 99 }])),
+    });
+    expect(searched.length).toBe(before);
+    for (const member of [c, d]) {
+      expect(
+        await worker.db.execute(sql`
+          SELECT 1 FROM identity_links WHERE ${member}::uuid IN (user_id, linked_user_id)`),
+      ).toHaveLength(0);
+    }
+
+    // A failing search: the attempt fails and nothing is stored, so the retry does it all again;
+    // the attempt that exhausts the retries stores the template and sends the session to a person.
+    const e = await newMember();
+    const eSession = await passed(e, 1, AWS_REKOGNITION_VENDOR);
+    const failing = search(() => Promise.reject(new Error('rekognition 503')));
+    await expect(runJob(eSession, { duplicates: failing, lastAttempt: false })).rejects.toThrow(
+      'rekognition 503',
+    );
+    expect(await template(e)).toBeUndefined();
+    expect(await manual(eSession)).toBe(false);
+    await runJob(eSession, { duplicates: failing, lastAttempt: true });
+    expect(await template(e)).toBeDefined();
+    expect(await manual(eSession)).toBe(true);
+    expect([...(await signals(e))]).toEqual([]);
   });
 
   test('each trigger alone sends the session to manual review: a ban-retained template, a banned account', async () => {
