@@ -17,7 +17,7 @@ import { upgradeCalls, type PendingActionSummary, type UpgradeView } from '@/lib
 
 // MOD-10-MOB-02 (P-0915, P-0917): P6, GD6, GD3, GD2 and the watcher that opens P6/GD6, against a stand-in API.
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
-let mockParams: { plan?: string } = {};
+let mockParams: { plan?: string; flow?: string } = {};
 jest.mock('expo-router', () => ({
   useRouter: () => mockRouter,
   useLocalSearchParams: () => mockParams,
@@ -298,6 +298,35 @@ describe('GD3 the safety briefing', () => {
     expect(screen.getByTestId('gd3.done')).toHaveTextContent(/after 23 June 2027/);
   });
 
+  it('in the Gold flow, Continue after the acknowledgement goes on to GD4; outside it, back (P-1435)', async () => {
+    ack.mockResolvedValue({
+      briefing_version: 1,
+      cards_viewed: [1, 2, 3, 4],
+      acknowledged_at: AT,
+      expires_at: '2027-06-23T10:00:00.000Z',
+    });
+    mockParams = { flow: 'gold' };
+    entitlements.mockResolvedValue(plan('premium', {}));
+    view.mockResolvedValue({
+      held: false,
+      steps: [
+        { step: 'international', done: true },
+        { step: 'safety_briefing', done: true },
+        { step: 'media', done: false },
+        { step: 'pay', done: false },
+      ],
+    } as never);
+    await show(<SafetyBriefing />);
+    for (let i = 0; i < 3; i += 1) await next();
+    await fireEvent.press(screen.getByTestId('gd3.tick'));
+    await fireEvent.press(screen.getByTestId('gd3.confirm'));
+    await flush();
+    await fireEvent.press(screen.getByTestId('gd3.close'));
+    await flush();
+    expect(mockRouter.replace).toHaveBeenCalledWith('/upgrade/media?plan=gold&flow=gold');
+    expect(mockRouter.back).not.toHaveBeenCalled();
+  });
+
   it('back is not a way round: three cards viewed keep the tick locked', async () => {
     await show(<SafetyBriefing />);
     await next();
@@ -398,6 +427,59 @@ describe('GD2 where should we look', () => {
     await show(<International />);
     expect(screen.getByTestId('gd2.limit')).toHaveTextContent(/Choose up to 5 countries/);
     expect(screen.getByTestId('gd2.country.NG')).not.toBeDisabled();
+  });
+
+  it('in the Gold flow, Save goes on to GD3; unchanged, Continue goes on without saving (P-1435)', async () => {
+    mockParams = { flow: 'gold' };
+    entitlements.mockResolvedValue(plan('premium', { 'discovery.international_countries': 0 }));
+    view.mockResolvedValue({
+      held: false,
+      steps: [
+        { step: 'international', done: true },
+        { step: 'safety_briefing', done: false },
+        { step: 'media', done: false },
+        { step: 'pay', done: false },
+      ],
+    } as never);
+    await show(<International />);
+    expect(screen.getByTestId('gd2.save')).toHaveTextContent('Continue');
+    await fireEvent.press(screen.getByTestId('gd2.save'));
+    await flush();
+    expect(saveIntl).not.toHaveBeenCalled();
+    expect(mockRouter.replace).toHaveBeenLastCalledWith('/upgrade/safety-briefing?flow=gold');
+    await fireEvent.press(box('NG'));
+    await fireEvent.press(screen.getByTestId('gd2.save'));
+    await flush();
+    expect(saveIntl).toHaveBeenCalled();
+    expect(mockRouter.replace).toHaveBeenLastCalledWith('/upgrade/safety-briefing?flow=gold');
+  });
+
+  it('in the Gold flow with no other country open, Continue still goes on to GD3 (P-1435)', async () => {
+    useConfigStore.setState({ config: CONFIG({ countries: [country('NG', true, true)] }) });
+    jest.mocked(settingsCalls.me).mockResolvedValue({ country: 'NG' } as never);
+    mockParams = { flow: 'gold' };
+    entitlements.mockResolvedValue(plan('premium', { 'discovery.international_countries': 0 }));
+    view.mockResolvedValue({
+      held: false,
+      steps: [
+        { step: 'international', done: false },
+        { step: 'safety_briefing', done: false },
+        { step: 'pay', done: false },
+      ],
+    } as never);
+    await show(<International />);
+    expect(screen.getByTestId('gd2.none')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('gd2.continue'));
+    await flush();
+    expect(mockRouter.replace).toHaveBeenCalledWith('/upgrade/safety-briefing?flow=gold');
+  });
+
+  it('outside a flow, no other country open: the line alone, nothing to press', async () => {
+    useConfigStore.setState({ config: CONFIG({ countries: [country('NG', true, true)] }) });
+    jest.mocked(settingsCalls.me).mockResolvedValue({ country: 'NG' } as never);
+    await show(<International />);
+    expect(screen.getByTestId('gd2.none')).toBeOnTheScreen();
+    expect(screen.queryByTestId('gd2.continue')).toBeNull();
   });
 
   it("holds Gold's limit; Save keeps the saved country and sends the order shown", async () => {

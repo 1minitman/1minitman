@@ -36,6 +36,8 @@ import { useHaptic } from '@/lib/haptics';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
+import { FlowError } from '@/components/upgrade/flow-error';
+import { useUpgradeFlow } from '@/lib/upgrade-flow';
 
 const LANGUAGES_KEY = ['options', 'languages'] as const;
 /** One press of the distance stepper, as on D1·F. */
@@ -70,6 +72,8 @@ export default function PartnerPreferences() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState<string | null>(null);
+  // P-1435: in the Premium flow, Save goes on to the next step not done (P4, then the pay step).
+  const flow = useUpgradeFlow('preferences');
   useAnnounce(savedNote);
 
   const draft: Preferences | null = saved.data ? { ...saved.data, ...edits } : null;
@@ -84,6 +88,10 @@ export default function PartnerPreferences() {
 
   const save = async () => {
     if (!draft || problem || busy) return;
+    if (!changed) {
+      await flow.goOn();
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -92,6 +100,7 @@ export default function PartnerPreferences() {
       setEdits({});
       setSavedNote(t('p3.saved'));
       void queryClient.invalidateQueries({ queryKey: ['discovery'] });
+      if (flow.inFlow) await flow.goOn();
     } catch (thrown) {
       setError(errorText(t, toAppError(thrown)));
     } finally {
@@ -271,10 +280,11 @@ export default function PartnerPreferences() {
               {savedNote}
             </Text>
           ) : null}
+          <FlowError failed={flow.failed} retry={flow.retry} />
           <Button
-            label={t('p3.save')}
+            label={t(flow.inFlow ? 'upgrade.step.continue' : 'p3.save')}
             onPress={() => void save()}
-            disabled={busy || !online || !changed || problem !== null}
+            disabled={busy || !online || (!changed && !flow.inFlow) || problem !== null}
             testID="p3.save"
           />
         </ScrollView>

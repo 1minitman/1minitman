@@ -21,6 +21,8 @@ import {
   upgradeCalls,
   upgradeKey,
 } from '@/lib/upgrade';
+import { FlowError } from '@/components/upgrade/flow-error';
+import { useUpgradeFlow } from '@/lib/upgrade-flow';
 
 /**
  * GD2 "Where should we look?" (MOD-10-MOB-02, P-0917; rule 21), from D17's "International
@@ -68,8 +70,14 @@ export default function International() {
     setPicked(next);
   };
 
+  // P-1435: in the Gold flow, Save goes on to the next step not done (GD3, GD4, then pay).
+  const flow = useUpgradeFlow('international');
   const save = async () => {
-    if (busy || !online || !saved.data || picked === null) return;
+    if (busy || !online || !saved.data) return;
+    if (picked === null) {
+      if (flow.inFlow) await flow.goOn();
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -82,6 +90,7 @@ export default function International() {
       setNote(t('upgrade.gd2.saved'));
       void queryClient.invalidateQueries({ queryKey: upgradeKey('gold') });
       void queryClient.invalidateQueries({ queryKey: ['discovery'] });
+      if (flow.inFlow) await flow.goOn();
     } catch (thrown) {
       // A 422 on the countries says what is wrong with them (P-1012, X2).
       const error = toAppError(thrown);
@@ -118,7 +127,21 @@ export default function International() {
         ) : rows.length === 0 ? (
           // Nowhere else is open (at launch only the member's own country): nothing to choose or
           // save (coordinator, 24 Dec 2026).
-          <Text testID="gd2.none">{t('upgrade.gd2.none')}</Text>
+          <View className="gap-3">
+            <Text testID="gd2.none">{t('upgrade.gd2.none')}</Text>
+            {/* P-1435: in the Gold flow there is nothing to choose here, but the flow goes on. */}
+            {flow.inFlow ? (
+              <>
+                <FlowError failed={flow.failed} retry={flow.retry} />
+                <Button
+                  label={t('upgrade.step.continue')}
+                  testID="gd2.continue"
+                  disabled={!online}
+                  onPress={() => void flow.goOn()}
+                />
+              </>
+            ) : null}
+          </View>
         ) : (
           <>
             <Text muted testID="gd2.limit">
@@ -153,10 +176,11 @@ export default function International() {
             </View>
             {note ? <Text testID="gd2.saved">{note}</Text> : null}
             {error ? <ErrorText testID="gd2.error">{error}</ErrorText> : null}
+            <FlowError failed={flow.failed} retry={flow.retry} />
             <Button
-              label={t('upgrade.gd2.save')}
+              label={t(flow.inFlow ? 'upgrade.step.continue' : 'upgrade.gd2.save')}
               testID="gd2.save"
-              disabled={busy || !online || picked === null}
+              disabled={busy || !online || (picked === null && !flow.inFlow)}
               onPress={() => void save()}
             />
           </>

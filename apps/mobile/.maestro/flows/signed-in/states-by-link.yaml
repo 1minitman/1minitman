@@ -3,7 +3,7 @@
 # nobody "somewhat" yet, MF6 Spotlight (off until the owner sets its window), OB2 the language list (English only
 # while locale.fr is off), BL4 a cancelled plan (the runner writes it: --billing cancelled), and
 # D15 (P-1434) for the fixture member, verified and Premium: Premium is theirs, Gold is picked, and
-# Continue opens Gold's first step not done.
+# Continue opens Gold's first step not done; GD2 goes on from there (P-1435).
 appId: ${APP_ID}
 name: MF4, MF1, MF6, OB2, BL4, D15 · states by link
 tags:
@@ -65,4 +65,21 @@ tags:
     visible:
       id: 'screen\.GD[2-5]'
     timeout: 15000
+# P-1435: GD2 in the Gold flow goes on to the next step not done: Continue unchanged, or, with no
+# other country open (as locally and at launch), the Continue under "No other countries".
+- runFlow:
+    when:
+      visible:
+        id: 'screen.GD2'
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: 'gd2\.(save|continue)'
+          direction: DOWN
+      - tapOn:
+          id: 'gd2\.(save|continue)'
+      - extendedWaitUntil:
+          visible:
+            id: 'screen\.GD[3-5]'
+          timeout: 15000
 - takeScreenshot: states-by-link

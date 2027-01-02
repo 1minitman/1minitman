@@ -6,10 +6,19 @@ import { useConfigStore } from '@/lib/config';
 import { filterCalls, type Preferences } from '@/lib/filters';
 import { useNetworkStore } from '@/lib/network';
 import { profileCalls } from '@/lib/profile';
+import { upgradeCalls } from '@/lib/upgrade';
 
 // P3 (P-0778) with mocked calls. Synthetic data only.
 const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn() };
-jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
+let mockParams: { flow?: string } = {};
+jest.mock('expo-router', () => ({
+  useRouter: () => mockRouter,
+  useLocalSearchParams: () => mockParams,
+}));
+jest.mock('@/lib/upgrade', () => ({
+  ...jest.requireActual('@/lib/upgrade'),
+  upgradeCalls: { view: jest.fn() },
+}));
 jest.mock('@/lib/haptics', () => ({ useHaptic: () => () => undefined }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 jest.mock('@/lib/filters', () => ({
@@ -76,6 +85,7 @@ beforeEach(() => {
   calls.languages.mockResolvedValue([lang('en', 'English'), lang('yo', 'Yorùbá')]);
   calls.preferenceSets.mockResolvedValue([]);
   entitlements.mockResolvedValue({ entitlements: {} } as never);
+  mockParams = {};
 });
 
 test('the meter is approximate; ranges and languages edit; Save keeps every other field', async () => {
@@ -235,5 +245,46 @@ test('languages: at most 34 (pull request 750 review)', async () => {
   await press('p3.language.l0');
   expect(screen.getByTestId('p3.language.l34').props.accessibilityState).toMatchObject({
     disabled: false,
+  });
+});
+
+describe('in the Premium flow (P-1435)', () => {
+  const STEPS = {
+    held: false,
+    steps: [
+      { step: 'lifestyle', done: true },
+      { step: 'career', done: true },
+      { step: 'preferences', done: false },
+      { step: 'media', done: false },
+      { step: 'pay', done: false },
+    ],
+  } as never;
+
+  beforeEach(() => {
+    mockParams = { flow: 'premium' };
+    entitlements.mockResolvedValue({ plan: 'free', entitlements: {} } as never);
+    jest.mocked(upgradeCalls.view).mockResolvedValue(STEPS);
+  });
+
+  test('Continue after a save goes on to the next step not done', async () => {
+    calls.save.mockImplementation(async (sent) => sent);
+    await show();
+    await waitFor(() => expect(screen.getByTestId('p3.save')).toHaveTextContent('Continue'));
+    await press('p3.ageMin.more');
+    await press('p3.save');
+    expect(calls.save).toHaveBeenCalled();
+    await waitFor(() =>
+      expect(mockRouter.replace).toHaveBeenCalledWith('/upgrade/media?plan=premium&flow=premium'),
+    );
+  });
+
+  test('unchanged, Continue goes on without saving', async () => {
+    await show();
+    await waitFor(() => expect(screen.getByTestId('p3.save')).toBeEnabled());
+    await press('p3.save');
+    expect(calls.save).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(mockRouter.replace).toHaveBeenCalledWith('/upgrade/media?plan=premium&flow=premium'),
+    );
   });
 });
