@@ -14,6 +14,12 @@ export interface JobContext {
    * throws once the lock is lost, so the attempt fails and is retried. Absent on other jobs.
    */
   lockAlive?: () => Promise<void>;
+  /**
+   * P-1467: this is the attempt that exhausts the retries (a failure now is not retried). A job may
+   * then settle a step that keeps failing, as liveness.template sends its session to a person.
+   * Absent when the runner does not know (a direct call): treat as not the last.
+   */
+  lastAttempt?: boolean;
 }
 
 /**

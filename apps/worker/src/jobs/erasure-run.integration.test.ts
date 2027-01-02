@@ -825,8 +825,10 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
       await owner`UPDATE account_deletions SET keep_face_fingerprint = ${keep}
                    WHERE id = ${due.deletionId}::uuid`;
       await owner`
-        INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc, dedupe_fingerprint)
+        INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc, dedupe_fingerprint,
+                                    vendor_face_ref_hash)
         VALUES (${due.userId}::uuid, 'aws_rekognition', ${Buffer.from('sealed-ref')},
+                ${Buffer.from(crypto.getRandomValues(new Uint8Array(32)))},
                 ${Buffer.from(crypto.getRandomValues(new Uint8Array(32)))})`;
       return due;
     };
@@ -838,13 +840,22 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
     });
     expect(counts).toMatchObject({ executed: 2, held: 0, failed: 0 });
     const templateOf = async (userId: string) => {
-      const [row] = await owner<{ deleted: boolean; fingerprint: boolean }[]>`
-        SELECT deleted_at IS NOT NULL AS deleted, dedupe_fingerprint IS NOT NULL AS fingerprint
+      const [row] = await owner<{ deleted: boolean; fingerprint: boolean; ref_hash: boolean }[]>`
+        SELECT deleted_at IS NOT NULL AS deleted, dedupe_fingerprint IS NOT NULL AS fingerprint,
+               vendor_face_ref_hash IS NOT NULL AS ref_hash
           FROM face_templates WHERE user_id = ${userId}::uuid`;
       return row;
     };
-    expect(await templateOf(banned.userId)).toEqual({ deleted: true, fingerprint: true });
-    expect(await templateOf(unbanned.userId)).toEqual({ deleted: true, fingerprint: false });
+    expect(await templateOf(banned.userId)).toEqual({
+      deleted: true,
+      fingerprint: true,
+      ref_hash: true,
+    });
+    expect(await templateOf(unbanned.userId)).toEqual({
+      deleted: true,
+      fingerprint: false,
+      ref_hash: false,
+    });
   });
 
   test('P-1363 (GAP-MOD06-38): a FaceId still kept or orphaned on a session is deleted at AWS before the rows go', async () => {

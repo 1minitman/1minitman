@@ -48,7 +48,7 @@
     "plan": "execution/1MM-EXE-MOD-06-BLACK-BADGE-VERIFICATION.md",
     "state": "API gate passed",
     "since": "2 Jan 2027",
-    "openGaps": 16,
+    "openGaps": 15,
     "lastEntryBefore": "P-0005"
   },
   "MOD-07": {

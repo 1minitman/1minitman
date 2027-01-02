@@ -294,4 +294,9 @@ export const faceTemplates = pgTable('face_templates', {
   retainedForBan: boolean('retained_for_ban').notNull().default(false),
   /** When the vendor confirmed the template deleted after a withdrawal (migration 0060, TRX-225). */
   vendorDeletedAt: timestamp('vendor_deleted_at', TIMESTAMPTZ),
+  /**
+   * P-1467 (migration 0384): SHA-256 of the vendor face reference (the AWS FaceId), so the duplicate
+   * search maps a face it returns to its member. Cleared with the template.
+   */
+  vendorFaceRefHash: bytea('vendor_face_ref_hash'),
 });

@@ -15,6 +15,7 @@ import {
   FaceNotKeptError,
   FACE_TEMPLATE_REF_COLUMN,
   placeholderTemplateSource,
+  type DuplicateFaceSearch,
   type LivenessTemplateSource,
 } from './liveness-template';
 import type { LivenessVendorDeletion } from './liveness-vendor';
@@ -152,6 +153,42 @@ export const awsFaceMatcher = (options: AwsFaceMatcherOptions): FaceMatcher => (
     return { result: 'match', score: own.Similarity ?? null, faceCount: null };
   },
 });
+
+/** `verification.duplicate_face_threshold` (migration 0384): percent, 80 seeded; null turns it off. */
+export const DUPLICATE_FACE_THRESHOLD_KEY = 'verification.duplicate_face_threshold';
+
+/**
+ * P-1467 (TRX-1242; GAP-MOD06-36, coordinator ruling Q2 a, 31 Dec 2026): SearchFaces with a new
+ * template's FaceId, at the admin's threshold. Every face of the collection at or above it comes
+ * back but the member's own (AWS leaves the searched face out). It flags for review only.
+ */
+export const awsDuplicateSearch = (options: {
+  client: RekognitionClient;
+  threshold: () => Promise<number | null>;
+}): DuplicateFaceSearch => ({
+  async search(faceId) {
+    const threshold = await options.threshold();
+    if (threshold === null) return null;
+    // Each call is bounded by vendors.aws.timeout_ms, as every Rekognition call is.
+    const found = await options.client.call<SearchFacesResult>('SearchFaces', {
+      CollectionId: options.client.collectionId,
+      FaceId: faceId,
+      FaceMatchThreshold: threshold,
+      MaxFaces: SEARCH_MAX_FACES,
+    });
+    return (found.FaceMatches ?? []).flatMap((match) =>
+      match.Face?.FaceId && match.Face.FaceId !== faceId
+        ? [{ faceId: match.Face.FaceId, similarity: match.Similarity ?? threshold }]
+        : [],
+    );
+  },
+});
+
+export const readDuplicateFaceThreshold = async (database: Database): Promise<number | null> => {
+  const [row] = await database.sql<{ value: unknown }[]>`
+    SELECT value FROM remote_config WHERE key = ${DUPLICATE_FACE_THRESHOLD_KEY}`;
+  return thresholdOf(row?.value ?? null);
+};
 
 /** A number from 0 to 100, else null ("not set", or a value the key's bounds refuse). */
 export const thresholdOf = (value: unknown): number | null =>

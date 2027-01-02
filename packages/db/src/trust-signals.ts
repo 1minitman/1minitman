@@ -19,6 +19,8 @@ export const TRUST_SIGNAL_KINDS = [
   'verified',
   'long_tenure',
   'blocked_by_many',
+  // P-1467 (migration 0384): a new face check's face is like a banned account's kept face.
+  'banned_face_match',
 ] as const;
 
 export type TrustSignalKind = (typeof TRUST_SIGNAL_KINDS)[number];
