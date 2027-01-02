@@ -57,7 +57,7 @@ export MAESTRO_DRIVER_STARTUP_TIMEOUT=${MAESTRO_DRIVER_STARTUP_TIMEOUT:-180000}
 JOURNEYS=("$@")
 if [ ${#JOURNEYS[@]} -eq 0 ]; then
   JOURNEYS=(signup onboarding smoke tab-shell d4-report-block d1-react d7-match pm-edit
-    chat-details group-info discovery-settings profile-more security help states-by-link
+    chat-details group-info discovery-settings profile-more security privacy help states-by-link
     b-grace b-trial b-received b-intro b-article-group b-restricted direct-spec request-accept
     intro-decide es1-empty as6-capped chat-replay chat-unmatch b-suspended
     a11y a11y-tabs age-blocked as1-warning account-delete auth-sign-in auth-reset auth-locked restart offline-banner
@@ -378,7 +378,7 @@ for journey in "${JOURNEYS[@]}"; do
         fail "$journey" "database check"
       fi
       ;;
-    chat-details | group-info | discovery-settings | profile-more | security | help | \
+    chat-details | group-info | discovery-settings | profile-more | security | privacy | help | \
       states-by-link | chat-unmatch)
       [ $signed_in = 1 ] || sign_in
       case "$journey" in

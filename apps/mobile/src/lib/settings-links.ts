@@ -34,6 +34,8 @@ export const SETTINGS_LINKS: Partial<Record<SettingsLink, string>> = {
   international: '/upgrade/international',
   // D1·F (P-1189).
   filters: '/filters',
+  // LG6 Privacy and data (P-1439).
+  privacy: '/settings/privacy',
 };
 
 /** The route a row opens, or null while its screen is not built yet. */

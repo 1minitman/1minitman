@@ -55,7 +55,7 @@ export const ALLOWED = {
     on: 'graphic',
     why: 'row chevron, hidden from AT',
   },
-  'apps/mobile/src/app/settings/index.tsx': {
+  'apps/mobile/src/components/settings/rows.tsx': {
     uses: 1,
     on: 'graphic',
     why: 'row chevron, hidden from AT',

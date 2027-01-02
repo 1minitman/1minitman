@@ -148,6 +148,7 @@ describe('D17 row rules', () => {
       partnerPreferences: '/upgrade/preferences',
       // Plan & billing (P-0899).
       plan: '/billing',
+      privacy: '/settings/privacy',
       // GD3 (P-0915).
       safetyBriefing: '/upgrade/safety-briefing',
       international: '/upgrade/international',

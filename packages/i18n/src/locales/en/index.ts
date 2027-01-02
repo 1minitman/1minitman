@@ -118,6 +118,7 @@ import ns_invoice from './invoice.json';
 import ns_journal from './journal.json';
 import ns_lang from './lang.json';
 import ns_legal from './legal.json';
+import ns_lg6 from './lg6.json';
 import ns_likes from './likes.json';
 import ns_likesFilter from './likesFilter.json';
 import ns_maintenance from './maintenance.json';
@@ -332,6 +333,7 @@ const en = {
   ...ns_journal,
   ...ns_lang,
   ...ns_legal,
+  ...ns_lg6,
   ...ns_likes,
   ...ns_likesFilter,
   ...ns_maintenance,
