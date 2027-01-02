@@ -30,6 +30,8 @@ export type ReasonRow = {
   is_permanent: boolean;
   is_active: boolean;
   sort: number;
+  /** P-1483 (TRX-1258): the text a warning under this reason shows the member. */
+  member_warning_key: string | null;
 };
 
 /**
@@ -45,6 +47,9 @@ export const REASON_ETAG_FIELDS = [
   'is_permanent',
   'is_active',
   'sort',
+  // P-1483 (TRX-1258): appended, so the fields before keep their places; every stored tag still
+  // changes once, as the row gained a field (a pending change from before is refused as overtaken).
+  'member_warning_key',
 ] as const satisfies readonly (keyof ReasonRow)[];
 
 export const reasonEtag = (row: ReasonRow): string =>

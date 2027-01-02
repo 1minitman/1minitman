@@ -62,11 +62,11 @@ describe.skipIf(!memberUrl || !adminUrl)('the member side of MOD-09 (MOD-09-API-
     return row!.id;
   };
   /** A `warn` on the member, `ageDays` old, maybe reversed by a later action. */
-  const warn = async (member: string, ageDays = 1, reversed = false) => {
+  const warn = async (member: string, ageDays = 1, reversed = false, reason = 'harassment') => {
     const [row] = await admin.db.execute<{ id: string }>(sql`
       INSERT INTO moderation_actions (actor_kind, target_user_id, target_type, target_id, action,
                                       reason_code, created_at)
-      VALUES ('system', ${member}::uuid, 'user', ${member}::uuid, 'warn', 'harassment',
+      VALUES ('system', ${member}::uuid, 'user', ${member}::uuid, 'warn', ${reason},
               now() - make_interval(days => ${ageDays}::int))
       RETURNING id::text AS id`);
     if (reversed) {
@@ -122,6 +122,32 @@ describe.skipIf(!memberUrl || !adminUrl)('the member side of MOD-09 (MOD-09-API-
       check: { status: 'open', due_at: 'string', submitted_at: null },
       warnings: [{ id: recent, appeal: null, can: true }],
     });
+  });
+
+  test("P-1483 (GAP-MOD09-103): a warning carries its reason's own warning text beside the member text", async () => {
+    const member = await newMember();
+    const harassment = await warn(member, 1);
+    const money = await warn(member, 2, false, 'money_request_repeat');
+    // No member text and no warning text: both null, and the app shows its general line.
+    const none = await warn(member, 3, false, 'no_breach');
+    const keys = (await standing.read(member)).warnings.map((w) => ({
+      id: w.id,
+      message_key: w.message_key,
+      member_warning_key: w.member_warning_key,
+    }));
+    expect(keys).toEqual([
+      {
+        id: harassment,
+        message_key: 'sanction.harassment',
+        member_warning_key: 'sanction.warning.harassment',
+      },
+      {
+        id: money,
+        message_key: 'sanction.money_request',
+        member_warning_key: 'sanction.warning.money_request',
+      },
+      { id: none, message_key: null, member_warning_key: null },
+    ]);
   });
 
   test('rules 22 and 23: a warning is appealed once, by its member, inside the window; a reversed or old one is not', async () => {

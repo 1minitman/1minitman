@@ -382,7 +382,7 @@ export const PLACEHOLDER_COPY = {
   'compare.spotlight_priority': 'GAP-MOD10-15',
   'compare.spotlight_turns_per_week': 'GAP-MOD10-15',
   'compare.verification_carrier_check': 'GAP-MOD10-15',
-  // GAP-MOD09-94: 9
+  // GAP-MOD09-94: 18 (P-1483 adds the nine warning texts)
   'sanction.abuse_rule': 'GAP-MOD09-94',
   'sanction.ban_evasion': 'GAP-MOD09-94',
   'sanction.chargeback': 'GAP-MOD09-94',
@@ -392,6 +392,15 @@ export const PLACEHOLDER_COPY = {
   'sanction.inappropriate_photos': 'GAP-MOD09-94',
   'sanction.money_request': 'GAP-MOD09-94',
   'sanction.offline_behaviour': 'GAP-MOD09-94',
+  'sanction.warning.abuse_rule': 'GAP-MOD09-94',
+  'sanction.warning.ban_evasion': 'GAP-MOD09-94',
+  'sanction.warning.chargeback': 'GAP-MOD09-94',
+  'sanction.warning.contact_details': 'GAP-MOD09-94',
+  'sanction.warning.fake_identity': 'GAP-MOD09-94',
+  'sanction.warning.harassment': 'GAP-MOD09-94',
+  'sanction.warning.inappropriate_photos': 'GAP-MOD09-94',
+  'sanction.warning.money_request': 'GAP-MOD09-94',
+  'sanction.warning.offline_behaviour': 'GAP-MOD09-94',
   // GAP-MOD09-47: 4
   'age_check.age_unclear': 'GAP-MOD09-47',
   'age_check.possible_minor': 'GAP-MOD09-47',
