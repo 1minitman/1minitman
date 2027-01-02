@@ -597,6 +597,15 @@ export const PLACEHOLDER_COPY = {
   'settings.introTime.standard': 'GAP-MOD03-121',
   'settings.introTime.extended': 'GAP-MOD03-121',
   'settings.introTime.untimed': 'GAP-MOD03-121',
+  // GAP-MOD10-128: 8 (P-1434, D15 plans: title, current plan, price at checkout, renews line, top plan, verification first, Continue, Billing)
+  'd15.title': 'GAP-MOD10-128',
+  'd15.current': 'GAP-MOD10-128',
+  'd15.priceAtCheckout': 'GAP-MOD10-128',
+  'd15.renews': 'GAP-MOD10-128',
+  'd15.top': 'GAP-MOD10-128',
+  'd15.verifyFirst': 'GAP-MOD10-128',
+  'd15.continue': 'GAP-MOD10-128',
+  'd15.billing': 'GAP-MOD10-128',
   // GAP-MOD16-70: 41 (P-1433, AS2–AS5 account deletion and Keep, MOD-16-MOB-03)
   'deletion.row': 'GAP-MOD16-70',
   'deletion.as2.title': 'GAP-MOD16-70',
@@ -683,4 +692,6 @@ export type PlaceholderGap =
   // P-1308: D17's ACCESSIBILITY section, raised by api-coordinator on 30 Dec 2026.
   | 'GAP-MOD03-121'
   // P-1433: AS2–AS5 account deletion, raised by api-coordinator on 1 Jan 2027.
-  | 'GAP-MOD16-70';
+  | 'GAP-MOD16-70'
+  // P-1434: D15 plans, raised by mobile-agent (coordinator's ruling) on 2 Jan 2027.
+  | 'GAP-MOD10-128';
