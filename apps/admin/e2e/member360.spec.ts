@@ -3,7 +3,16 @@ import { answerApprovals } from './support/approvals';
 import { WIDTHS, violations } from './support/axe';
 import { fakeConsoleApi, forwardClock, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
-import { EMAIL, GONE, M360, OTHER, answerDataRequests, answerMember360 } from './support/member360';
+import {
+  EMAIL,
+  GONE,
+  M360,
+  OTHER,
+  answerConsents,
+  answerDataRequests,
+  answerMember360,
+  answerNoDataRequests,
+} from './support/member360';
 import { MEMBER_ADA, answerMembers } from './support/members';
 import { answerRbac } from './support/rbac';
 import { mockSystem } from './support/shell';
@@ -164,6 +173,33 @@ test.describe('member 360', () => {
     await expect(states.nth(1)).toHaveText('Deleted');
     await expect(states.nth(2)).toHaveText('Scheduled');
     expect(await violations(page)).toEqual([]);
+  });
+
+  test('the consents tab shows the current state and the history, masked (P-1453 (TRX-1228))', async ({
+    page,
+  }) => {
+    const console = await open(page, `/members/${M360}`);
+    answerConsents(console);
+    await page.getByTestId('member360.tab-consents').click();
+    const current = page.getByTestId('member360.section-current');
+    await expect(current).toContainText('location');
+    await expect(current).toContainText('withdrawn');
+    const history = page.getByTestId('member360.section-history');
+    await expect(history.getByTestId('member360.row')).toHaveCount(2);
+    await expect(history).toContainText('C6');
+    await expect(history).toContainText('102.89.*.*');
+  });
+
+  test('the data-requests tab with nothing requested says so in each section (P-1453 (TRX-1228))', async ({
+    page,
+  }) => {
+    const console = await open(page, `/members/${M360}`);
+    answerNoDataRequests(console);
+    await page.getByTestId('member360.tab-data-requests').click();
+    for (const section of ['exports', 'deletions', 'privacy_requests']) {
+      await expect(page.getByTestId(`member360.section-${section}`)).toContainText('Nothing in');
+    }
+    await expect(page.getByTestId('member360.deletion-state')).toHaveCount(0);
   });
 
   test('without users.pii.read there is no Reveal button', async ({ page }) => {
