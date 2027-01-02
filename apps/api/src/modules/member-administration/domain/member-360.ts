@@ -122,7 +122,16 @@ export const TAB_SOURCES = {
     'email_suppressions',
   ],
   support: ['support_tickets', 'feedback', 'help_article_votes'],
-  'data-requests': ['data_export_requests', 'account_deletions', 'privacy_requests'],
+  // P-1464 (TRX-1239): `legal_holds` for the holds covering the member; `reports` and
+  // `conversation_participants` only as keys, to find the reports and conversations they are in.
+  'data-requests': [
+    'data_export_requests',
+    'account_deletions',
+    'privacy_requests',
+    'legal_holds',
+    'reports',
+    'conversation_participants',
+  ],
   // §3.2 lists "the tables above" for the timeline: these are the ones it reads, each a table
   // another row lists (the contract test checks that).
   timeline: [
@@ -261,7 +270,9 @@ export const AUDIT_TARGET_PARTS: readonly Member360Part[] = ['audit', 'timeline'
  * `billing.read` and `audit.read` let the timeline carry billing and admin-action items, as the
  * billing and audit tabs would. `safetyTickets` lets the support tab list the member's tickets on
  * channel `safety`: `cases.read` in a scope covering them by the support module's rule (global or
- * the member's country only, `safetyTicketVisible`; GAP-MOD14-55, P-0641).
+ * the member's country only, `safetyTicketVisible`; GAP-MOD14-55, P-0641). `legalHolds` (P-1464,
+ * TRX-1239): `privacy.legal_holds` shows the data requests tab's legal holds section, which is
+ * left out of the answer without it.
  */
 export interface TabView {
   casesRead: boolean;
@@ -269,6 +280,7 @@ export interface TabView {
   privacyRequests: boolean;
   billingRead: boolean;
   auditRead: boolean;
+  legalHolds: boolean;
 }
 
 /** The permission behind each `TabView` flag. */
@@ -278,6 +290,7 @@ export const VIEW_PERMISSIONS: Record<keyof TabView, string> = {
   privacyRequests: 'privacy.requests',
   billingRead: 'billing.read',
   auditRead: 'audit.read',
+  legalHolds: 'privacy.legal_holds',
 };
 
 /** The flags each part reads; the others stay false and cost no lookup. */
@@ -285,7 +298,7 @@ export const VIEW_FLAGS: Partial<Record<Member360Part, readonly (keyof TabView)[
   overview: ['billingRead', 'auditRead'],
   safety: ['casesRead'],
   support: ['safetyTickets'],
-  'data-requests': ['privacyRequests'],
+  'data-requests': ['privacyRequests', 'legalHolds'],
   timeline: ['billingRead', 'auditRead'],
 };
 
@@ -296,6 +309,7 @@ export const NARROW_VIEW: TabView = {
   privacyRequests: false,
   billingRead: false,
   auditRead: false,
+  legalHolds: false,
 };
 
 /**

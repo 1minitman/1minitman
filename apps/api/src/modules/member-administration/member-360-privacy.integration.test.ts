@@ -37,8 +37,11 @@ import { createMember360Store } from './index';
 // the tabs' strict schemas: the consent's current state and its history (address and user agent
 // masked), the export's state, the deletion's state with its objects still pending, and the
 // request's state and dates (its detail only with `privacy.requests`, P-1042). Another member's
-// rows never appear. Legal holds join this test with P-1464. Everything carries this run's id and
-// is removed afterwards.
+// rows never appear. P-1464 (TRX-1239): the legal holds covering a member (one on them, on a report
+// they made or are named in, on a conversation they take part in) read in the Data requests tab
+// for a holder of `privacy.legal_holds` only, and are left out for `users.read` alone. The holds,
+// the report and the conversation are inserted as the owner (placing a hold is an approval's
+// executor, not a member route). Everything carries this run's id and is removed afterwards.
 
 const memberUrl = process.env.DATABASE_URL;
 const adminUrl = process.env.ADMIN_DATABASE_URL;
@@ -64,8 +67,17 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
     const admins: string[] = [];
     const roleIds: string[] = [];
     let cookie = '';
+    let holdsCookie = '';
     let ada = '';
     let bola = '';
+    let carl = '';
+    const holdRef: Record<'adaUser' | 'report' | 'conversation' | 'bolaUser', string> = {
+      adaUser: '',
+      report: '',
+      conversation: '',
+      bolaUser: '',
+    };
+    const HOLD_REASON = `Synthetic hold reason ${run}`;
 
     // The bearer token is the member's id: enough for a test of the routes behind the guard.
     const ports: MemberAuthPorts = {
@@ -112,9 +124,14 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
 
-    const tab = async (memberId: string, name: 'consents' | 'data-requests') => {
-      const res = await app.request(`/admin/v1/members/${memberId}/${name}`, {
-        headers: { cookie, 'cf-connecting-ip': '203.0.113.32', 'user-agent': 'm360-privacy' },
+    const tab = async (
+      memberId: string,
+      name: 'consents' | 'data-requests',
+      as = cookie,
+      query = '',
+    ) => {
+      const res = await app.request(`/admin/v1/members/${memberId}/${name}${query}`, {
+        headers: { cookie: as, 'cf-connecting-ip': '203.0.113.32', 'user-agent': 'm360-privacy' },
       });
       expect(res.status).toBe(200);
       const text = await res.text();
@@ -181,8 +198,107 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         ';',
       )[0]!;
 
+      // P-1464: a holds admin, users.read and privacy.legal_holds everywhere, freshly stepped up
+      // (`privacy.legal_holds` is requires_reauth).
+      const holdsAdmin = await withAdminTx(adminDb, async (tx) => {
+        const [role] = await tx
+          .insert(adminRoles)
+          .values({
+            key: `t_mprivacy_holds_${letters}`,
+            name: 'Test holds reader',
+            description: 'Member 360 legal holds test role',
+          })
+          .returning({ id: adminRoles.id });
+        roleIds.push(role!.id);
+        await tx.insert(adminRolePermissions).values([
+          { roleId: role!.id, permissionKey: 'users.read' },
+          { roleId: role!.id, permissionKey: 'privacy.legal_holds' },
+        ]);
+        const [user] = await tx
+          .insert(adminUsers)
+          .values({
+            email: `m360p.holds.${run}@1minit.com`,
+            fullName: 'Synthetic Holds Reader',
+            displayName: 'Holds',
+            status: 'active',
+            passwordHash: 'synthetic-not-a-real-hash',
+            passwordSetAt: new Date(),
+          })
+          .returning({ id: adminUsers.id });
+        await tx
+          .insert(adminUserRoles)
+          .values({ adminId: user!.id, roleId: role!.id, scopeKind: 'global' });
+        await tx.insert(adminMfaFactors).values({
+          adminId: user!.id,
+          kind: 'totp',
+          label: 'test',
+          totpSecretEnc: new Uint8Array([1]),
+          confirmedAt: new Date(),
+        });
+        return user!.id;
+      });
+      admins.push(holdsAdmin);
+      const [holdsFactor] = await adminDb.db
+        .select({ id: adminMfaFactors.id })
+        .from(adminMfaFactors)
+        .where(eq(adminMfaFactors.adminId, holdsAdmin));
+      const holdsSession = await access.sessions.issue({
+        adminId: holdsAdmin,
+        mfaFactorId: holdsFactor!.id,
+        idleMinutes: 30,
+      });
+      await withAdminTx(adminDb, (tx) =>
+        tx
+          .update(adminSessions)
+          .set({ reauthAt: new Date() })
+          .where(eq(adminSessions.id, holdsSession.sessionId)),
+      );
+      holdsCookie = sessionCookie(
+        'local',
+        holdsSession.token,
+        new Date(Date.now() + 3_600_000),
+      ).split(';')[0]!;
+
       ada = await makeMember('ada');
       bola = await makeMember('bola');
+      carl = await makeMember('carl');
+
+      // Bola reports Ada; Ada and Bola share a conversation; Carl is in neither.
+      const [report] = await owner<{ id: string }[]>`
+        INSERT INTO reports (reporter_id, reported_user_id, subject_type, context, reason_key,
+                             severity, sla_due_at)
+        VALUES (${bola}::uuid, ${ada}::uuid, 'user', 'spec_profile', 'fake', 2,
+                now() + interval '1 day')
+        RETURNING id::text AS id`;
+      const [low, high] = [ada, bola].sort();
+      const [conversation] = await owner<{ id: string }[]>`
+        INSERT INTO conversations (kind, user_a, user_b, state)
+        VALUES ('direct_spec', ${low!}::uuid, ${high!}::uuid, 'open')
+        RETURNING id::text AS id`;
+      await owner`
+        INSERT INTO conversation_participants (conversation_id, user_id)
+        VALUES (${conversation!.id}::uuid, ${ada}::uuid), (${conversation!.id}::uuid, ${bola}::uuid)`;
+      const hold = async (
+        kind: 'user' | 'report' | 'conversation',
+        scopeId: string,
+        status: 'pending_approval' | 'live' | 'released',
+        placedMinutesAgo: number,
+      ) => {
+        const [row] = await owner<{ public_ref: string }[]>`
+          INSERT INTO legal_holds (scope_kind, scope_id, reason, reference, requested_by,
+                                   placed_at, review_at, status, released_at, released_by)
+          VALUES (${kind}, ${scopeId}::uuid, ${HOLD_REASON}, ${`REF-${run}`}, ${holdsAdmin}::uuid,
+                  now() - make_interval(mins => ${placedMinutesAgo}::int),
+                  now() + interval '90 days', ${status},
+                  ${status === 'released' ? owner`now()` : null},
+                  ${status === 'released' ? holdsAdmin : null}::uuid)
+          RETURNING public_ref`;
+        return row!.public_ref;
+      };
+      holdRef.adaUser = await hold('user', ada, 'pending_approval', 4);
+      holdRef.report = await hold('report', report!.id, 'live', 3);
+      holdRef.conversation = await hold('conversation', conversation!.id, 'released', 2);
+      holdRef.bolaUser = await hold('user', bola, 'live', 1);
       const logger = createLogger('error');
       const base = testAppDeps();
       app = createApp({
@@ -250,6 +366,8 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         await tx`DELETE FROM account_deletions WHERE user_id = ANY(${members}::uuid[])`;
         await tx`DELETE FROM data_export_requests WHERE user_id = ANY(${members}::uuid[])`;
         await tx`DELETE FROM privacy_requests WHERE user_id = ANY(${members}::uuid[])`;
+        await tx`DELETE FROM legal_holds WHERE reason = ${HOLD_REASON}`;
+        await tx`DELETE FROM reports WHERE reporter_id = ANY(${members}::uuid[]) OR reported_user_id = ANY(${members}::uuid[])`;
         await tx`DELETE FROM users WHERE id = ANY(${members}::uuid[])`;
       });
       await withSharedTablesLock(
@@ -323,6 +441,60 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       expect(
         consents.body.sections.current!.items.find((row) => row.kind === 'location'),
       ).toMatchObject({ action: 'granted' });
+    });
+
+    test('legal holds (P-1464): left out for users.read alone, even when asked for by name', async () => {
+      const whole = await tab(ada, 'data-requests');
+      expect(whole.body.sections).not.toHaveProperty('legal_holds');
+      expect(Object.keys(whole.body.sections).sort()).toEqual([
+        'deletions',
+        'exports',
+        'privacy_requests',
+      ]);
+      const named = await tab(ada, 'data-requests', cookie, '?section=legal_holds');
+      expect(named.body.sections).toEqual({});
+      for (const ref of Object.values(holdRef)) expect(whole.text).not.toContain(ref);
+    });
+
+    test('legal holds (P-1464): every hold covering the member, newest first, with its kind and state, never its reason', async () => {
+      const { text, body } = await tab(ada, 'data-requests', holdsCookie);
+      const holds = body.sections.legal_holds!.items;
+      expect(
+        holds.map((row) => [row.public_ref, row.scope_kind, row.status, row.released_at === null]),
+      ).toEqual([
+        [holdRef.conversation, 'conversation', 'released', false],
+        [holdRef.report, 'report', 'live', true],
+        [holdRef.adaUser, 'user', 'pending_approval', true],
+      ]);
+      for (const row of holds) {
+        expect(Object.keys(row).sort()).toEqual([
+          'id',
+          'placed_at',
+          'public_ref',
+          'released_at',
+          'review_at',
+          'scope_kind',
+          'status',
+        ]);
+      }
+      expect(text).not.toContain(HOLD_REASON);
+      expect(text).not.toContain(`REF-${run}`);
+      expect(text).not.toContain(holdRef.bolaUser);
+      // The other sections are there as for users.read.
+      expect(body.sections.privacy_requests!.items).toHaveLength(1);
+    });
+
+    test('legal holds (P-1464): the reporter and the other participant are covered too; a member in nothing has none', async () => {
+      const bolaHolds = (await tab(bola, 'data-requests', holdsCookie)).body.sections.legal_holds!;
+      expect(bolaHolds.items.map((row) => row.public_ref)).toEqual([
+        holdRef.bolaUser,
+        holdRef.conversation,
+        holdRef.report,
+      ]);
+      const carlHolds = (await tab(carl, 'data-requests', holdsCookie)).body.sections.legal_holds!;
+      expect(carlHolds.items).toEqual([]);
+      const named = await tab(carl, 'data-requests', holdsCookie, '?section=legal_holds');
+      expect(Object.keys(named.body.sections)).toEqual(['legal_holds']);
     });
   },
 );

@@ -5032,7 +5032,8 @@
               "enum": [
                 "exports",
                 "deletions",
-                "privacy_requests"
+                "privacy_requests",
+                "legal_holds"
               ]
             },
             "required": false,
@@ -14195,6 +14196,80 @@
                         "completed_at",
                         "created_at",
                         "detail"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "next_cursor": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "items",
+                  "next_cursor"
+                ],
+                "additionalProperties": false
+              },
+              "legal_holds": {
+                "type": "object",
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "public_ref": {
+                          "type": "string"
+                        },
+                        "scope_kind": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "report",
+                            "conversation"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending_approval",
+                            "live",
+                            "rejected",
+                            "released"
+                          ]
+                        },
+                        "placed_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "review_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "released_at": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "public_ref",
+                        "scope_kind",
+                        "status",
+                        "placed_at",
+                        "review_at",
+                        "released_at"
                       ],
                       "additionalProperties": false
                     }

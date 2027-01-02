@@ -46,5 +46,6 @@
   "admin.member360.tab_support": "Support",
   "admin.member360.tab_data_requests": "Data requests",
   "admin.member360.tab_timeline": "Timeline",
-  "admin.member360.related_accounts": "Review these in Related accounts"
+  "admin.member360.related_accounts": "Review these in Related accounts",
+  "admin.member360.legal_holds_open": "Open the legal holds register (A36)"
 }

@@ -400,6 +400,19 @@ function TabPanel({
         if (!page) return null;
         return (
           <Fragment key={section}>
+            {section === 'legal_holds' ? (
+              // P-1464 (TRX-1239): the whole hold (reason, reference, approvals) is on A36's Holds
+              // tab, its default; the member's id is not put in the address.
+              <p className="mb-2 text-body-sm">
+                <Link
+                  to="/members/privacy"
+                  className="font-bold underline"
+                  data-testid="member360.legal_holds_link"
+                >
+                  {t('admin.member360.legal_holds_open')}
+                </Link>
+              </p>
+            ) : null}
             {section === 'identity_links' && relatedAccounts ? (
               <p className="mb-2 text-body-sm">
                 <Link

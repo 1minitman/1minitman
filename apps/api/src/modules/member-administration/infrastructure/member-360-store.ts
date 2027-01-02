@@ -122,6 +122,11 @@ export interface SectionSpec {
    * signer, audience `admin` (at most 5 minutes), or null while nothing is processed or wired.
    */
   signs?: { variants: string; mediaId: string; in?: 'voice' };
+  /**
+   * P-1464 (TRX-1239): without this view flag the section is left out of the answer and nothing
+   * is read (not an empty section: the console shows no such section at all).
+   */
+  hidden?: keyof TabView;
 }
 
 /** Every view flag on: the widest query of each section, as the rule 6 and 5 tests read them. */
@@ -131,6 +136,7 @@ export const FULL_VIEW: TabView = {
   privacyRequests: true,
   billingRead: true,
   auditRead: true,
+  legalHolds: true,
 };
 
 /** A section's select list for a view. */
@@ -1741,6 +1747,32 @@ export const SECTION_SPECS: {
               },
       }),
     },
+    // P-1464 (TRX-1239): the legal holds covering the member, for a holder of
+    // `privacy.legal_holds` in a scope covering them, else left out. A hold covers the member when
+    // it names them (`user`), a report they made or are reported in (`report`), or a conversation
+    // they take part in (`conversation`); the other kinds name no member. Never the reason, the
+    // reference or who asked: those stay on A36.
+    legal_holds: {
+      sources: ['legal_holds', 'reports', 'conversation_participants'],
+      columns: cols([
+        sql`lh.public_ref`,
+        sql`lh.scope_kind`,
+        sql`lh.status`,
+        at(sql`lh.placed_at`, 'placed_at'),
+        at(sql`lh.review_at`, 'review_at'),
+        at(sql`lh.released_at`, 'released_at'),
+      ]),
+      from: (id) => sql`FROM legal_holds lh
+        WHERE (lh.scope_kind = 'user' AND lh.scope_id = ${uid(id)})
+           OR (lh.scope_kind = 'report' AND lh.scope_id IN (
+                 SELECT rp.id FROM reports rp
+                  WHERE rp.reporter_id = ${uid(id)} OR rp.reported_user_id = ${uid(id)}))
+           OR (lh.scope_kind = 'conversation' AND lh.scope_id IN (
+                 SELECT cp.conversation_id FROM conversation_participants cp
+                  WHERE cp.user_id = ${uid(id)}))`,
+      keyset: { key: sql`lh.placed_at`, kind: 'timestamp', id: sql`lh.id` },
+      hidden: 'legalHolds',
+    },
   },
 
   // `users.read`. GAP-MOD05-12 (PLACEHOLDER): typed items, provisional kinds, no wording.
@@ -2212,6 +2244,8 @@ const readTab = async <T extends Member360Tab>(
   const names: readonly string[] = section ? [section] : MEMBER_360_SECTIONS[tab];
   const sections: Record<string, unknown> = {};
   for (const name of names) {
+    const { hidden } = (SECTION_SPECS[tab] as Record<string, SectionSpec>)[name]!;
+    if (hidden && !view[hidden]) continue;
     sections[name] = await readSection(
       tx,
       tab,
