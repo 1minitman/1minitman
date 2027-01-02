@@ -1,0 +1,88 @@
+import type {
+  AdminPrivacyRequestSchema,
+  PrivacyRequestKind,
+  PrivacyRequestStatus,
+} from '@1minitman/contracts';
+import type { SlaState, StatusForm, StatusTone } from '@1minitman/ui-web';
+import type { z } from 'zod';
+import { t, type MessageKey } from './i18n';
+import type { PrivacySearch } from './legal-holds';
+
+// A36's Requests tab (P-1451, TRX-1226; [ADM A36]; MOD-16 plan §3.2): the privacy request register
+// with its statutory due dates. Read only here; the request page and its actions are P-1452. The
+// requester's address is always masked (a full address is an audited reveal, GAP-MOD16-55), and a
+// member filter stays in the page, never in the URL (as on Legal holds and Consents).
+
+export type PrivacyRequest = z.infer<typeof AdminPrivacyRequestSchema>;
+
+/** The statuses that still run against their due date. */
+export const OPEN_REQUEST_STATUSES: readonly PrivacyRequestStatus[] = ['open', 'in_progress'];
+
+/**
+ * "Due soon" for a privacy request: the last 3 days before `due_at`. Statutory periods run in
+ * weeks, so the console default of two hours (admin spec A01) would warn too late; 3 days is our
+ * default, recorded in P-1451.
+ */
+export const REQUEST_DUE_SOON_MS = 3 * 24 * 60 * 60 * 1000;
+
+/** The register's query: the URL's filters, the member held in the page, and the cursor. */
+export const requestsQueryOf = (
+  search: PrivacySearch,
+  userId: string | undefined,
+  cursor: string | undefined,
+) => ({
+  ...(search.request_status ? { status: search.request_status } : {}),
+  ...(search.request_kind ? { kind: search.request_kind } : {}),
+  ...(search.request_source ? { source: search.request_source } : {}),
+  ...(search.request_overdue ? { overdue: 'true' } : {}),
+  ...(userId ? { user_id: userId.trim().toLowerCase() } : {}),
+  ...(cursor ? { cursor } : {}),
+});
+
+const STATUS_BADGE: Record<PrivacyRequestStatus, { tone: StatusTone; form: StatusForm }> = {
+  open: { tone: 'neutral', form: 'solid' },
+  in_progress: { tone: 'neutral', form: 'outline' },
+  completed: { tone: 'success', form: 'outline' },
+  rejected: { tone: 'neutral', form: 'soft' },
+  withdrawn: { tone: 'neutral', form: 'soft' },
+};
+
+export const requestStatusBadge = (status: PrivacyRequestStatus) => ({
+  ...STATUS_BADGE[status],
+  label: t(`admin.privacy.request_status_${status}` as MessageKey),
+});
+
+export const requestKindLabel = (kind: PrivacyRequestKind) =>
+  t(`admin.privacy.request_kind_${kind}` as MessageKey);
+
+export const requestSourceLabel = (source: PrivacyRequest['source']) =>
+  t(`admin.privacy.request_source_${source}` as MessageKey);
+
+/**
+ * The due timer's words in days once more than two days away or overdue ("12 days left",
+ * "Overdue by 3 days"), else in hours and minutes ("Due in 20 h 5 min").
+ */
+export const requestSla = (state: SlaState, minutes: number) => {
+  const days = Math.floor(minutes / (24 * 60));
+  if (days >= 2) {
+    return t(
+      state === 'overdue' ? 'admin.privacy.sla_overdue_days' : 'admin.privacy.sla_days_left',
+      {
+        days,
+      },
+    );
+  }
+  const hours = Math.floor(minutes / 60);
+  const time =
+    hours > 0
+      ? t('admin.common.duration_hours', { hours, minutes: minutes % 60 })
+      : t('admin.common.duration_minutes', { minutes });
+  return t(
+    state === 'overdue'
+      ? 'admin.privacy.sla_overdue'
+      : state === 'due-soon'
+        ? 'admin.privacy.sla_due_soon'
+        : 'admin.privacy.sla_left',
+    { time },
+  );
+};

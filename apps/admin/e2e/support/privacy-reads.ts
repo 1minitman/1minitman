@@ -46,6 +46,7 @@ const AGGREGATES = [
 ];
 
 export const answerPrivacyReads = (console: FakeConsole) => {
+  answerPrivacyRequests(console);
   console.answer('GET /admin/v1/privacy/exports', (_body, _state, _path, query) => {
     const status = query.get('status');
     const cursor = query.get('cursor');
@@ -159,4 +160,64 @@ export const answerPrivacyReads = (console: FakeConsole) => {
       ndpc_registration: null,
     },
   }));
+};
+
+export const REQUEST_MEMBER = '0191a2b3-c4d5-7e6f-8a9b-f0f000000001';
+const request = (n: number, over: Record<string, unknown>) => ({
+  id: `0191a2b3-c4d5-7e6f-8a9b-f0f10000000${n}`,
+  public_ref: `PR-${n}`,
+  kind: 'access',
+  field: null,
+  status: 'open',
+  source: 'app',
+  user_id: null,
+  contact_email: null,
+  contact_email_masked: true,
+  contact_submission_id: null,
+  identity_verified_at: null,
+  due_at: '2027-01-12T13:00:00.000Z',
+  created_at: at(13),
+  completed_at: null,
+  handled_by: null,
+  notes: null,
+  rejection_reason: null,
+  evidence_count: 0,
+  deletion_id: null,
+  ...over,
+});
+
+/** P-1451: on 31 Dec 2026 12:00, PR-1 is 12 days away, PR-2 overdue by 3 days, PR-3 closed. */
+export const REQUESTS = [
+  request(1, { kind: 'erase_account', user_id: REQUEST_MEMBER }),
+  request(2, {
+    kind: 'object',
+    status: 'in_progress',
+    source: 'web_form',
+    contact_email: 'a***@e***.test',
+    due_at: '2026-12-28T12:00:00.000Z',
+  }),
+  request(3, {
+    kind: 'rectify',
+    field: 'birth_date',
+    status: 'completed',
+    source: 'email',
+    completed_at: at(20),
+  }),
+];
+
+export const answerPrivacyRequests = (console: FakeConsole) => {
+  console.answer('GET /admin/v1/privacy/requests', (_body, _state, _path, query) => {
+    const now = Date.parse('2026-12-31T12:00:00.000Z');
+    const items = REQUESTS.filter(
+      (row) =>
+        (!query.get('status') || row.status === query.get('status')) &&
+        (!query.get('kind') || row.kind === query.get('kind')) &&
+        (!query.get('source') || row.source === query.get('source')) &&
+        (!query.get('user_id') || row.user_id === query.get('user_id')) &&
+        (query.get('overdue') !== 'true' ||
+          ((row.status === 'open' || row.status === 'in_progress') &&
+            Date.parse(row.due_at) < now)),
+    );
+    return { status: 200, json: { items, next_cursor: null, prev_cursor: null, has_more: false } };
+  });
 };

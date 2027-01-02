@@ -37,7 +37,7 @@ test.describe('A36 read tabs (P-1450)', () => {
   test('Exports: each state in words, size, error and request; pages on; the status filter is in the URL', async ({
     page,
   }) => {
-    const console = await open(page, '/members/privacy');
+    const console = await open(page, '/members/privacy?tab=exports');
     await expect(page.getByTestId('privacy.tab-exports')).toHaveAttribute('aria-selected', 'true');
     const table = page.getByTestId('exports.table');
     await expect(table.getByTestId('exports.status')).toHaveText(['Ready', 'Failed']);
