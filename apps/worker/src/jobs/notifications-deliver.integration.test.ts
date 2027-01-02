@@ -36,7 +36,7 @@ import {
 } from '../notifications/deliver';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
-import { processResendEvents } from '../notifications/resend-events';
+import { processResendEvents, takeResendEvent } from '../notifications/resend-events';
 import { createNotificationsDeliver } from './notifications-deliver';
 
 // notifications.deliver v1 as app_worker: e-mail (MOD-11-WRK-01a, TRX-149), SMS and in-app
@@ -286,6 +286,11 @@ describe.skipIf(!ready)('notifications.deliver', () => {
    * The job's own claim, with its order and locks, over this test's rows (P-1459): unfiltered, a
    * row another suite has due, dated earlier, would be taken first.
    */
+  /**
+   * The job's other steps, for a run of the whole job (P-1461): no other suite's broadcast, Resend
+   * event or trusted-contact message; its notifications are scoped by `onlyNotificationIds`.
+   */
+  const onlyOurs = { broadcastIds: [], resendEventIds: [], trustedMessageIds: [] };
   const deliverAny = (d: DeliveryDeps) =>
     deliverOne(inTx, { ...d, onlyNotificationIds: [...made] });
 
@@ -478,13 +483,17 @@ describe.skipIf(!ready)('notifications.deliver', () => {
   // P-0828 (TRX-602): Resend's stored events, as the API's /webhooks/resend intake stores them
   // (verified, `received`, named by the Svix message id).
   const resendIds: string[] = [];
+  /** This file's stored events (row ids): the Resend step takes these only (P-1461). */
+  const resendRows: string[] = [];
   const resendEvent = async (type: string, data: Record<string, unknown>) => {
     const eventId = `msg_${run}_${crypto.randomUUID()}`;
-    await owner`
+    const [row] = await owner<{ id: string }[]>`
       INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
       VALUES ('resend', ${eventId}, ${type}, true,
-              ${JSON.stringify({ type, created_at: new Date().toISOString(), data })}::text::jsonb)`;
+              ${JSON.stringify({ type, created_at: new Date().toISOString(), data })}::text::jsonb)
+      RETURNING id::text AS id`;
     resendIds.push(eventId);
+    resendRows.push(row!.id);
     return eventId;
   };
   const eventRow = async (eventId: string) =>
@@ -502,6 +511,7 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     processResendEvents(
       (fn) => withWorkerTx(worker, fn),
       () => false,
+      [...resendRows],
     );
 
   test('rule 13 (P-0828): a Resend hard bounce becomes a suppression, so the next e-mail to that address is not sent', async () => {
@@ -571,6 +581,25 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     // Run again: every event was taken; nothing is claimed or written twice.
     expect(await applyResend()).toEqual({});
     for (const id of Object.values(events)) expect((await eventRow(id))?.attempts).toBe(1);
+  });
+
+  test('P-1461: onlyIds takes only those events; without it the oldest waiting event goes', async () => {
+    const older = await resendEvent('email.complained', {
+      to: [`older.p1461.${run}@example.test`],
+    });
+    const newer = await resendEvent('email.complained', {
+      to: [`newer.p1461.${run}@example.test`],
+    });
+    const [olderRow, newerRow] = resendRows.slice(-2);
+    const runTx: Parameters<typeof takeResendEvent>[0] = (fn) => withWorkerTx(worker, fn);
+    expect(await takeResendEvent(runTx, [newerRow!])).toBe('suppressed');
+    expect(await eventRow(newer)).toMatchObject({ status: 'processed' });
+    expect(await eventRow(older)).toMatchObject({ status: 'received' });
+    // The default is the job's: the oldest waiting event of the whole table. `older` dates from
+    // -infinity, before any event another suite can leave.
+    await owner`UPDATE webhook_events SET received_at = '-infinity' WHERE id = ${olderRow!}::uuid`;
+    expect(await takeResendEvent(runTx)).toBe('suppressed');
+    expect(await eventRow(older)).toMatchObject({ status: 'processed' });
   });
 
   test('P-0828: an event whose suppression always throws is marked failed by its kind and holds back none behind it (#801 review)', async () => {
@@ -1103,7 +1132,9 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     const logger = recordingLogger();
     let clock = 0;
     const job = createNotificationsDeliver({
+      only: onlyOurs,
       settings: () => ({
+        onlyNotificationIds: [...made],
         sender: recording.email,
         smsSenders: { termii: recording.sms },
         smsVendor: () => Promise.resolve('termii'),
@@ -1137,9 +1168,11 @@ describe.skipIf(!ready)('notifications.deliver', () => {
                    WHERE key = 'vendors.default.timeout_ms'`;
       let clock = 0;
       const job = createNotificationsDeliver({
+        only: onlyOurs,
         settings: (sendTimeoutMs) => {
           given.push(sendTimeoutMs);
           return {
+            onlyNotificationIds: [...made],
             sender: recording.email,
             smsSenders: { termii: recording.sms },
             smsVendor: () => Promise.resolve('termii'),
@@ -1170,7 +1203,9 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     const logger = recordingLogger();
     let clock = 0;
     const job = createNotificationsDeliver({
+      only: onlyOurs,
       settings: () => ({
+        onlyNotificationIds: [...made],
         sender: recording.email,
         smsSenders: { termii: recording.sms },
         smsVendor: () => Promise.resolve('termii'),
@@ -1219,7 +1254,9 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     const logger = recordingLogger();
     let clock = 0;
     const job = createNotificationsDeliver({
+      only: onlyOurs,
       settings: () => ({
+        onlyNotificationIds: [...made],
         sender: recording.email,
         smsSenders: { termii: recording.sms },
         smsVendor: () => Promise.resolve('termii'),
@@ -1228,7 +1265,7 @@ describe.skipIf(!ready)('notifications.deliver', () => {
         consoleOrigin: CONSOLE,
         siteUrl: SITE,
       }),
-      // Enough turns to drain whatever else is queued, then poll (sleep) until the run ends.
+      // Enough turns to drain its rows, then poll (sleep) until the run ends.
       runMs: 2_000,
       pollMs: 1,
       now: () => (clock += 10),
@@ -1476,7 +1513,9 @@ describe.skipIf(!ready)('notifications.deliver', () => {
       const recording = createRecordingSenders();
       let clock = 0;
       const job = createNotificationsDeliver({
+        only: onlyOurs,
         settings: () => ({
+          onlyNotificationIds: [...made],
           sender: recording.email,
           smsSenders: { termii: termii.sender },
           cipher,

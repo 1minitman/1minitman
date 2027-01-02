@@ -97,13 +97,16 @@ interface Due {
 
 /**
  * Takes the oldest due broadcast whose fan-out is not done, not in `skip`, and writes its next
- * batch. Null when none is due.
+ * batch. Null when none is due. `onlyIds` is for tests only (P-1461): the claim takes among
+ * those broadcasts alone; absent, among all.
  */
 export const fanOutNext = async (
   tx: Tx,
   skip: readonly string[] = [],
   batch: number = FAN_OUT_BATCH,
+  onlyIds?: readonly string[],
 ): Promise<FanOutBatch | null> => {
+  const scope = onlyIds ? `{${onlyIds.join(',')}}` : null;
   const [due] = (await rows(
     tx,
     sql`SELECT b.id, b.category_key, b.channels::text[] AS channels, b.audience, b.template_code,
@@ -112,6 +115,7 @@ export const fanOutNext = async (
          WHERE b.status IN ('scheduled', 'sending') AND b.scheduled_for <= now()
            AND b.stats #> '{fan_out,done_at}' IS NULL
            AND NOT (b.id = ANY(${`{${skip.join(',')}}`}::uuid[]))
+           AND (${scope}::uuid[] IS NULL OR b.id = ANY (${scope}::uuid[]))
          ORDER BY b.scheduled_for, b.id
          LIMIT 1
            FOR UPDATE OF b SKIP LOCKED`,
@@ -302,6 +306,8 @@ export const fanOutBroadcasts = async (
   run: RunTx,
   until: () => boolean = () => false,
   batch: number = FAN_OUT_BATCH,
+  /** Tests only (P-1461): the broadcasts to fan out; absent, every due one. */
+  onlyIds?: readonly string[],
 ): Promise<{
   batches: number;
   written: number;
@@ -314,7 +320,7 @@ export const fanOutBroadcasts = async (
   let batches = 0;
   let written = 0;
   while (!until()) {
-    const step = await run((tx) => fanOutNext(tx, skip, batch));
+    const step = await run((tx) => fanOutNext(tx, skip, batch, onlyIds));
     if (!step) break;
     if (step.kind === 'waiting') {
       skip.push(step.id);

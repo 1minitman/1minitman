@@ -271,19 +271,16 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
     return row!;
   };
 
-  /** Every live broadcast but `id`, other suites' too: a fan-out must not take theirs. */
-  const othersThan = async (id: string) =>
-    (
-      await owner<{ id: string }[]>`
-        SELECT id FROM broadcast_campaigns WHERE id <> ${id}
-           AND status IN ('scheduled', 'sending')`
-    ).map((row) => row.id);
+  /**
+   * The next batch of `id` alone (`onlyIds`, P-1461): another suite's broadcast, due earlier or
+   * created meanwhile, is never taken here.
+   */
+  const nextOf = (id: string, batch?: number) => inTx((tx) => fanOutNext(tx, [], batch, [id]));
 
-  /** Every batch of `id` (others skipped), until its fan-out is done. */
+  /** Every batch of `id`, until its fan-out is done. */
   const fanOut = async (id: string, batch = 1000) => {
     for (let turn = 0; turn < 50; turn += 1) {
-      const skip = await othersThan(id);
-      const mine = await inTx((tx) => fanOutNext(tx, skip, batch));
+      const mine = await nextOf(id, batch);
       if (!mine || (mine.kind === 'batch' && mine.done)) return mine;
     }
     throw new Error('fan-out did not finish');
@@ -337,19 +334,19 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
     );
     expect(after.stats.by_channel.email?.fr?.queued).toBe(1);
     expect(after.stats.updated_at).toBeString();
-    // A done fan-out is not taken again. Every other live broadcast is skipped, other suites'
-    // too; one created since the skip list was read may still be taken, so only this
-    // broadcast's absence is asserted, and the check's transaction is rolled back so it never
-    // writes another suite's batch (P-0294).
-    const rollback = new Error('roll back the check');
-    let again: Awaited<ReturnType<typeof fanOutNext>> = null;
-    await inTx(async (tx) => {
-      again = await fanOutNext(tx, await othersThan(id));
-      throw rollback;
-    }).catch((error: unknown) => {
-      if (error !== rollback) throw error;
-    });
-    expect(again === null || (again as { id: string }).id !== id).toBe(true);
+    // A done fan-out is not taken again.
+    expect(await nextOf(id)).toBeNull();
+  });
+
+  test('P-1461: onlyIds fans out only those broadcasts; without it the oldest due one goes', async () => {
+    const older = await broadcast({ country: 'AQ', channels: ['in_app'] });
+    const newer = await broadcast({ country: 'AQ', channels: ['in_app'] });
+    expect(await nextOf(newer)).toMatchObject({ kind: 'batch', id: newer });
+    expect((await campaign(older)).stats.fan_out ?? null).toBeNull();
+    // The default is the job's: the oldest due broadcast of the whole table. `older` is due from
+    // -infinity, before any broadcast another suite can leave.
+    await owner`UPDATE broadcast_campaigns SET scheduled_for = '-infinity' WHERE id = ${older}`;
+    expect(await inTx((tx) => fanOutNext(tx))).toMatchObject({ kind: 'batch', id: older });
   });
 
   test('push: a member whose only active token has OS permission denied gets no push row', async () => {
@@ -370,18 +367,13 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
       at: new Date(Date.now() + 3_600_000).toISOString(),
     });
     await member('AQ');
-    const others = (
-      await owner<{ id: string }[]>`
-        SELECT id FROM broadcast_campaigns WHERE id <> ${id}
-           AND status IN ('scheduled', 'sending')`
-    ).map((row) => row.id);
-    expect(await inTx((tx) => fanOutNext(tx, others))).toBeNull();
+    expect(await nextOf(id)).toBeNull();
     expect(await rowsOf(id)).toHaveLength(0);
     expect((await campaign(id)).status).toBe('scheduled');
     // Its time comes: now it is written.
     await owner`UPDATE broadcast_campaigns SET scheduled_for = now() - interval '1 second'
                  WHERE id = ${id}`;
-    expect(await inTx((tx) => fanOutNext(tx, others))).toMatchObject({ kind: 'batch', id });
+    expect(await nextOf(id)).toMatchObject({ kind: 'batch', id });
     expect(await rowsOf(id)).toHaveLength(1);
   });
 
@@ -415,18 +407,12 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
   test('cancel mid fan-out: the queued rows end suppressed and no more are written', async () => {
     const id = await broadcast({ country: 'AQ', channels: ['in_app'] });
     for (let i = 0; i < 5; i += 1) await member('AQ');
-    const skip = async () =>
-      (
-        await owner<{ id: string }[]>`
-          SELECT id FROM broadcast_campaigns WHERE id <> ${id}
-             AND status IN ('scheduled', 'sending')`
-      ).map((row) => row.id);
-    const step = await inTx(async (tx) => fanOutNext(tx, await skip(), 2));
+    const step = await nextOf(id, 2);
     expect(step).toMatchObject({ kind: 'batch', written: 2, done: false });
     // 05a's cancel.
     await owner`UPDATE broadcast_campaigns SET status = 'cancelled', cancelled_at = now()
                  WHERE id = ${id}`;
-    expect(await inTx(async (tx) => fanOutNext(tx, await skip(), 2))).toBeNull();
+    expect(await nextOf(id, 2)).toBeNull();
     const settled = await inTx(settleBroadcasts);
     expect(settled.cancelled).toBeGreaterThanOrEqual(2);
     const rows = await rowsOf(id);
@@ -445,22 +431,15 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
     for (let i = 0; i < 3; i += 1) await member('AQ', { status: 'suspended' });
     await member('AQ');
     await member('AQ');
-    const skip = async () =>
-      (
-        await owner<{ id: string }[]>`
-          SELECT id FROM broadcast_campaigns WHERE id <> ${id}
-             AND status IN ('scheduled', 'sending')`
-      ).map((row) => row.id);
     const steps = [];
-    for (let i = 0; i < 3; i += 1)
-      steps.push(await inTx(async (tx) => fanOutNext(tx, await skip(), 2)));
+    for (let i = 0; i < 3; i += 1) steps.push(await nextOf(id, 2));
     expect(steps).toEqual([
       { kind: 'batch', id, members: 2, written: 0, done: false },
       { kind: 'batch', id, members: 2, written: 1, done: false },
       { kind: 'batch', id, members: 1, written: 1, done: true },
     ]);
     expect(await rowsOf(id)).toHaveLength(2);
-    expect(await inTx(async (tx) => fanOutNext(tx, await skip(), 2))).toBeNull();
+    expect(await nextOf(id, 2)).toBeNull();
   });
 
   test('rate ceiling: no minute holds more than the ceiling across two concurrent broadcasts', async () => {
@@ -469,17 +448,9 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
     const second = await broadcast({ country: 'BV', channels: ['in_app'] });
     for (let i = 0; i < 5; i += 1) await member('AQ');
     for (let i = 0; i < 5; i += 1) await member('BV');
-    const others = (
-      await owner<{ id: string }[]>`
-        SELECT id FROM broadcast_campaigns WHERE id NOT IN (${first}, ${second})
-           AND status IN ('scheduled', 'sending')`
-    ).map((row) => row.id);
     // Batches of both at once, on two connections: the fan-out lock puts them in turn.
     for (let turn = 0; turn < 4; turn += 1) {
-      await Promise.all([
-        inTx((tx) => fanOutNext(tx, [...others, second], 2)),
-        inTx((tx) => fanOutNext(tx, [...others, first], 2)),
-      ]);
+      await Promise.all([nextOf(first, 2), nextOf(second, 2)]);
     }
     const rows = [...(await rowsOf(first)), ...(await rowsOf(second))];
     expect(rows).toHaveLength(10);
@@ -656,13 +627,15 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
   test('an unreadable audience waits and is skipped; the job logs it by reason', async () => {
     const id = await broadcast({ country: 'AQ', channels: ['in_app'] });
     await owner`UPDATE broadcast_campaigns SET audience = '{"shoe_size": [9]}'::jsonb WHERE id = ${id}`;
-    const summary = await fanOutBroadcasts(inTx);
-    expect(summary.waiting.audience_invalid).toBeGreaterThanOrEqual(1);
+    const summary = await fanOutBroadcasts(inTx, undefined, undefined, [id]);
+    expect(summary.waiting.audience_invalid).toBe(1);
     expect((await campaign(id)).status).toBe('scheduled');
     const logger = recordingLogger();
     let clock = 0;
     const job = createNotificationsDeliver({
-      settings: () => ({ ...deps0(), inbox: null }),
+      // This broadcast alone, and no other suite's notification, event or message (P-1461).
+      settings: () => ({ ...deps0(), inbox: null, onlyNotificationIds: [] }),
+      only: { broadcastIds: [id], resendEventIds: [], trustedMessageIds: [] },
       runMs: 50,
       pollMs: 1,
       now: () => (clock += 10),
@@ -680,7 +653,9 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
     const logger = recordingLogger();
     let clock = 0;
     const job = createNotificationsDeliver({
-      settings: () => ({ ...deps0(), inbox: null }),
+      // This broadcast alone, and no other suite's notification, event or message (P-1461).
+      settings: () => ({ ...deps0(), inbox: null, onlyNotificationIds: [] }),
+      only: { broadcastIds: [id], resendEventIds: [], trustedMessageIds: [] },
       runMs: 50,
       pollMs: 1,
       now: () => (clock += 10),
@@ -702,7 +677,9 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
     const logger = recordingLogger();
     let clock = 0;
     const job = createNotificationsDeliver({
-      settings: () => ({ ...deps0(), inbox: null }),
+      // This broadcast alone, and no other suite's notification, event or message (P-1461).
+      settings: () => ({ ...deps0(), inbox: null, onlyNotificationIds: [] }),
+      only: { broadcastIds: [id], resendEventIds: [], trustedMessageIds: [] },
       runMs: 50,
       pollMs: 1,
       now: () => (clock += 10),

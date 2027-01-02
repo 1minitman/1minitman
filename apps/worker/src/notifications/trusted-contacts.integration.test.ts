@@ -368,7 +368,11 @@ describe.skipIf(!databaseTestsReady)('the trusted-contact sender', () => {
     const { sender } = sms(true);
     let clock = 0;
     const job = createNotificationsDeliver({
+      // This message alone, and no other suite's notification, broadcast or Resend event (P-1461):
+      // older due messages of another suite would use up the run first.
+      only: { broadcastIds: [], resendEventIds: [], trustedMessageIds: [id] },
       settings: () => ({
+        onlyNotificationIds: [],
         sender: createRecordingSenders().email,
         smsSenders: { console: sender },
         smsVendor: () => Promise.resolve('console'),

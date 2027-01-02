@@ -223,13 +223,13 @@ test.describe('A36 legal holds (P-1376)', () => {
     await expect(page.getByTestId('hold.not_found')).toBeVisible();
   });
 
-  test('with privacy.requests only: the page opens on its first tab, Exports (P-1450), the holds tab does not, no hold is read', async ({
+  test('with privacy.requests only: the page opens on its first tab, Requests (P-1451), the holds tab does not, no hold is read', async ({
     page,
   }) => {
     const { console } = await open(page, '/members/privacy', {
       permissions: ['privacy.requests'],
     });
-    await expect(page.getByTestId('privacy.tab-exports')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('privacy.tab-requests')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('privacy.tab-holds')).toHaveCount(0);
     await expect(page.getByTestId('holds.place')).toHaveCount(0);
     await console.settled();

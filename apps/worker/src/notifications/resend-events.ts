@@ -98,11 +98,16 @@ const finish = (tx: Tx, id: string, outcome: ResendEventOutcome, error: string |
  * marked failed with the error's kind, so one bad event never holds back the ones behind it
  * (reviewer, #801).
  */
-export const takeResendEvent = (run: Run): Promise<ResendEventOutcome | null> =>
+export const takeResendEvent = (
+  run: Run,
+  onlyIds?: readonly string[],
+): Promise<ResendEventOutcome | null> =>
   run(async (tx) => {
+    const scope = onlyIds ? `{${onlyIds.join(',')}}` : null;
     const [row] = (await tx.execute(sql`
       SELECT id::text AS id, event_type, payload FROM webhook_events
        WHERE provider = 'resend' AND status = 'received' AND signature_valid
+         AND (${scope}::uuid[] IS NULL OR id = ANY (${scope}::uuid[]))
        ORDER BY received_at, id
        LIMIT 1
        FOR UPDATE SKIP LOCKED`)) as unknown as Stored[];
@@ -127,14 +132,18 @@ export const takeResendEvent = (run: Run): Promise<ResendEventOutcome | null> =>
     return 'suppressed';
   });
 
-/** Every waiting Resend event, until none is left or `stop()`; the count per outcome. */
+/**
+ * Every waiting Resend event, until none is left or `stop()`; the count per outcome. `onlyIds` is
+ * for tests only (P-1461): those events alone; absent, every one.
+ */
 export const processResendEvents = async (
   run: Run,
   stop: () => boolean,
+  onlyIds?: readonly string[],
 ): Promise<Partial<Record<ResendEventOutcome, number>>> => {
   const counts: Partial<Record<ResendEventOutcome, number>> = {};
   while (!stop()) {
-    const outcome = await takeResendEvent(run);
+    const outcome = await takeResendEvent(run, onlyIds);
     if (!outcome) break;
     counts[outcome] = (counts[outcome] ?? 0) + 1;
   }

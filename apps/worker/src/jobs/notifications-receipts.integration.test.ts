@@ -303,9 +303,13 @@ describe.skipIf(!ready)('notifications.deliver: push receipts', () => {
     const job = (push: PushSender, receiptsBudgetMs: number) => {
       let clock = 0;
       return createNotificationsDeliver({
+        // No notification, broadcast, Resend event or trusted message of another suite's: the
+        // queue is empty at once, so the receipts are read (P-1461).
+        only: { broadcastIds: [], resendEventIds: [], trustedMessageIds: [] },
         settings: () => {
           const recording = createRecordingSenders();
           return {
+            onlyNotificationIds: [],
             push,
             sender: recording.email,
             smsSenders: { termii: recording.sms },

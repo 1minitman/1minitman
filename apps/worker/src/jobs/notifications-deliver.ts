@@ -58,6 +58,16 @@ export interface DeliverJobDeps {
   /** Tests only: the Resend event step (P-0828), to prove a failure there stops no mail. */
   resendEvents?: typeof processResendEvents;
   /**
+   * Tests only (P-1461): the rows each step may claim, so a test never takes a row another suite
+   * left due on a shared database. Set only by test code, never from settings; a step left out
+   * claims as in production. The notifications themselves: the delivery settings' own filter (P-0495).
+   */
+  only?: {
+    broadcastIds?: readonly string[];
+    resendEventIds?: readonly string[];
+    trustedMessageIds?: readonly string[];
+  };
+  /**
    * P-1367: the member channel for `trusted_contact.updated`, opened for the run. Absent (tests),
    * no frame goes.
    */
@@ -148,6 +158,7 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
             ...(settings.clock ? { now: settings.clock } : {}),
             retry,
             events,
+            ...(deps.only?.trustedMessageIds ? { onlyIds: deps.only.trustedMessageIds } : {}),
           },
           () => Boolean(signal?.aborted) || now() >= end,
         );
@@ -163,6 +174,7 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
           run,
           () => Boolean(signal?.aborted) || now() >= end,
           fanOutBatch,
+          deps.only?.broadcastIds,
         );
         fanned.batches += step.batches;
         fanned.written += step.written;
@@ -178,6 +190,7 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
         const resend = await (deps.resendEvents ?? processResendEvents)(
           run,
           () => Boolean(signal?.aborted) || now() >= end,
+          deps.only?.resendEventIds,
         );
         if (Object.keys(resend).length > 0) logger.info('resend events applied', resend);
       } catch (error) {

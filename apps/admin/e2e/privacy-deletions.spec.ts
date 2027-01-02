@@ -124,8 +124,10 @@ test.describe('A36 deletions (P-1418)', () => {
     await expect(page.getByTestId('privacy.tab-holds')).toHaveAttribute('aria-selected', 'true');
     await page.getByTestId('privacy.tab-holds').focus();
     await page.keyboard.press('Home');
+    await expect(page.getByTestId('privacy.tab-requests')).toBeFocused();
+    await expect(page).toHaveURL(/tab=requests/);
+    await page.keyboard.press('ArrowRight');
     await expect(page.getByTestId('privacy.tab-exports')).toBeFocused();
-    await expect(page).toHaveURL(/tab=exports/);
     await page.keyboard.press('ArrowRight');
     await expect(page.getByTestId('privacy.tab-deletions')).toBeFocused();
     await expect(page).toHaveURL(/tab=deletions/);
