@@ -21,7 +21,7 @@ import {
 } from '../lib/privacy-requests';
 import { ApiError } from '../lib/problem';
 import { adminName } from '../lib/rbac';
-import { ReasonDialog, RectifyDialog, WorkDialog } from '../privacy/request-dialogs';
+import { ReasonDialog, RectifyDialog, UploadDialog, WorkDialog } from '../privacy/request-dialogs';
 import {
   evidenceQuery,
   requestQuery,
@@ -86,7 +86,8 @@ type Opening =
   | { kind: 'evidence'; id: string }
   | { kind: 'export' }
   | { kind: 'rectify' }
-  | { kind: 'list'; id: string; listed: boolean };
+  | { kind: 'list'; id: string; listed: boolean }
+  | { kind: 'upload' };
 
 function RequestView({
   request,
@@ -105,6 +106,7 @@ function RequestView({
   const extra = requestExtraActions(request, holds(RECTIFY_PERMISSION));
   const { sent, add } = useSent();
   const [exported, setExported] = useState<string>();
+  const [uploaded, setUploaded] = useState(false);
   const evidence = useQuery(evidenceQuery(request.id));
   const badge = requestStatusBadge(request.status);
   const close = () => setOpening({ kind: 'none' });
@@ -124,6 +126,11 @@ function RequestView({
         crumbs={crumbs}
       />
       <SentNotices sent={sent} />
+      {uploaded ? (
+        <p className="mb-4 text-body-sm" role="status" data-testid="request.uploaded">
+          {t('admin.privacy.evidence_uploaded')}
+        </p>
+      ) : null}
       {exported ? (
         <p className="mb-4 text-body-sm" role="status" data-testid="request.export_started">
           {exported === 'held'
@@ -334,7 +341,21 @@ function RequestView({
           setOpening({ kind: 'evidence', id });
         }}
         onList={(id, listed) => setOpening({ kind: 'list', id, listed })}
+        onUpload={() => setOpening({ kind: 'upload' })}
       />
+      {opening.kind === 'upload' ? (
+        <UploadDialog
+          busy={writes.busy}
+          onClose={close}
+          onSend={(file, mimeType, reason) =>
+            writes.uploadEvidence(t('admin.privacy.evidence_upload'), file, mimeType, reason)
+          }
+          onDone={() => {
+            close();
+            setUploaded(true);
+          }}
+        />
+      ) : null}
       {opening.kind === 'export' ? (
         <ReasonDialog
           title={t('admin.privacy.export_start_title', { ref: request.public_ref })}
@@ -490,19 +511,33 @@ function EvidenceList({
   canList,
   onOpen,
   onList,
+  onUpload,
 }: {
   query: UseQueryResult<Evidence[]>;
   link: { id: string; url: string } | undefined;
   canList: boolean;
   onOpen: (id: string) => void;
   onList: (id: string, listed: boolean) => void;
+  onUpload: () => void;
 }) {
   const items = query.data ?? [];
   return (
     <section className="mt-6 flex flex-col gap-2" aria-labelledby="evidence-heading">
-      <h2 id="evidence-heading" className="text-heading-sm font-bold">
-        {t('admin.privacy.evidence_title')}
-      </h2>
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 id="evidence-heading" className="text-heading-sm font-bold">
+          {t('admin.privacy.evidence_title')}
+        </h2>
+        {canList ? (
+          <Button
+            size="compact"
+            variant="secondary"
+            onClick={onUpload}
+            data-testid="evidence.upload_open"
+          >
+            {t('admin.privacy.evidence_upload')}
+          </Button>
+        ) : null}
+      </div>
       {query.isPending ? (
         <Loading />
       ) : query.isError ? (

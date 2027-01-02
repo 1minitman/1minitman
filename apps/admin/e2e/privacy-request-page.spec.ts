@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { WIDTHS, violations } from './support/axe';
 import { fakeConsoleApi, type FakeState } from './support/console-api';
@@ -13,6 +14,8 @@ import {
   RECTIFY_APPROVAL,
   RECTIFY_BLOCKED,
   RECTIFY_READY,
+  R2_HOST,
+  UPLOADED,
   answerRequestPage,
 } from './support/privacy-request-page';
 import { answerRbac } from './support/rbac';
@@ -40,6 +43,49 @@ const open = async (page: Page, to: string, initial: Partial<Omit<FakeState, 'ca
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await fontsReady(page);
   return console;
+};
+
+const PDF = {
+  name: 'passport.pdf',
+  mimeType: 'application/pdf',
+  buffer: Buffer.from('%PDF-1.4 evidence test file'),
+};
+
+/**
+ * The quarantine bucket's presigned PUT (P-1479): each answered with the next status, and
+ * recorded. The bucket's CORS rule (P-1480) is stood in for here: the preflight and the answer
+ * allow this origin.
+ */
+const answerR2 = async (page: Page, statuses: number[]) => {
+  const puts: {
+    url: string;
+    type: string | undefined;
+    ifNoneMatch: string | undefined;
+    cookie: string | null;
+    body: string;
+  }[] = [];
+  await page.route(`${R2_HOST}/**`, async (route) => {
+    const request = route.request();
+    const cors = {
+      'access-control-allow-origin': (await request.headerValue('origin')) ?? '*',
+      'access-control-allow-methods': 'PUT',
+      'access-control-allow-headers': 'content-type,if-none-match',
+    };
+    if (request.method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: cors });
+      return;
+    }
+    const headers = request.headers();
+    puts.push({
+      url: request.url(),
+      type: headers['content-type'],
+      ifNoneMatch: headers['if-none-match'],
+      cookie: await request.headerValue('cookie'),
+      body: request.postDataBuffer()?.toString() ?? '',
+    });
+    await route.fulfill({ status: statuses.shift() ?? 200, headers: cors, body: '' });
+  });
+  return puts;
 };
 
 test.describe('A36 request page (P-1452)', () => {
@@ -252,6 +298,89 @@ test.describe('A36 request page (P-1452)', () => {
     expect(console.sent(op(2, 'PATCH'))).toEqual([
       { evidence_media_ids: [], reason: 'Wrong document uploaded' },
     ]);
+  });
+
+  test('upload (P-1479): a PDF and a reason; the hash, the URL, the PUT with its signed headers, complete', async ({
+    page,
+  }) => {
+    const puts = await answerR2(page, [200]);
+    const console = await open(page, path(1));
+    await expect(page.getByTestId('evidence.empty')).toBeVisible();
+    await page.getByTestId('evidence.upload_open').click();
+    const dialog = page.getByTestId('request.upload_dialog');
+    await dialog.getByTestId('request.upload_file').setInputFiles(PDF);
+    await dialog.getByTestId('request.reason').fill('The passport scan the member sent');
+    await dialog.getByTestId('request.send').click();
+    await expect(page.getByTestId('request.uploaded')).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId('evidence.item').getByTestId('evidence.status')).toHaveText(
+      'Processing',
+    );
+    await console.settled();
+    expect(console.sent(op(1, 'POST', '/evidence/upload-url'))).toEqual([
+      {
+        mime_type: 'application/pdf',
+        bytes: PDF.buffer.length,
+        sha256: createHash('sha256').update(PDF.buffer).digest('hex'),
+        reason: 'The passport scan the member sent',
+      },
+    ]);
+    expect(puts).toEqual([
+      {
+        url: `${R2_HOST}/quarantine/${UPLOADED[0]}?X-Amz-Signature=1`,
+        type: 'application/pdf',
+        ifNoneMatch: '*',
+        cookie: null,
+        body: PDF.buffer.toString(),
+      },
+    ]);
+    const complete = op(1, 'POST', `/evidence/${UPLOADED[0]}/complete`);
+    expect(console.sent(complete)).toHaveLength(1);
+    expect(console.keys(op(1, 'POST', '/evidence/upload-url'))[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(console.keys(complete)[0]).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  test('a failed PUT stays in the dialog; sending again reuses the URL, not a second upload', async ({
+    page,
+  }) => {
+    const puts = await answerR2(page, [403, 200]);
+    const console = await open(page, path(1));
+    await page.getByTestId('evidence.upload_open').click();
+    const dialog = page.getByTestId('request.upload_dialog');
+    await dialog.getByTestId('request.upload_file').setInputFiles(PDF);
+    await dialog.getByTestId('request.reason').fill('The passport scan the member sent');
+    await dialog.getByTestId('request.send').click();
+    await expect(dialog.getByTestId('request.refused')).toHaveText(
+      'The file could not be sent to storage. Try again.',
+    );
+    await dialog.getByTestId('request.send').click();
+    await expect(page.getByTestId('request.uploaded')).toBeVisible();
+    await console.settled();
+    expect(console.sent(op(1, 'POST', '/evidence/upload-url'))).toHaveLength(1);
+    expect(puts.map((put) => put.url)).toEqual([
+      `${R2_HOST}/quarantine/${UPLOADED[0]}?X-Amz-Signature=1`,
+      `${R2_HOST}/quarantine/${UPLOADED[0]}?X-Amz-Signature=1`,
+    ]);
+    expect(console.sent(op(1, 'POST', `/evidence/${UPLOADED[0]}/complete`))).toHaveLength(1);
+  });
+
+  test('a file evidence may not be is refused before anything is sent; no Upload once closed', async ({
+    page,
+  }) => {
+    const console = await open(page, path(1));
+    await page.getByTestId('evidence.upload_open').click();
+    const dialog = page.getByTestId('request.upload_dialog');
+    await dialog
+      .getByTestId('request.upload_file')
+      .setInputFiles({ name: 'cat.gif', mimeType: 'image/gif', buffer: Buffer.from('GIF89a') });
+    await dialog.getByTestId('request.reason').fill('The passport scan the member sent');
+    await dialog.getByTestId('request.send').click();
+    await expect(dialog.getByText('Choose a JPEG, PNG, WebP, HEIC or PDF file')).toBeVisible();
+    await console.settled();
+    expect(console.sent(op(1, 'POST', '/evidence/upload-url'))).toEqual([]);
+    await page.goto(path(3));
+    await expect(page.getByTestId('request.status')).toHaveText('Completed');
+    await expect(page.getByTestId('evidence.upload_open')).toHaveCount(0);
   });
 
   for (const theme of ['light', 'dark'] as const) {

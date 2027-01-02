@@ -1,7 +1,14 @@
 import { queryOptions, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { isStepUpCancelled, useStepUp } from '../auth/step-up';
 import { api } from '../lib/api';
+import {
+  putEvidence,
+  sha256Hex,
+  type EvidenceMimeType,
+  type EvidenceUpload,
+  type EvidenceUploadBody,
+} from '../lib/evidence-upload';
 import { useActionKey } from '../lib/idempotency';
 import type { PrivacyRequest } from '../lib/privacy-requests';
 import { call, problemOf, type ApiProblem } from '../lib/problem';
@@ -61,12 +68,16 @@ export const useRequestWrites = (id: string) => {
   const stepUp = useStepUp();
   const queryClient = useQueryClient();
   const key = useActionKey();
+  const uploadKey = useActionKey();
+  const completeKey = useActionKey();
+  // An upload whose complete has not answered yet (P-1479), kept for a retry of the same file.
+  const kept = useRef<{ body: string; upload: EvidenceUpload }>(undefined);
   const [busy, setBusy] = useState(false);
 
-  const run = async <T>(label: string, send: () => Promise<unknown>): Promise<WriteOutcome<T>> => {
+  const settle = async <T>(work: () => Promise<T>): Promise<WriteOutcome<T>> => {
     setBusy(true);
     try {
-      const value = (await stepUp.run(send, label)) as T;
+      const value = await work();
       await queryClient.invalidateQueries({ queryKey: ['privacy'] });
       return { kind: 'done', value };
     } catch (error) {
@@ -76,6 +87,9 @@ export const useRequestWrites = (id: string) => {
       setBusy(false);
     }
   };
+
+  const run = <T>(label: string, send: () => Promise<unknown>) =>
+    settle(async () => (await stepUp.run(send, label)) as T);
 
   const write = (action: RequestAction, label: string, body: Record<string, unknown>) =>
     run<PrivacyRequest>(label, () =>
@@ -144,5 +158,60 @@ export const useRequestWrites = (id: string) => {
       ),
     );
 
-  return { write, reveal, viewEvidence, startExport, rectify, busy };
+  /**
+   * P-1479 (TRX-1254): hash, ask for the URL, `PUT` the file, complete. Each API call has its own
+   * key and step-up. The upload is kept until complete answers, so a retry of the same file and
+   * reason after a lost answer or a failed `PUT` reuses its URL while it is valid, rather than
+   * leaving a second file in quarantine.
+   */
+  const uploadEvidence = (label: string, file: Blob, mimeType: EvidenceMimeType, reason: string) =>
+    settle(async () => {
+      const body: EvidenceUploadBody = {
+        mime_type: mimeType,
+        bytes: file.size,
+        sha256: await sha256Hex(await file.arrayBuffer()),
+        reason,
+      };
+      const text = JSON.stringify(body);
+      const reuse =
+        kept.current?.body === text && Date.parse(kept.current.upload.expires_at) > Date.now();
+      const upload = reuse
+        ? kept.current!.upload
+        : await stepUp.run(
+            () =>
+              uploadKey.run(body, (header) =>
+                call(
+                  api.POST('/admin/v1/privacy/requests/{id}/evidence/upload-url', {
+                    params: { path: { id }, header },
+                    body,
+                  } as never),
+                ),
+              ) as Promise<EvidenceUpload>,
+            label,
+          );
+      kept.current = { body: text, upload };
+      await putEvidence(upload, file);
+      const evidenceId = upload.evidence_id;
+      try {
+        const done = (await stepUp.run(
+          () =>
+            completeKey.run({ evidenceId }, (header) =>
+              call(
+                api.POST('/admin/v1/privacy/requests/{id}/evidence/{evidenceId}/complete', {
+                  params: { path: { id, evidenceId }, header },
+                } as never),
+              ),
+            ),
+          label,
+        )) as Evidence;
+        kept.current = undefined;
+        return done;
+      } catch (error) {
+        // Any answer ends the upload (a mismatch deletes it); only a lost one keeps it.
+        if (problemOf(error).status !== 0 && !isStepUpCancelled(error)) kept.current = undefined;
+        throw error;
+      }
+    });
+
+  return { write, reveal, viewEvidence, startExport, rectify, uploadEvidence, busy };
 };

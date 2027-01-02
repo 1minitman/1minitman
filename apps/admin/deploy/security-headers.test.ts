@@ -119,7 +119,7 @@ describe('the console _headers', () => {
         `img-src 'self' data: blob: ${R2_MEDIA}`,
         `media-src 'self' blob: ${R2_MEDIA}`,
         "font-src 'self'",
-        "connect-src 'self' https://api.example.org https://o1.ingest.de.sentry.io",
+        `connect-src 'self' https://api.example.org https://o1.ingest.de.sentry.io ${R2_MEDIA}`,
         "frame-src 'none'",
         "frame-ancestors 'none'",
         "form-action 'self'",
@@ -140,7 +140,8 @@ describe('the console _headers', () => {
       '/',
     ).get('content-security-policy');
     const directives = directivesOf(csp ?? '');
-    expect(directives.get('connect-src')).toBe("'self' http://localhost:4000");
+    // The R2 host stays: the evidence upload's PUT (P-1479).
+    expect(directives.get('connect-src')).toBe(`'self' http://localhost:4000 ${R2_MEDIA}`);
     expect(directives.has('upgrade-insecure-requests')).toBe(false);
     expect(directivesOf(contentSecurityPolicy({})).get('connect-src')).toBe("'self'");
   });

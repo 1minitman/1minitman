@@ -1,11 +1,17 @@
 import { Button, Dialog, Field, TextArea, TextInput, useInvalidSubmit } from '@1minitman/ui-web';
 import { useState, type ReactNode } from 'react';
+import {
+  UPLOAD_FAILED,
+  evidenceFileProblem,
+  evidenceTypeOf,
+  type EvidenceMimeType,
+} from '../lib/evidence-upload';
 import { t } from '../lib/i18n';
 import { REASON_MAX, reasonOk } from '../lib/legal-holds';
 import { birthDateOk, workBody, type PrivacyRequest } from '../lib/privacy-requests';
 import { problemMessage, type ApiProblem } from '../lib/problem';
 import { ApproverField } from './legal-hold-dialogs';
-import type { WriteOutcome } from './request-queries';
+import type { Evidence, WriteOutcome } from './request-queries';
 
 // The request page's dialogs (P-1452, TRX-1227). Every write takes a reason (5–2,000 characters),
 // shown in the audit log; a refusal is shown in the dialog, which stays open. An `illegal_state`
@@ -378,6 +384,114 @@ export function RectifyDialog({
           {problem.reason === 'minor_at_sign_up'
             ? t('admin.privacy.rectify_minor')
             : refusalText(problem)}
+        </p>
+      ) : null}
+    </Frame>
+  );
+}
+
+const FILE_PROBLEM_TEXT = {
+  type: 'admin.privacy.evidence_upload_file_error',
+  empty: 'admin.privacy.evidence_upload_file_error',
+  too_large: 'admin.privacy.evidence_upload_too_large',
+} as const;
+
+/** The upload's refusals in words: its own reasons first. */
+const uploadRefusalText = (problem: ApiProblem) =>
+  problem.reason === UPLOAD_FAILED
+    ? t('admin.privacy.evidence_upload_failed')
+    : problem.reason === 'upload_mismatch'
+      ? t('admin.privacy.evidence_upload_mismatch')
+      : problem.reason === 'payload_too_large'
+        ? t('admin.privacy.evidence_upload_too_large')
+        : refusalText(problem);
+
+/**
+ * P-1479 (TRX-1254): one evidence file (a photo or a PDF) and the reason, audited with the type
+ * and size only. The file is checked before anything is sent; the API checks it again.
+ */
+export function UploadDialog({
+  busy,
+  onClose,
+  onSend,
+  onDone,
+}: {
+  busy: boolean;
+  onClose: () => void;
+  onSend: (
+    file: File,
+    mimeType: EvidenceMimeType,
+    reason: string,
+  ) => Promise<WriteOutcome<Evidence>>;
+  onDone: (file: Evidence) => void;
+}) {
+  const [file, setFile] = useState<File>();
+  const [reason, setReason] = useState('');
+  const [shown, setShown] = useState(false);
+  const [problem, setProblem] = useState<ApiProblem>();
+  const { focusInvalid } = useInvalidSubmit();
+  const fileProblem = file ? evidenceFileProblem(file) : ('type' as const);
+  const fileError = shown && fileProblem ? t(FILE_PROBLEM_TEXT[fileProblem]) : undefined;
+  const reasonError = shown && !reasonOk(reason) ? t('admin.privacy.reason_error') : undefined;
+  const submit = () => {
+    setShown(true);
+    setProblem(undefined);
+    const mimeType = file ? evidenceTypeOf(file) : undefined;
+    if (!file || fileProblem || !mimeType || !reasonOk(reason)) {
+      focusInvalid();
+      return;
+    }
+    void onSend(file, mimeType, reason.trim()).then((outcome) => {
+      if (outcome.kind === 'done') onDone(outcome.value);
+      else if (outcome.kind === 'refused') setProblem(outcome.problem);
+    });
+  };
+  return (
+    <Frame
+      title={t('admin.privacy.evidence_upload_title')}
+      busy={busy}
+      onClose={onClose}
+      onSend={submit}
+      send={t('admin.privacy.evidence_upload_send')}
+      testId="request.upload_dialog"
+    >
+      <p className="text-body-sm">{t('admin.privacy.evidence_upload_explain')}</p>
+      <Field
+        id="evidence-upload-file"
+        label={t('admin.privacy.evidence_upload_file')}
+        required
+        {...(fileError ? { error: fileError } : {})}
+      >
+        {(control) => (
+          <input
+            {...control}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/heic,.heic,application/pdf"
+            className="text-body-sm"
+            disabled={busy}
+            onChange={(event) => {
+              setProblem(undefined);
+              setFile(event.target.files?.[0]);
+            }}
+            data-testid="request.upload_file"
+          />
+        )}
+      </Field>
+      <ReasonField
+        id="request-upload-reason"
+        label={t('admin.privacy.reason')}
+        hint={t('admin.privacy.reason_hint')}
+        value={reason}
+        onChange={(value) => {
+          setProblem(undefined);
+          setReason(value);
+        }}
+        error={reasonError}
+        testId="request.reason"
+      />
+      {problem ? (
+        <p role="alert" className="text-body-sm text-error" data-testid="request.refused">
+          {uploadRefusalText(problem)}
         </p>
       ) : null}
     </Frame>

@@ -9,6 +9,9 @@ import { REQUESTS } from './privacy-reads';
 // evidence listed) and PR-6 (access, naming a member) exist only here; the evidence list follows each PATCH; Start export answers
 // 201 (`held` for a request not made in the app without an identity); Rectify answers 202, or 409
 // `minor_at_sign_up` for a date in 2015.
+// P-1479: upload-url adds a file being checked (ids UPLOADED in turn) and answers a presigned PUT
+// to the R2 host with the signed headers; complete moves the file on to processing. The spec
+// answers the PUT itself (`page.route`).
 
 export const EVIDENCE_READY = '0191a2b3-c4d5-7e6f-8a9b-e1d000000001';
 export const EVIDENCE_LINK = 'https://media.test/evidence/one?sig=1';
@@ -18,6 +21,11 @@ export const RECTIFY_BLOCKED = '0191a2b3-c4d5-7e6f-8a9b-f0f100000005';
 export const ACCESS_REQUEST = '0191a2b3-c4d5-7e6f-8a9b-f0f100000006';
 export const RECTIFY_APPROVAL = '0191a2b3-c4d5-7e6f-8a9b-f0f1000000a1';
 const RECTIFY_FILE = '0191a2b3-c4d5-7e6f-8a9b-e1d000000004';
+export const UPLOADED = [
+  '0191a2b3-c4d5-7e6f-8a9b-e1d000000101',
+  '0191a2b3-c4d5-7e6f-8a9b-e1d000000102',
+];
+export const R2_HOST = 'https://acct.r2.cloudflarestorage.com';
 
 /** A request as the fake keeps it: its fields change with each write. */
 type Row = Record<string, unknown>;
@@ -44,6 +52,7 @@ export const answerRequestPage = (console: FakeConsole) => {
   // Each request's files; `listed` follows the PATCH's evidence_media_ids.
   const files = new Map<string, Row[]>();
   let rejectsRefused = 0;
+  let uploads = 0;
   const at = () => new Date().toISOString();
   for (const id of rows.keys()) {
     const base = `/admin/v1/privacy/requests/${id}`;
@@ -178,6 +187,44 @@ export const answerRequestPage = (console: FakeConsole) => {
         reveal_until: new Date(Date.now() + 60_000).toISOString(),
       },
     }));
+    console.answer(`POST ${base}/evidence/upload-url`, (body) => {
+      const sent = body as { mime_type: string; bytes: number };
+      const evidenceId = UPLOADED[uploads++]!;
+      files.set(id, [
+        ...(files.get(id) ?? []),
+        {
+          id: evidenceId,
+          mime_type: sent.mime_type,
+          bytes: sent.bytes,
+          status: 'quarantine',
+          listed: false,
+          created_at: at(),
+          deleted_at: null,
+        },
+      ]);
+      return {
+        status: 201,
+        json: {
+          evidence_id: evidenceId,
+          url: `${R2_HOST}/quarantine/${evidenceId}?X-Amz-Signature=1`,
+          headers: {
+            'Content-Type': sent.mime_type,
+            'Content-Length': String(sent.bytes),
+            'If-None-Match': '*',
+          },
+          expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),
+        },
+      };
+    });
+    for (const evidenceId of UPLOADED) {
+      console.answer(`POST ${base}/evidence/${evidenceId}/complete`, () => {
+        const list = (files.get(id) ?? []).map((file) =>
+          file.id === evidenceId ? { ...file, status: 'processing' } : file,
+        );
+        files.set(id, list);
+        return { status: 200, json: list.find((file) => file.id === evidenceId) };
+      });
+    }
     console.answer(`POST ${base}/evidence/${EVIDENCE_READY}/view`, () => ({
       status: 200,
       json: { url: EVIDENCE_LINK, expires_at: new Date(Date.now() + 300_000).toISOString() },
