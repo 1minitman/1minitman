@@ -17,7 +17,12 @@ import {
   workerUrl,
 } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
-import { createExportBuild, MEMBER_EXPORT_LEASE_MS, memberExportKey } from './export-build';
+import {
+  claimMemberExport,
+  createExportBuild,
+  MEMBER_EXPORT_LEASE_MS,
+  memberExportKey,
+} from './export-build';
 import {
   createExportsPurge,
   EXPORT_ORPHAN_GRACE_MS,
@@ -84,12 +89,15 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('member data exports', () 
     return row!.id;
   };
 
+  /** This file's export rows: the job claims among them only (P-1460). */
+  const exportIds: string[] = [];
   const exportRow = async (userId: string, status = 'requested', daysAgo = 0) => {
     const [row] = await owner<{ id: string }[]>`
       INSERT INTO data_export_requests (user_id, status, requested_on, requested_at)
       VALUES (${userId}::uuid, ${status}::export_status_t, CURRENT_DATE - ${daysAgo}::int,
               now() - make_interval(days => ${daysAgo}::int))
       RETURNING id::text AS id`;
+    exportIds.push(row!.id);
     return row!.id;
   };
 
@@ -111,7 +119,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('member data exports', () 
 
   const build = (deps: Partial<Parameters<typeof createExportBuild>[0]> = {}) => {
     const logger = recordingLogger();
-    return createExportBuild({ storage: exportsStorage, media, ...deps })
+    return createExportBuild({ storage: exportsStorage, media, onlyIds: [...exportIds], ...deps })
       .handle({}, { database: worker, logger })
       .then(() => logger);
   };
@@ -129,6 +137,18 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('member data exports', () 
       raw: (name: string) => new Uint8Array(Bun.spawnSync(['unzip', '-p', path, name]).stdout),
     };
   };
+
+  test('onlyIds claims only those rows; without it the oldest claimable row goes (P-1460)', async () => {
+    const older = await exportRow(await member());
+    const newer = await exportRow(await member());
+    const now = new Date();
+    expect((await claimMemberExport(worker, now, [newer]))?.id).toBe(newer);
+    // The default is the job's: the oldest claimable row of the whole table. `older` dates from
+    // -infinity, before any row another suite can leave.
+    await owner`UPDATE data_export_requests SET requested_at = '-infinity' WHERE id = ${older}::uuid`;
+    expect((await claimMemberExport(worker, now))?.id).toBe(older);
+    await owner`DELETE FROM data_export_requests WHERE id IN (${older}::uuid, ${newer}::uuid)`;
+  });
 
   test("rule 12: a member's archive: every file, opened by an independent reader; the other person only as a pseudonym", async () => {
     const me = await member();

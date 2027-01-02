@@ -124,6 +124,11 @@ export interface ExportsBuildDeps {
   cipher?: () => FieldCipher | null;
   now?: () => Date;
   batchRows?: number;
+  /**
+   * Tests only (P-1460): claims among these rows alone, so a test never takes a row another suite
+   * left due on a shared database. Set only by test code, never from settings; absent, every row.
+   */
+  onlyIds?: readonly string[];
 }
 
 /**
@@ -131,8 +136,13 @@ export interface ExportsBuildDeps {
  * whose lease has run out. Rows another worker holds are skipped (`SKIP LOCKED`). Every kind is
  * claimed, so one the job cannot build fails with a reason instead of waiting for ever.
  */
-export const claimExport = async (database: Database, at: Date): Promise<Claim | null> => {
+export const claimExport = async (
+  database: Database,
+  at: Date,
+  onlyIds?: readonly string[],
+): Promise<Claim | null> => {
   const staleBefore = new Date(at.getTime() - EXPORT_LEASE_MS);
+  const scope = onlyIds ? `{${onlyIds.join(',')}}` : null;
   const rows = await withWorkerTx(database, (tx) =>
     tx.execute<{
       id: string;
@@ -144,8 +154,9 @@ export const claimExport = async (database: Database, at: Date): Promise<Claim |
       UPDATE admin_exports SET status = 'building', claimed_at = ${at.toISOString()}::timestamptz
        WHERE id = (
          SELECT id FROM admin_exports
-          WHERE status = 'queued'
-             OR (status = 'building' AND claimed_at < ${staleBefore.toISOString()}::timestamptz)
+          WHERE (status = 'queued'
+             OR (status = 'building' AND claimed_at < ${staleBefore.toISOString()}::timestamptz))
+            AND (${scope}::uuid[] IS NULL OR id = ANY (${scope}::uuid[]))
           ORDER BY created_at, id
           LIMIT 1
           FOR UPDATE SKIP LOCKED)
@@ -520,7 +531,7 @@ export const createExportsAdminBuild = (deps: ExportsBuildDeps) =>
     expireInSeconds: EXPORT_BUILD_EXPIRE_SECONDS,
     async handle(_payload, { database, logger, signal }) {
       const now = deps.now ?? (() => new Date());
-      const claim = await claimExport(database, now());
+      const claim = await claimExport(database, now(), deps.onlyIds);
       if (!claim) return;
       const storage = deps.storage();
       if (!storage.ok) {

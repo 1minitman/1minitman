@@ -10,8 +10,8 @@ import { createExportsAdminBuild } from './exports-admin-build';
 
 // P-0529 (MOD-10-API-10d, TRX-311): A19 billing and A23 revenue exports built by
 // exports.admin.build as app_worker, against the local S3 stand-in. The ledger rows sit in March
-// 2001, a range no other suite writes, and the exports are created on 2 January 2000, so the
-// job, which claims the oldest first, takes them before any export another test left queued.
+// 2001, a range no other suite writes. The job claims among this file's exports only (`onlyIds`,
+// P-1460): claiming the oldest first, it would otherwise take another suite's, dated earlier.
 const ready = databaseTestsReady && Boolean(migrationUrl);
 const QUEUED_AT = new Date('2000-01-02T00:00:00Z');
 const RANGE = { from: '2001-03-01', to: '2001-03-31' };
@@ -36,6 +36,8 @@ describe.skipIf(!ready)('billing and revenue exports', () => {
   let n = 0;
   const txns: string[] = [];
 
+  /** This file's exports: the job claims among them only (P-1460). */
+  const exportIds: string[] = [];
   const queue = async (module: string, kind: string, filters: Record<string, unknown>) => {
     const [row] = await owner<{ id: string }[]>`
       INSERT INTO admin_exports
@@ -43,6 +45,7 @@ describe.skipIf(!ready)('billing and revenue exports', () => {
       VALUES (${adminId}, 'billing.export', ${module}, ${kind}, 'csv',
               ${owner.json(filters as postgres.JSONValue)}, ${QUEUED_AT})
       RETURNING id`;
+    exportIds.push(row!.id);
     return row!.id;
   };
   const exportRow = async (id: string) => {
@@ -57,7 +60,7 @@ describe.skipIf(!ready)('billing and revenue exports', () => {
     return row!;
   };
   const build = () =>
-    createExportsAdminBuild({ storage, batchRows: 2 }).handle(
+    createExportsAdminBuild({ storage, batchRows: 2, onlyIds: [...exportIds] }).handle(
       {},
       { database: worker, logger: recordingLogger() },
     );
