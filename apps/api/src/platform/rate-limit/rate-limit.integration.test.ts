@@ -77,6 +77,7 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['public.forms', 'ip', 10, 3600, null],
   ['admin.login', 'account_ip', 10, 900, 1800],
   ['admin.search', 'account', 60, 60, null],
+  ['admin.test_send', 'account', 10, 3600, null],
   // GAP-MOD10-09 (0113): owner decision 14 Dec 2026.
   ['billing.checkout', 'account', 10, 3600, null],
   ['billing.restore', 'account', 5, 3600, null],
@@ -99,6 +100,7 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['public.unsubscribe.ip', 'ip', 600, 3600, null],
   // Migration 0307 (P-1049, TRX-825): the phone step's start, paid sends, the reset start.
   ['verify_phone.account', 'account', 3, 86400, null],
+  ['verify_phone.confirm.account', 'account', 10, 3600, null],
   ['verify_phone.ip', 'ip', 10, 3600, null],
   ['sms.country', 'country', 200, 86400, null],
   ['sms.global', 'global', 1000, 86400, null],
@@ -149,6 +151,7 @@ describe.skipIf(!ready)('policies from PostgreSQL', () => {
         .sort(),
     ).toEqual([
       'admin.login',
+      'admin.test_send',
       'calls.user',
       'login.account_ip',
       'otp.send',
@@ -168,6 +171,7 @@ describe.skipIf(!ready)('policies from PostgreSQL', () => {
       'sms.global',
       'stories.partner_mail',
       'verify_phone.account',
+      'verify_phone.confirm.account',
       'verify_phone.ip',
     ]);
   });

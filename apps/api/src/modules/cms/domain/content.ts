@@ -89,9 +89,8 @@ const CODE_OF_REASON: Readonly<Record<string, FieldCode>> = {
   job_closes_at: 'required',
   too_many_ink_bands: 'out_of_range',
   h1_source: 'out_of_range',
-  // Site settings and redirects (MOD-15-API-04, P-0579): a missing value or verification.
+  // Site settings and redirects (MOD-15-API-04, P-0579): a missing value.
   required: 'required',
-  unverified_number: 'required',
   // P-1187 (GAP-MOD15-39): a story photo is promoted only with the third-parties check ticked.
   third_parties_unchecked: 'required',
 };

@@ -4,7 +4,7 @@ import type { Logger } from '../../platform/logger';
 import type { LiveNumber } from '../../platform/settings';
 import type { BreachCheck } from '../../platform/passwords/breach';
 import type { RateLimits } from '../../platform/rate-limit/middleware';
-import type { IntegrityVerifier } from './application/credential-ports';
+import type { CodeHasher, IntegrityVerifier } from './application/credential-ports';
 import { checkIntegrity } from './application/integrity';
 import { createLockoutService } from './application/lockout-service';
 import { createOtpService } from './application/otp-service';
@@ -42,6 +42,8 @@ export interface CredentialCoreDeps {
   breach: BreachCheck;
   integrity: IntegrityVerifier;
   logger: Logger;
+  /** Argon2id unless given (a test counts the codes checked). */
+  hasher?: CodeHasher;
 }
 
 export const createCredentialCore = (deps: CredentialCoreDeps) => {
@@ -54,7 +56,7 @@ export const createCredentialCore = (deps: CredentialCoreDeps) => {
       cooldown: createRedisResendCooldown(deps.redis, deps.redisTimeoutMs),
       config,
       counter,
-      hasher: argon2CodeHasher,
+      hasher: deps.hasher ?? argon2CodeHasher,
     }),
     lockout: createLockoutService({
       store,
@@ -323,3 +325,6 @@ export {
   type SmsLimiter,
 } from './application/sms-gate';
 export { postgresNumberCountry, postgresSmsCapAlert } from './infrastructure/sms-gate-store';
+
+/** P-1423 (TRX-1198): MOD-03's code hasher, for an admin's test-number code as for members'. */
+export { argon2CodeHasher } from './infrastructure/credential-adapters';
