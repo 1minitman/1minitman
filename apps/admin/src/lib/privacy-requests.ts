@@ -186,5 +186,7 @@ export const evidenceListWith = (
 export const birthDateOk = (value: string, now = Date.now()) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const time = Date.parse(`${value}T00:00:00Z`);
-  return !Number.isNaN(time) && value > '1900-12-31' && time <= now;
+  // A day the calendar has (some engines roll 2001-02-30 on to 2 March).
+  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== value) return false;
+  return value > '1900-12-31' && time <= now;
 };

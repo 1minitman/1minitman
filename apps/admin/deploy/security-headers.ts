@@ -10,8 +10,9 @@ import {
  *   (RUNTIME_STYLES, scripts/spa-security-headers.mjs). Scripts stay strict.
  * - connect-src: the console calls `/admin/v1` on its own origin (the session cookie is
  *   SameSite=Strict), plus the API host for the few calls made without credentials
- *   (`systemApi`, from `VITE_API_URL`) and the Sentry ingest host when `VITE_ADMIN_SENTRY_DSN` is
- *   set.
+ *   (`systemApi`, from `VITE_API_URL`), the Sentry ingest host when `VITE_ADMIN_SENTRY_DSN` is
+ *   set, and the R2 endpoint domain (below) for A36's evidence upload, a presigned `PUT` to the
+ *   quarantine bucket (P-1479, TRX-1254; the bucket's CORS rule is P-1480).
  * - img-src and media-src: photo, clip and voice previews are links the API presigns on the R2
  *   endpoint (`storage.presignDownload`, path-style: `https://<account>.r2.cloudflarestorage.com`
  *   or a jurisdiction's `https://<account>.<jurisdiction>.r2.cloudflarestorage.com`, R2_ENDPOINT).
@@ -33,7 +34,7 @@ export const adminSecurityHeaders = (
   generator: 'apps/admin/vite.config.ts',
   apiUrl: env.VITE_API_URL || undefined,
   sentryDsn: env.VITE_ADMIN_SENTRY_DSN || undefined,
-  extra: { style: [RUNTIME_STYLES], img: [R2_MEDIA], media: [R2_MEDIA] },
+  extra: { style: [RUNTIME_STYLES], img: [R2_MEDIA], media: [R2_MEDIA], connect: [R2_MEDIA] },
   referrerPolicy: 'no-referrer',
   crossOriginOpenerPolicy: 'same-origin',
 });

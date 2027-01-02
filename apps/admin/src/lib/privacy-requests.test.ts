@@ -200,6 +200,10 @@ describe('birthDateOk', () => {
     expect(birthDateOk('1995-06-15', now)).toBe(true);
     expect(birthDateOk('1900-12-31', now)).toBe(false);
     expect(birthDateOk('2027-01-03', now)).toBe(false);
+    // P-1479: a day the calendar lacks is refused, not rolled on.
+    expect(birthDateOk('2001-02-30', now)).toBe(false);
+    expect(birthDateOk('2001-02-29', now)).toBe(false);
+    expect(birthDateOk('2000-02-29', now)).toBe(true);
     expect(birthDateOk('1995-6-15', now)).toBe(false);
     expect(birthDateOk('', now)).toBe(false);
   });
