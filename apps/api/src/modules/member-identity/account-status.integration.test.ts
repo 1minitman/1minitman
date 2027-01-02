@@ -87,7 +87,19 @@ describe.skipIf(!ready)('account status and session revocation (P-1395)', () => 
                  WHERE u.id = ${id}::uuid`);
       return rows.map((row) => row['QUERY PLAN']).join('\n');
     });
-    expect(plan).toContain('Index Scan using users_pkey on users');
-    expect(plan).toContain('Index Scan using sessions_pkey on sessions');
+    // P-1470 (TRX-1245): the planner may read a primary key by an Index Scan ("using users_pkey")
+    // or a Bitmap Index Scan ("on users_pkey"); either is the one-row lookup this proves. What must
+    // never appear is a sequential scan.
+    const usesIndex = (index: string) =>
+      plan
+        .split('\n')
+        .some(
+          (line) => `${line} `.includes(`using ${index} `) || `${line} `.includes(`on ${index} `),
+        );
+    expect({ users: usesIndex('users_pkey'), sessions: usesIndex('sessions_pkey') }).toEqual({
+      users: true,
+      sessions: true,
+    });
+    expect(plan).not.toContain('Seq Scan');
   });
 });
