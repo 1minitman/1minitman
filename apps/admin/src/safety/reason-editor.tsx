@@ -34,6 +34,7 @@ const FIELD_LABELS: Record<ReasonField, MessageKey> = {
   code: 'admin.sanctions.code',
   label_key: 'admin.sanctions.label_key',
   member_message_key: 'admin.sanctions.member_message_key',
+  member_warning_key: 'admin.sanctions.member_warning_key',
   sort: 'admin.sanctions.sort',
 };
 
@@ -113,6 +114,7 @@ export function ReasonForm({
 
   const label = draft.label_key.trim();
   const message = draft.member_message_key.trim();
+  const warning = draft.member_warning_key.trim();
   const noChange = shown && problems.some((problem) => problem.field === 'form');
 
   return (
@@ -220,6 +222,32 @@ export function ReasonForm({
         <div data-testid="reason.message_unknown">
           <Notice tone="warning" title={t('admin.sanctions.message_unknown_title')}>
             {t('admin.sanctions.message_unknown_body', { key: message })}
+          </Notice>
+        </div>
+      </KeyPreview>
+      {/* P-1484 (TRX-1259): the text a warning under this reason shows the member (P-1483); the
+          same key check as the message's. */}
+      <Field
+        label={t('admin.sanctions.member_warning_key')}
+        requirement={t('admin.common.optional')}
+        hint={t('admin.sanctions.member_warning_hint')}
+        error={problemOf('member_warning_key')}
+      >
+        {(control) => (
+          <TextInput
+            {...control}
+            value={draft.member_warning_key}
+            maxLength={100}
+            className="font-mono"
+            onChange={(event) => set({ member_warning_key: event.target.value })}
+            data-testid="reason.member_warning_key"
+          />
+        )}
+      </Field>
+      <KeyPreview value={warning} testId="reason.warning_preview">
+        <div data-testid="reason.warning_unknown">
+          <Notice tone="warning" title={t('admin.sanctions.message_unknown_title')}>
+            {t('admin.sanctions.message_unknown_body', { key: warning })}
           </Notice>
         </div>
       </KeyPreview>

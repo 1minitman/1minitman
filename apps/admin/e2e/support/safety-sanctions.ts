@@ -63,6 +63,8 @@ type Reason = {
   category: string;
   label_key: string;
   member_message_key: string | null;
+  /** P-1483: a warning's own member text. */
+  member_warning_key: string | null;
   is_permanent: boolean;
   is_active: boolean;
   sort: number;
@@ -74,6 +76,7 @@ type Reason = {
 const reason = (over: Partial<Reason> & Pick<Reason, 'code' | 'category'>): Reason => ({
   label_key: `reason.sanction.${over.code}`,
   member_message_key: null,
+  member_warning_key: null,
   is_permanent: false,
   is_active: true,
   sort: 0,
@@ -100,8 +103,18 @@ export const answerSafetySanctions = (
       member_message_key: 'sanction.money_request',
       sort: 1,
     }),
-    reason({ code: 'harassment', category: 'harass', sort: 3 }),
-    reason({ code: 'fake_identity', category: 'fake', sort: 4 }),
+    reason({
+      code: 'harassment',
+      category: 'harass',
+      member_warning_key: 'sanction.warning.harassment',
+      sort: 3,
+    }),
+    reason({
+      code: 'fake_identity',
+      category: 'fake',
+      member_warning_key: 'sanction.warning.identity_doubt',
+      sort: 4,
+    }),
     reason({
       code: 'minor',
       category: 'minor',
