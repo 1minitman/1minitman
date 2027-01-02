@@ -696,6 +696,9 @@ importers:
       bun:
         specifier: 'catalog:'
         version: 1.5.0
+      mp4box:
+        specifier: 2.6.0
+        version: 2.6.0
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
@@ -8104,6 +8107,10 @@ packages:
   modern-tar@0.8.7:
     resolution: {integrity: sha512-q17gyzLiCw2wf/Rcl5c3EA5ynB2hOHb5+qMpbaILOQBaTiBx9bumfXC5sMk0wQrVoLtlBhW77dJTnLArlczsGg==}
     engines: {node: '>=18.0.0'}
+
+  mp4box@2.6.0:
+    resolution: {integrity: sha512-qsq+0GXcZfbrDpG6CrSsooha4R9+lMBnYGaaIjKgD/7dSddyERe9Q2FaGceXFvGfRLuAJkFrbI6MOZZInAVpGQ==}
+    engines: {node: '>=20.8.1'}
 
   mri@1.2.0:
     resolution: {integrity: sha512-tzzskb3bG8LvYGFF/mDTpq3jpI6Q9wc3LEmBaghu+DdCssd1FakN7Bc0hVNmEyGq1bq3RgfkCb3cmQLpNPOroA==}
@@ -18115,6 +18122,8 @@ snapshots:
       minimist: 1.2.8
 
   modern-tar@0.8.7: {}
+
+  mp4box@2.6.0: {}
 
   mri@1.2.0: {}
 

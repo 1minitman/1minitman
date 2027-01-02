@@ -11,7 +11,17 @@ import { pollMediaPipeline } from '../media/poller';
 import type { MediaStorage } from '../media/settings';
 import { databaseTestsReady, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
-import { createMediaProcess, HASH_MISMATCH_LABEL, renditionKey } from './media-process';
+import {
+  createMediaProcess,
+  HASH_MISMATCH_LABEL,
+  renditionKey,
+  UNREADABLE_CONTAINER_LABEL,
+} from './media-process';
+import { android, ANDROID_GPS, build, IPHONE_GPS, m4a } from '../media/mp4-test-fixtures';
+
+/** P-1481: a clip and a recording as phones write them, location and all. */
+const ANDROID_CLIP = build(android());
+const M4A_VOICE = build(m4a());
 
 describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04-WRK-01)', () => {
   let worker: Database;
@@ -67,20 +77,24 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     memberId: string,
     kind: 'photo' | 'clip' | 'voice_prompt' | 'voice_intro' | 'chat_voice' | 'chat_image',
     position = 1,
+    options: { bytes?: Uint8Array } = {},
   ) => {
-    // With the SHA-256 complete checked (P-1053: the job hashes the upload against it).
+    // P-1481: a clip is an Android MP4 and a recording an M4A, each with its location metadata;
+    // a photo a JPEG. With the SHA-256 complete checked (P-1053: the job hashes it).
+    const image = kind === 'photo' || kind === 'chat_image';
+    const mime = image ? 'image/jpeg' : kind === 'clip' ? 'video/mp4' : 'audio/mp4';
+    const body = options.bytes ?? (image ? JPEG : kind === 'clip' ? ANDROID_CLIP : M4A_VOICE);
     const [asset] = await worker.db.execute<{ id: string }>(sql`
       INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, sha256)
       VALUES (${memberId}::uuid, ${kind}::media_kind_t, ${`tmp/${run}/${crypto.randomUUID()}`},
-              ${kind === 'photo' || kind === 'chat_image' ? 'image/jpeg' : kind === 'clip' ? 'video/mp4' : 'audio/mp4'},
-              ${JPEG.length}, 'processing', decode(${sha256Hex(JPEG)}, 'hex'))
+              ${mime}, ${body.length}, 'processing', decode(${sha256Hex(body)}, 'hex'))
       RETURNING id::text AS id`);
     const id = asset!.id;
     const key = `u/${memberId}/${id}`;
     await worker.db.execute(
       sql`UPDATE media_assets SET storage_key = ${key} WHERE id = ${id}::uuid`,
     );
-    s3.seed('media-quarantine', key, JPEG, 'image/jpeg');
+    s3.seed('media-quarantine', key, body, mime);
     if (kind === 'photo' || kind === 'clip') {
       await worker.db.execute(sql`
         INSERT INTO profile_media (user_id, media_id, kind, position)
@@ -401,6 +415,63 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
       // Above the schema's 30 s it cannot be stored; the rejection is what counts.
       duration_ms: null,
       slotted: false,
+    });
+  });
+
+  test('P-1481 (GAP-MOD04-47): a clip and a recording are stored without their location and device metadata', async () => {
+    const member = await newMember();
+    for (const [kind, needles] of [
+      ['clip', [ANDROID_GPS, 'Android 15']],
+      ['voice_prompt', [IPHONE_GPS]],
+    ] as const) {
+      const id = await upload(member, kind, kind === 'clip' ? 2 : 1);
+      await runJob(id, providers({ durationMs: 4_000 }));
+      const row = await asset(id);
+      expect({ kind, status: row.status }).toEqual({ kind, status: 'active' });
+      const variants = row.variants as Record<string, { key: string }>;
+      const stored = s3.objects.get(`media-variants/${variants.review!.key}`)!;
+      const seen = String.fromCharCode(...stored.body);
+      for (const needle of needles)
+        expect({ kind, needle, kept: seen.includes(needle) }).toEqual({
+          kind,
+          needle,
+          kept: false,
+        });
+    }
+  });
+
+  test('P-1481: a container that cannot be read is refused at once, never stored: deleted, rejected, slot removed', async () => {
+    const member = await newMember();
+    // JPEG bytes labelled video/mp4: no box structure to strip.
+    const id = await upload(member, 'clip', 1, { bytes: JPEG });
+    const key = `u/${member}/${id}`;
+    const logger = recordingLogger();
+    await createMediaProcess({ storage, providers: () => providers() }).handle(
+      { media_id: id },
+      { database: worker, logger },
+    );
+    const [labels] = await worker.db.execute<{ labels: unknown }>(
+      sql`SELECT moderation_labels AS labels, process_attempts FROM media_assets WHERE id = ${id}::uuid`,
+    );
+    expect({
+      quarantine: s3.objects.has(`media-quarantine/${key}`),
+      variants: [...s3.objects.keys()].filter((k) =>
+        k.startsWith(`media-variants/u/${member}/${id}`),
+      ),
+      asset: await asset(id),
+      labels: labels!.labels,
+      logged: logger.lines.map((line) => [line.message, line.fields]),
+    }).toMatchObject({
+      quarantine: false,
+      variants: [],
+      asset: { status: 'rejected', slotted: false, variants: {} },
+      labels: UNREADABLE_CONTAINER_LABEL,
+      logged: [
+        [
+          'media refused: the container cannot be read',
+          { media_id: id, outcome: 'unreadable_container' },
+        ],
+      ],
     });
   });
 

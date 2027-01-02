@@ -28,6 +28,7 @@ import {
   type Outcome,
 } from '../media/decide';
 import { PlaceholderProviderError } from '../media/placeholders';
+import { CONTAINER_MIMES, stripMp4Metadata } from '../media/mp4-metadata';
 import {
   PHOTO_SIZES,
   type CleanedKind,
@@ -309,15 +310,30 @@ export const matchesRecordedHash = (bytes: Uint8Array, recorded: string | null):
   recorded !== null && sha256Hex(bytes) === recorded;
 
 /**
+ * P-1481 (TRX-1256, GAP-MOD04-47): the label of a clip or recording whose container cannot be read
+ * whole, so its location and device metadata cannot be removed: refused, never stored as it is.
+ */
+export const UNREADABLE_CONTAINER_LABEL = { integrity: 'unreadable_container' } as const;
+
+/**
  * Refuses an upload whose bytes are not the file `complete` checked (P-1053): the quarantine object
  * is deleted (it is not the member's verified file), then, if the asset still waits, it turns
  * `rejected` with {@link HASH_MISMATCH_LABEL}, loses its slot and the profile strength is
  * recomputed, as for a rejected upload. Answers whether this attempt rejected it.
  */
-export const refuseMismatch = async (
+export const refuseMismatch = (
   database: Database,
   quarantine: ObjectTarget,
   asset: { id: string; user_id: string; storage_key: string },
+  signal?: AbortSignal,
+): Promise<boolean> => refuseUpload(database, quarantine, asset, HASH_MISMATCH_LABEL, signal);
+
+/** The refusal of {@link refuseMismatch}, under any integrity label (P-1481: an unreadable container). */
+export const refuseUpload = async (
+  database: Database,
+  quarantine: ObjectTarget,
+  asset: { id: string; user_id: string; storage_key: string },
+  label: Record<string, string>,
   signal?: AbortSignal,
 ): Promise<boolean> => {
   await deleteObject(quarantine, asset.storage_key, signal ? { signal } : {});
@@ -327,7 +343,7 @@ export const refuseMismatch = async (
     const rejected = await tx.execute(sql`
       UPDATE media_assets
          SET status = 'rejected',
-             moderation_labels = moderation_labels || ${JSON.stringify(HASH_MISMATCH_LABEL)}::jsonb,
+             moderation_labels = moderation_labels || ${JSON.stringify(label)}::jsonb,
              raw_deleted_at = now(), purge_reason = 'pipeline_rejected',
              purge_after = now() + make_interval(days => ${days}::int)
        WHERE id = ${asset.id}::uuid AND ${UNPROCESSED}
@@ -500,11 +516,38 @@ const processClaimed = async (
     });
     return;
   }
-  const transcoded = await providers.transcoder.process({
+  const processed = await providers.transcoder.process({
     kind: asset.kind,
     mime: asset.mime_type,
     bytes: upload,
   });
+  // P-1481 (GAP-MOD04-47): every MP4, QuickTime or M4A rendition loses its location and device
+  // metadata, whatever the transcoder; one that cannot be read whole refuses the upload at once
+  // (no retry would read it better), so nothing is stored with its metadata.
+  const renditions: typeof processed.renditions = [];
+  for (const rendition of processed.renditions) {
+    if (!CONTAINER_MIMES.has(rendition.mime)) {
+      renditions.push(rendition);
+      continue;
+    }
+    const stripped = stripMp4Metadata(rendition.bytes);
+    if (!stripped) {
+      await refuseUpload(
+        database,
+        storage.targets.quarantine,
+        asset,
+        UNREADABLE_CONTAINER_LABEL,
+        signal,
+      );
+      logger.warn('media refused: the container cannot be read', {
+        media_id: asset.id,
+        outcome: 'unreadable_container',
+      });
+      return;
+    }
+    renditions.push({ ...rendition, bytes: stripped });
+  }
+  const transcoded = { ...processed, renditions };
   const first = transcoded.renditions[0];
   if (!first) throw new Error('the transcoder made no rendition');
   // A photo is never stored without a blurred rendition that passes the check (P-0445): the
