@@ -124,10 +124,14 @@ describe.skipIf(!ready)('dev-fixtures P-0997 states on PostgreSQL', () => {
   afterAll(async () => {
     try {
       await withSharedTablesLock(async () => {
-        const ids = (
-          await owner<{ id: string }[]>`SELECT id::text AS id FROM users
-             WHERE email LIKE ${`%.${run}@example.test`}`
-        ).map((row) => row.id);
+        const ids =
+          // P-1437: a member with a moderation action stays, as the ledger does (append-only: a
+          // delete would null its `target_user_id`, which the trigger refuses).
+          (
+            await owner<{ id: string }[]>`SELECT id::text AS id FROM users u
+             WHERE email LIKE ${`%.${run}@example.test`}
+               AND NOT EXISTS (SELECT 1 FROM moderation_actions a WHERE a.target_user_id = u.id)`
+          ).map((row) => row.id);
         if (ids.length === 0) return;
         await owner`DELETE FROM trials WHERE user_id = ANY(${ids}::uuid[])`;
         await owner`DELETE FROM transactions WHERE user_id = ANY(${ids}::uuid[])`;
@@ -349,5 +353,18 @@ describe.skipIf(!ready)('dev-fixtures P-0997 states on PostgreSQL', () => {
     const [left] = await owner<{ n: number }[]>`
       SELECT count(*)::int AS n FROM intro_messages WHERE intro_session_id = ${intro}`;
     expect(left!.n).toBe(0);
+  });
+
+  test('P-1437 --warning: one system warn action on the member, the account unchanged', async () => {
+    const own = `warn.member.${run}@example.test`;
+    const { io, err } = capture();
+    const argv = ['--member', own, '--partner', partner, '--warning'];
+    expect(await runDevFixtures(argv, source, io)).toBe(0);
+    expect(err.join('\n')).toContain('warning: one warn action');
+    const rows = await owner<{ action: string; actor: string; status: string }[]>`
+      SELECT a.action::text AS action, a.actor_kind::text AS actor, u.status::text AS status
+        FROM moderation_actions a JOIN users u ON u.id = a.target_user_id
+       WHERE u.email = ${own}`;
+    expect([...rows]).toEqual([{ action: 'warn', actor: 'system', status: 'active' }]);
   });
 });
