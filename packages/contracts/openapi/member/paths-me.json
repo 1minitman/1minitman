@@ -3861,6 +3861,138 @@
         }
       }
     },
+    "/v1/me/privacy/marketing": {
+      "put": {
+        "tags": [
+          "Member privacy"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Grant or withdraw the marketing consent (LG6)",
+        "description": "P-1485 (GAP-MOD16-73). `false` withdraws: a `withdrawn` row, for any signed-in member (a suspended, banned or deletion-pending account too); a marketing message not yet sent is then held at delivery (P-1487). `true` grants: a `granted` row, for an active or restricted member only; any other status gets the answer the default member guard gives it. The row takes the Privacy Policy version served to the member and screen `LG6`. A switch already in the state asked writes nothing. Answers with the state.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarketingConsentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The marketing consent state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketingConsent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "suspended",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
+            "x-problem-codes": [
+              "dependency_unavailable",
+              "maintenance"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me/deletion": {
       "post": {
         "tags": [
@@ -10912,6 +11044,33 @@
         },
         "additionalProperties": false,
         "description": "LG6 switches: `true` grants the consent, `false` withdraws it. A switch already in the state asked writes nothing. Answers are never sent here."
+      },
+      "MarketingConsent": {
+        "type": "object",
+        "properties": {
+          "granted": {
+            "type": "boolean",
+            "description": "The newest `marketing` row is a grant."
+          }
+        },
+        "required": [
+          "granted"
+        ],
+        "additionalProperties": false
+      },
+      "MarketingConsentRequest": {
+        "type": "object",
+        "properties": {
+          "marketing": {
+            "type": "boolean",
+            "description": "`true` grants the marketing consent, `false` withdraws it."
+          }
+        },
+        "required": [
+          "marketing"
+        ],
+        "additionalProperties": false,
+        "description": "LG6 marketing switch. A switch already in the state asked writes nothing."
       },
       "DeletionScheduled": {
         "type": "object",

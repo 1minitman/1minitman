@@ -2017,6 +2017,15 @@ export interface components {
             genotype?: boolean;
             faith?: boolean;
         };
+        MarketingConsent: {
+            /** @description The newest `marketing` row is a grant. */
+            granted: boolean;
+        };
+        /** @description LG6 marketing switch. A switch already in the state asked writes nothing. */
+        MarketingConsentRequest: {
+            /** @description `true` grants the marketing consent, `false` withdraws it. */
+            marketing: boolean;
+        };
         DeletionScheduled: {
             /**
              * Format: date-time

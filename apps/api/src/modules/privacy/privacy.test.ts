@@ -6,6 +6,7 @@ import {
   createAdminGuards,
   createMemberGuards,
   type AdminAuthPorts,
+  type AccountStatus,
   type AdminCheck,
   type MemberAuthPorts,
 } from '../../platform/auth';
@@ -106,6 +107,8 @@ interface FakeState {
   current: Partial<Record<'genotype' | 'faith', ConsentAction>>;
   erasures: Partial<Record<'genotype' | 'faith', Date>>;
   locked: boolean;
+  status: AccountStatus;
+  marketing: ConsentAction | undefined;
 }
 
 const fakeStore = (over: Partial<FakeState> = {}) => {
@@ -115,13 +118,17 @@ const fakeStore = (over: Partial<FakeState> = {}) => {
     current: {},
     erasures: {},
     locked: true,
+    status: 'active',
+    marketing: undefined,
     ...over,
   };
   const inserted: SensitiveConsentRow[] = [];
   const opened: { kind: string; days: number }[] = [];
   const tx: MemberConsentTx = {
-    lockAccount: () => Promise.resolve(state.locked ? { locale: state.locale ?? 'en' } : null),
+    lockAccount: () =>
+      Promise.resolve(state.locked ? { locale: state.locale ?? 'en', status: state.status } : null),
     currentSensitive: () => Promise.resolve({ ...state.current }),
+    currentMarketing: () => Promise.resolve(state.marketing),
     insertConsent: (row) => {
       inserted.push(row);
       return Promise.resolve();
@@ -298,9 +305,100 @@ describe('setSensitive (rule 10)', () => {
   });
 });
 
+describe('setMarketing (P-1485, GAP-MOD16-73)', () => {
+  const marketing = (over: Partial<FakeState> = {}) => {
+    const f = fakeStore(over);
+    const versions: string[] = [];
+    const consents = createMemberConsents({
+      store: f.store,
+      privacyVersion: (locale) => {
+        versions.push(locale);
+        return Promise.resolve('1.3');
+      },
+    });
+    return { ...f, consents, versions };
+  };
+
+  test('a grant writes a granted marketing row with the served Privacy version', async () => {
+    const m = marketing({ marketing: 'withdrawn' });
+    expect(await m.consents.setMarketing(MEMBER, true, ORIGIN)).toEqual({ granted: true });
+    expect(m.versions).toEqual(['fr']);
+    expect(m.inserted).toEqual([
+      { kind: 'marketing', action: 'granted', version: '1.3', ...ORIGIN },
+    ]);
+    expect(m.opened).toEqual([]);
+  });
+
+  test('a withdrawal writes a withdrawn row and opens no erasure', async () => {
+    const m = marketing({ marketing: 'granted' });
+    expect(await m.consents.setMarketing(MEMBER, false, ORIGIN)).toEqual({ granted: false });
+    expect(m.inserted).toEqual([
+      { kind: 'marketing', action: 'withdrawn', version: '1.3', ...ORIGIN },
+    ]);
+    expect(m.opened).toEqual([]);
+  });
+
+  test('a switch already in its state writes nothing', async () => {
+    for (const [current, wanted, granted] of [
+      ['granted', true, true],
+      ['withdrawn', false, false],
+      [undefined, false, false],
+    ] as const) {
+      const m = marketing({ marketing: current });
+      expect(await m.consents.setMarketing(MEMBER, wanted, ORIGIN)).toEqual({ granted });
+      expect(m.inserted).toEqual([]);
+    }
+  });
+
+  test('a withdrawal is never refused by status; a grant needs active or restricted', async () => {
+    for (const status of ['suspended', 'banned', 'deletion_pending', 'onboarding'] as const) {
+      const out = marketing({ status, marketing: 'granted' });
+      expect(await out.consents.setMarketing(MEMBER, false, ORIGIN)).toEqual({ granted: false });
+      expect(out.inserted.map((r) => r.action)).toEqual(['withdrawn']);
+
+      const into = marketing({ status, marketing: 'withdrawn' });
+      const refused = await problemOf(into.consents.setMarketing(MEMBER, true, ORIGIN));
+      expect(refused.code).toBe(
+        status === 'deletion_pending'
+          ? 'deletion_state'
+          : status === 'onboarding'
+            ? 'onboarding_incomplete'
+            : 'suspended',
+      );
+      expect(into.inserted).toEqual([]);
+    }
+    const restricted = marketing({ status: 'restricted' });
+    expect(await restricted.consents.setMarketing(MEMBER, true, ORIGIN)).toEqual({ granted: true });
+  });
+
+  test('refusals: gone account 401; no Privacy version 503', async () => {
+    expect(
+      (await problemOf(marketing({ locale: null }).consents.setMarketing(MEMBER, false, ORIGIN)))
+        .code,
+    ).toBe('unauthenticated');
+    expect(
+      (await problemOf(marketing({ locked: false }).consents.setMarketing(MEMBER, false, ORIGIN)))
+        .code,
+    ).toBe('unauthenticated');
+    const f = fakeStore();
+    const none = createMemberConsents({
+      store: f.store,
+      privacyVersion: () => Promise.resolve(null),
+    });
+    expect((await problemOf(none.setMarketing(MEMBER, false, ORIGIN))).code).toBe(
+      'dependency_unavailable',
+    );
+    expect(f.inserted).toEqual([]);
+  });
+});
+
 // ---- member routes --------------------------------------------------------------------------
 
-const memberApp = (consents: MemberConsents | undefined, logger: Logger) => {
+const memberApp = (
+  consents: MemberConsents | undefined,
+  logger: Logger,
+  status: AccountStatus = 'active',
+) => {
   const ports: MemberAuthPorts = {
     tokens: {
       verify: (token) =>
@@ -312,7 +410,7 @@ const memberApp = (consents: MemberConsents | undefined, logger: Logger) => {
     },
     denyList: { isDenied: () => Promise.resolve(false) },
     recentAuth: { isRecent: () => Promise.resolve(true) },
-    accountStatus: { statusOf: () => Promise.resolve('active') },
+    accountStatus: { statusOf: () => Promise.resolve(status) },
   };
   const app = createRouter().basePath('/v1');
   app.use('*', requestContext(logger));
@@ -434,11 +532,67 @@ describe('member routes', () => {
     expect(f.inserted).toEqual([]);
   });
 
-  test('unwired, both routes answer 503 after the guard', async () => {
+  test('unwired, every route answers 503 after the guard', async () => {
     const call = memberApp(undefined, recordingLogger().logger);
     expect((await call('GET', '/me/consents')).status).toBe(503);
     expect((await call('PUT', '/me/privacy/sensitive', { faith: true })).status).toBe(503);
     expect((await call('PUT', '/me/privacy/sensitive', { faith: true }, 'bad')).status).toBe(401);
+    expect((await call('PUT', '/me/privacy/marketing', { marketing: false })).status).toBe(503);
+    const out = await call('PUT', '/me/privacy/marketing', { marketing: false }, 'bad');
+    expect(out.status).toBe(401);
+  });
+
+  test('PUT /me/privacy/marketing: the switch, the address and agent; a bad body 422', async () => {
+    const f = fakeStore({ marketing: 'granted' });
+    const call = memberApp(
+      createMemberConsents({ store: f.store, privacyVersion: () => Promise.resolve('1.0') }),
+      recordingLogger().logger,
+    );
+    const res = await call('PUT', '/me/privacy/marketing', { marketing: false });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ granted: false });
+    expect(f.inserted).toEqual([
+      {
+        kind: 'marketing',
+        action: 'withdrawn',
+        version: '1.0',
+        ip: '192.0.2.44',
+        userAgent: 'Mozilla/5.0 (iPhone) test',
+      },
+    ]);
+    for (const body of [{}, { marketing: 'yes' }, { marketing: true, genotype: true }]) {
+      expect((await call('PUT', '/me/privacy/marketing', body)).status).toBe(422);
+    }
+    expect(f.inserted).toHaveLength(1);
+  });
+
+  test('PUT /me/privacy/marketing: the guard admits every signed-in status, so a suspended member withdraws', async () => {
+    for (const status of ['suspended', 'banned', 'deletion_pending'] as const) {
+      const f = fakeStore({ marketing: 'granted', status });
+      const call = memberApp(
+        createMemberConsents({ store: f.store, privacyVersion: () => Promise.resolve('1.0') }),
+        recordingLogger().logger,
+        status,
+      );
+      const res = await call('PUT', '/me/privacy/marketing', { marketing: false });
+      expect(res.status).toBe(200);
+      expect(f.inserted.map((r) => r.action)).toEqual(['withdrawn']);
+      // The sensitive switches keep the default guard.
+      expect((await call('PUT', '/me/privacy/sensitive', { faith: false })).status).not.toBe(200);
+    }
+    for (const status of ['onboarding', 'deleted'] as const) {
+      const call = memberApp(
+        createMemberConsents({
+          store: fakeStore({ marketing: 'granted' }).store,
+          privacyVersion: () => Promise.resolve('1.0'),
+        }),
+        recordingLogger().logger,
+        status,
+      );
+      expect((await call('PUT', '/me/privacy/marketing', { marketing: false })).status).not.toBe(
+        200,
+      );
+    }
   });
 });
 
@@ -612,7 +766,10 @@ const answers = (text: string): Row[] => {
     ];
   }
   if (text.includes('SELECT 1 AS one FROM users')) return [{ one: 1 }];
-  if (text.includes('FROM users')) return [{ locale: 'pcm' }];
+  if (text.includes('SELECT action::text AS action FROM v_current_consents')) {
+    return [{ action: 'withdrawn' }];
+  }
+  if (text.includes('FROM users')) return [{ locale: 'pcm', status: 'suspended' }];
   return [];
 };
 
@@ -623,8 +780,9 @@ describe('the stores, as SQL', () => {
     expect(await store.locale(MEMBER)).toBe('pcm');
     expect(await store.eraseSlaDays()).toBe(30);
     const out = await store.inTransaction(MEMBER, async (tx) => {
-      expect(await tx.lockAccount()).toEqual({ locale: 'pcm' });
+      expect(await tx.lockAccount()).toEqual({ locale: 'pcm', status: 'suspended' });
       expect(await tx.currentSensitive()).toEqual({ genotype: 'granted' });
+      expect(await tx.currentMarketing()).toBe('withdrawn');
       await tx.insertConsent({
         kind: 'genotype',
         action: 'withdrawn',
@@ -638,6 +796,8 @@ describe('the stores, as SQL', () => {
     expect(out).toEqual(DUE);
     const texts = seen.map((s) => s.text);
     expect(texts.some((t) => t.includes('FOR UPDATE'))).toBe(true);
+    const marketing = seen.find((s) => s.text.startsWith('SELECT action::text AS action'))!;
+    expect(marketing.params).toEqual([MEMBER, 'marketing']);
     expect(texts.some((t) => t.includes('INSERT INTO consent_records'))).toBe(true);
     const request = seen.find((s) => s.text.includes('INSERT INTO privacy_requests'))!;
     expect(request.text).toContain("'app'");

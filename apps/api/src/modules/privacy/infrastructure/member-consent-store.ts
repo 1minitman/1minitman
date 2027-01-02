@@ -7,6 +7,7 @@ import { defineKeysetList } from '../../../platform/pagination';
 import type {
   ConsentHistoryItem,
   CurrentConsent,
+  KeptStatus,
   MemberConsentStore,
   MemberConsentTx,
 } from '../application/ports';
@@ -14,6 +15,7 @@ import {
   ERASE_SENSITIVE_REQUEST,
   ERASE_SENSITIVE_SLA_KEY,
   isSensitiveKind,
+  MARKETING_CONSENT_KIND,
   SENSITIVE_CONSENT_KINDS,
   SENSITIVE_SCREEN_CODE,
   type ConsentAction,
@@ -94,10 +96,19 @@ const consentTx = (tx: Tx, memberId: string): MemberConsentTx => ({
   async lockAccount() {
     const [row] = await rows(
       tx,
-      sql`SELECT locale::text AS locale FROM users
+      sql`SELECT locale::text AS locale, status::text AS status FROM users
            WHERE id = ${memberId}::uuid AND deleted_at IS NULL FOR UPDATE`,
     );
-    return row ? { locale: row.locale as string } : null;
+    return row ? { locale: row.locale as string, status: row.status as KeptStatus } : null;
+  },
+
+  async currentMarketing() {
+    const [row] = await rows(
+      tx,
+      sql`SELECT action::text AS action FROM v_current_consents
+           WHERE user_id = ${memberId}::uuid AND kind = ${MARKETING_CONSENT_KIND}::consent_kind_t`,
+    );
+    return row ? (row.action as ConsentAction) : undefined;
   },
 
   async currentSensitive() {

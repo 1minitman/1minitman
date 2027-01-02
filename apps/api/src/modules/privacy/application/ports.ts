@@ -41,9 +41,9 @@ export interface HistoryQuery {
   cursor?: string;
 }
 
-/** The consent row a switch writes (rule 10). */
+/** The consent row a switch writes (rule 10; marketing, P-1485). */
 export interface SensitiveConsentRow {
-  kind: SensitiveConsentKind;
+  kind: SensitiveConsentKind | 'marketing';
   action: ConsentAction;
   version: string;
   ip: string | null;
@@ -53,9 +53,11 @@ export interface SensitiveConsentRow {
 /** One member transaction (`app_api`, row-level security), with the `users` row locked. */
 export interface MemberConsentTx {
   /** Locks the member's row; null when the account is gone. */
-  lockAccount(): Promise<{ locale: string } | null>;
+  lockAccount(): Promise<{ locale: string; status: KeptStatus } | null>;
   /** The newest action of each sensitive kind (`v_current_consents`). */
   currentSensitive(): Promise<Partial<Record<SensitiveConsentKind, ConsentAction>>>;
+  /** The newest `marketing` action (`v_current_consents`); undefined when there is none. */
+  currentMarketing(): Promise<ConsentAction | undefined>;
   insertConsent(row: SensitiveConsentRow): Promise<void>;
   /** The open `erase_sensitive` request's due date per kind (status open or in progress). */
   openErasures(): Promise<Partial<Record<SensitiveConsentKind, Date>>>;
