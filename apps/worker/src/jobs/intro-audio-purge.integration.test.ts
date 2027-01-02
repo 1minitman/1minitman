@@ -152,7 +152,12 @@ describe.skipIf(!databaseTestsReady)('intro.audio.purge', () => {
     const capped = await purgeIntroAudio(worker, store, { batchSize: 1, maxBatches: 1 });
     expect(capped.batches).toBe(1);
     expect(capped.messages).toBe(1);
-    const rest = await purgeIntroAudio(worker, store, { batchSize: 1 });
+    // No batch limit here (P-1462): with the coded limit, rows other suites leave due, taken
+    // oldest first, could use up the run before this file's two.
+    const rest = await purgeIntroAudio(worker, store, {
+      batchSize: 1,
+      maxBatches: Number.MAX_SAFE_INTEGER,
+    });
     expect(rest.batches).toBeGreaterThanOrEqual(3);
     expect([await left(one), await left(two)]).toEqual([
       [0, 0],
