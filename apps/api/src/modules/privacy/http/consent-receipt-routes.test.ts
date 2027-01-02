@@ -15,7 +15,16 @@ import type {
   ConsentReceiptOutcome,
   ConsentReceiptStore,
 } from '../infrastructure/consent-receipt-store';
-import { CONSENT_RECEIPTS_FORM, mountConsentReceiptRoutes } from './consent-receipt-routes';
+import type { AdminGuards } from '../../../platform/auth';
+import type {
+  AdminConsentReceiptReads,
+  ConsentReceiptQuery,
+} from '../infrastructure/consent-receipt-store';
+import {
+  CONSENT_RECEIPTS_FORM,
+  mountAdminConsentReceiptRoutes,
+  mountConsentReceiptRoutes,
+} from './consent-receipt-routes';
 
 // `POST /public/v1/consent-receipts` (MOD-16-API-06, P-0706; TRX-484; rule 24; coordinator
 // rulings Q1–Q4 and Q6 of 21 Dec 2026) on the form pipeline's light half. The store is a stub
@@ -195,5 +204,49 @@ describe('consent receipt route', () => {
     const all = lines.join('\n');
     expect(all).not.toContain('AgentProbe');
     expect(all).not.toContain('203.0.113.');
+  });
+});
+
+// P-1494 (TRX-1269): the admin list's exact receipt id. The guard is a pass-through here (the
+// admin surface's own tests hold `privacy.requests`); the SQL is the integration test's.
+describe('admin consent receipts list: receipt_id', () => {
+  const setupAdmin = () => {
+    const calls: ConsentReceiptQuery[] = [];
+    const reads: AdminConsentReceiptReads = {
+      list: (query) => (
+        calls.push(query),
+        Promise.resolve({ items: [], next_cursor: null, prev_cursor: null, has_more: false })
+      ),
+    };
+    const guards = {
+      requireAdmin: () => async (_c: unknown, next: () => Promise<void>) => next(),
+    } as unknown as AdminGuards;
+    const app = createRouter();
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    const admin = createRouter().basePath('/admin/v1') as Router;
+    mountAdminConsentReceiptRoutes(admin, { guards, reads });
+    app.route('/', admin);
+    return { calls, get: (query: string) => app.request(`/admin/v1/consent-receipts${query}`) };
+  };
+
+  test('an exact id reaches the reads in lower case, beside the other filters', async () => {
+    const { calls, get } = setupAdmin();
+    const response = await get(`?receipt_id=${RECEIPT.toUpperCase()}&gpc=true`);
+    expect(response.status).toBe(200);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.receiptId).toBe(RECEIPT);
+    expect(calls[0]!.gpc).toBe(true);
+    await get('');
+    expect(calls[1]!).not.toHaveProperty('receiptId');
+  });
+
+  test('not a uuid: 422 on receipt_id and the reads untouched', async () => {
+    const { calls, get } = setupAdmin();
+    const response = await get('?receipt_id=not-a-receipt');
+    expect(response.status).toBe(422);
+    const problem = (await response.json()) as { errors: { path: string }[] };
+    expect(problem.errors.map((error) => error.path)).toContain('receipt_id');
+    expect(calls).toEqual([]);
   });
 });

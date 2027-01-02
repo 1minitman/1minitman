@@ -72,6 +72,8 @@ export const mountAdminConsentReceiptRoutes = (
       (await deps.reads.list({
         limit: q.limit,
         ...(q.cursor ? { cursor: q.cursor } : {}),
+        // P-1494 (TRX-1269): the public route stores the id in lower case.
+        ...(q.receipt_id !== undefined ? { receiptId: q.receipt_id.toLowerCase() } : {}),
         ...(q.policy_version !== undefined ? { policyVersion: q.policy_version } : {}),
         ...(q.gpc !== undefined ? { gpc: q.gpc } : {}),
         ...(q.locale !== undefined ? { locale: q.locale } : {}),
