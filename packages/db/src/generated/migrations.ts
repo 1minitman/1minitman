@@ -3,4 +3,4 @@
 // the command again.
 
 /** The newest migration file this code knows, as `schema_migrations.name` records it. */
-export const LATEST_MIGRATION = '0380_emergency_numbers_text_only.sql';
+export const LATEST_MIGRATION = '0381_phone_confirm_account_limit.sql';
