@@ -43,6 +43,7 @@ import { ConsentsTab } from '../privacy/consents-tab';
 import { DeletionsTab } from '../privacy/deletions-tab';
 import { ExportsTab } from '../privacy/exports-tab';
 import { PlaceHoldDialog } from '../privacy/legal-hold-dialogs';
+import { RequestsTab } from '../privacy/requests-tab';
 import { RetentionTab } from '../privacy/retention-tab';
 import { HOLDS_PAGE_SIZE, holdsQuery } from '../privacy/legal-hold-queries';
 import { PageHeader } from '../shell/page-header';
@@ -56,7 +57,8 @@ import { breadcrumbsFor } from '../shell/page-title';
 // in full only on the hold's page. P-1418 (TRX-1193) adds Deletions (`privacy.requests`), read
 // only; each tab shows only to an admin with its permission, and the open tab is in the URL
 // (`tab=deletions`; Legal holds is the default). P-1450 (TRX-1225) adds the read tabs Exports,
-// Consents, Retention and Biometrics, each under `privacy.requests`.
+// Consents, Retention and Biometrics, each under `privacy.requests`; P-1451 (TRX-1226) the Requests
+// register, A36's first tab.
 
 export const Route = createFileRoute('/members/privacy')({
   validateSearch: privacySearch,
@@ -64,6 +66,7 @@ export const Route = createFileRoute('/members/privacy')({
 });
 
 const TAB_PERMISSION: Record<PrivacyTab, string> = {
+  requests: DELETIONS_PERMISSION,
   exports: DELETIONS_PERMISSION,
   deletions: DELETIONS_PERMISSION,
   consents: DELETIONS_PERMISSION,
@@ -73,6 +76,7 @@ const TAB_PERMISSION: Record<PrivacyTab, string> = {
 };
 
 const TAB_LABEL: Record<PrivacyTab, MessageKey> = {
+  requests: 'admin.privacy.tab_requests',
   exports: 'admin.privacy.tab_exports',
   deletions: 'admin.deletions.tab',
   consents: 'admin.privacy.tab_consents',
@@ -115,6 +119,16 @@ function PrivacyPage() {
               })}
             />
           </div>
+        ) : tab === 'requests' ? (
+          <RequestsTab
+            search={search}
+            onFilter={(next) =>
+              void navigate({
+                search: privacySearch({ tab: 'requests', ...next }),
+                replace: true,
+              })
+            }
+          />
         ) : tab === 'exports' ? (
           <ExportsTab
             search={search}

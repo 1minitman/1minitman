@@ -2,12 +2,17 @@ import {
   CONSENT_RECORD_KINDS,
   DATA_EXPORT_STATUSES,
   DELETION_STATUSES,
+  PRIVACY_REQUEST_KINDS,
+  PRIVACY_REQUEST_SOURCES,
+  PRIVACY_REQUEST_STATUSES,
   LEGAL_HOLD_SCOPES,
   LEGAL_HOLD_STATUSES,
   type AdminLegalHoldSchema,
   type ConsentRecordKind,
   type DataExportStatus,
   type DeletionStatus,
+  type PrivacyRequestKind,
+  type PrivacyRequestStatus,
   type LegalHoldScope,
   type LegalHoldStatus,
 } from '@1minitman/contracts';
@@ -31,9 +36,10 @@ export const LEGAL_HOLDS_PERMISSION = 'privacy.legal_holds';
 /**
  * The page's tabs, in [ADM A36]'s order; only the built ones are listed. Legal holds is the
  * default (left out of the URL); P-1418 adds Deletions; P-1450 Exports, Consents, Retention and
- * Biometrics.
+ * Biometrics; P-1451 Requests.
  */
 export const PRIVACY_TABS = [
+  'requests',
   'exports',
   'deletions',
   'consents',
@@ -57,6 +63,11 @@ export interface PrivacySearch {
   /** P-1450: Exports' status and Consents' kind, each under its own key. */
   export_status?: DataExportStatus;
   consent_kind?: ConsentRecordKind;
+  /** P-1451: the Requests register's filters (never the member, which stays in the page). */
+  request_status?: PrivacyRequestStatus;
+  request_kind?: PrivacyRequestKind;
+  request_source?: (typeof PRIVACY_REQUEST_SOURCES)[number];
+  request_overdue?: true;
 }
 
 const oneOf = <T extends string>(list: readonly T[], value: unknown): T | undefined =>
@@ -70,6 +81,19 @@ export const privacySearch = (raw: Record<string, unknown>): PrivacySearch => {
   if (tab === 'deletions') {
     const deletionStatus = oneOf(DELETION_STATUSES, raw.deletion_status);
     return { tab, ...(deletionStatus ? { deletion_status: deletionStatus } : {}) };
+  }
+  if (tab === 'requests') {
+    const status = oneOf(PRIVACY_REQUEST_STATUSES, raw.request_status);
+    const kind = oneOf(PRIVACY_REQUEST_KINDS, raw.request_kind);
+    const source = oneOf(PRIVACY_REQUEST_SOURCES, raw.request_source);
+    const overdue = raw.request_overdue === true || raw.request_overdue === 'true';
+    return {
+      tab,
+      ...(status ? { request_status: status } : {}),
+      ...(kind ? { request_kind: kind } : {}),
+      ...(source ? { request_source: source } : {}),
+      ...(overdue ? { request_overdue: true as const } : {}),
+    };
   }
   if (tab === 'exports') {
     const exportStatus = oneOf(DATA_EXPORT_STATUSES, raw.export_status);

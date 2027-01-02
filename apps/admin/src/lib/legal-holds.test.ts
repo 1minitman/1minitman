@@ -47,7 +47,31 @@ describe('privacySearch (the URL)', () => {
 
   it('drops the default tab', () => {
     expect(privacySearch({ tab: 'holds' })).toEqual({});
-    expect(privacySearch({ tab: 'requests' })).toEqual({});
+    expect(privacySearch({ tab: 'nope' })).toEqual({});
+    expect(privacySearch({ tab: 'requests' })).toEqual({ tab: 'requests' });
+  });
+
+  it('Requests (P-1451) keeps its four filters, never a member', () => {
+    expect(
+      privacySearch({
+        tab: 'requests',
+        request_status: 'in_progress',
+        request_kind: 'object',
+        request_source: 'email',
+        request_overdue: 'true',
+        user_id: '0191a2b3-c4d5-7e6f-8a9b-c0c0c0c0c0c2',
+        status: 'live',
+      }),
+    ).toEqual({
+      tab: 'requests',
+      request_status: 'in_progress',
+      request_kind: 'object',
+      request_source: 'email',
+      request_overdue: true,
+    });
+    expect(
+      privacySearch({ tab: 'requests', request_status: 'nope', request_overdue: 'no' }),
+    ).toEqual({ tab: 'requests' });
   });
 
   it('the read tabs (P-1450) keep only their own filter', () => {
