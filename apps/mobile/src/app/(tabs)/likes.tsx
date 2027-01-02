@@ -23,14 +23,16 @@ import { RemoteImage } from '@/components/remote-image';
 import { useFocusOnMount } from '@/lib/a11y-focus';
 import { photoCacheKey, photoUri } from '@/lib/photo';
 import { useLoadState } from '@/lib/load-state';
+import { UpsellButton } from '@/components/upsell/upsell-button';
+import { planUpsell } from '@/lib/upsell';
 
 const DIRECTIONS: readonly LikesDirection[] = ['received', 'sent'];
 
 /**
  * D7 Likes (MOD-07-MOB-06, P-0679): who liked the member, and whom they liked, as two grids. A
  * received like the member's plan does not show (`blurred`) appears as its blurred image and its
- * kind only: never a name, an age or a sharp photo (rule 19). The paywall's explanation stays; its
- * button waits for its screen (GAP-MOD07-37). "Load more" while there is more. The "new likes"
+ * kind only: never a name, an age or a sharp photo (rule 19). The paywall's explanation comes with
+ * "Get Premium" for a verified member (P-1436); below the Black Badge, B0 has no button yet. "Load more" while there is more. The "new likes"
  * line comes from the summary. ES2 when empty. A like that shows who opens their profile, D4
  * (P-0698); a blurred one opens nothing and carries no id.
  */
@@ -148,9 +150,17 @@ export default function LikesScreen() {
     return (
       <>
         {blurred ? (
-          <Text muted className="mb-3" testID="likes.blurredNote">
-            {t('likes.blurredNote')}
-          </Text>
+          <View className="mb-3 gap-2">
+            <Text muted testID="likes.blurredNote">
+              {t('likes.blurredNote')}
+            </Text>
+            {/* P-1436: seeing who comes with Premium (`likes.see_who`); below the Black Badge the
+                way there is B0, which has no button until it exists. */}
+            <UpsellButton
+              upsell={entitlements.data?.is_verified ? planUpsell('premium') : 'B0'}
+              testID="likes.upsell"
+            />
+          </View>
         ) : null}
         <View className="flex-row flex-wrap gap-3" testID="likes.grid">
           {items.map((item, index) => (

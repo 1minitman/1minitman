@@ -15,6 +15,7 @@ import { introCalls, introMessages, untilIntroEnded, type IntroDecision } from '
 import { MyIntroMessage, TheirIntroMessage } from '@/components/intro/intro-messages';
 import { realtime } from '@/lib/realtime/realtime';
 import { useIntroSession } from '@/lib/use-intro-session';
+import { UpsellButton } from '@/components/upsell/upsell-button';
 
 /** What MF3 shows once a choice is made: the API's answer or the `intro.decided` event's. */
 type Outcome = 'waiting' | 'both_keep' | 'moved_on' | 'expired' | 'saved';
@@ -32,7 +33,7 @@ const OUTCOME_KEYS = {
  * choose (`decide_by`). The choice is blind and final (rule 5): "Waiting" until the other member
  * chooses, then "Both kept talking" (with a button to the chat, D9), or a
  * neutral "didn't click". A Black Badge member's Keep that needs `chat.full` (403 `entitlement`)
- * says the intro is saved and Premium continues it; D15 is not built (GAP-MOD07-37). The outcome
+ * says the intro is saved and Premium continues it, with the refusal's upsell (P-1436). The outcome
  * is announced politely. Copy: GAP-MOD08-61.
  */
 export default function DecideScreen() {
@@ -46,6 +47,8 @@ export default function DecideScreen() {
     if (needsTap) router.replace(`/intro/${matchId}`);
   }, [needsTap, matchId, router]);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  // P-1436: the Keep refused for `chat.full` names its upsell (D15 Premium).
+  const [savedUpsell, setSavedUpsell] = useState<string | null>(null);
   const [notice, setNotice] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -130,6 +133,7 @@ export default function DecideScreen() {
             {t('chat.fair_use')}
           </Text>
         ) : null}
+        {shown === 'saved' ? <UpsellButton upsell={savedUpsell} testID="decide.upsell" /> : null}
         {shown === 'waiting' ? null : toChats}
       </>,
     );
@@ -175,8 +179,10 @@ export default function DecideScreen() {
       setOutcome(result.outcome);
     } catch (thrown) {
       const error = toAppError(thrown);
-      if (error.reason === 'entitlement') setOutcome('saved');
-      else setFailed(errorText(t, error));
+      if (error.reason === 'entitlement') {
+        setSavedUpsell(error.upsell);
+        setOutcome('saved');
+      } else setFailed(errorText(t, error));
     } finally {
       setBusy(false);
     }

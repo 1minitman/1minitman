@@ -650,7 +650,7 @@ export const PLACEHOLDER_COPY = {
   'settings.introTime.standard': 'GAP-MOD03-121',
   'settings.introTime.extended': 'GAP-MOD03-121',
   'settings.introTime.untimed': 'GAP-MOD03-121',
-  // GAP-MOD10-128: 8 (P-1434, D15 plans: title, current plan, price at checkout, renews line, top plan, verification first, Continue, Billing)
+  // GAP-MOD10-128: 11 (P-1434, D15 plans: title, current plan, price at checkout, renews line, top plan, verification first, Continue, Billing; P-1436, the upsell buttons: See plans, Get Premium, Get Gold)
   'd15.title': 'GAP-MOD10-128',
   'd15.current': 'GAP-MOD10-128',
   'd15.priceAtCheckout': 'GAP-MOD10-128',
@@ -659,6 +659,9 @@ export const PLACEHOLDER_COPY = {
   'd15.verifyFirst': 'GAP-MOD10-128',
   'd15.continue': 'GAP-MOD10-128',
   'd15.billing': 'GAP-MOD10-128',
+  'upsell.seePlans': 'GAP-MOD10-128',
+  'upsell.premium': 'GAP-MOD10-128',
+  'upsell.gold': 'GAP-MOD10-128',
   // GAP-MOD16-70: 41 (P-1433, AS2–AS5 account deletion and Keep, MOD-16-MOB-03)
   'deletion.row': 'GAP-MOD16-70',
   'deletion.as2.title': 'GAP-MOD16-70',

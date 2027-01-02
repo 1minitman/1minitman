@@ -29,6 +29,7 @@ import { armIntro } from '@/lib/use-intro-session';
 import { RemoteImage } from '@/components/remote-image';
 import { useLeaveIfBlocked } from '@/lib/use-leave-if-blocked';
 import { avatarOf } from '@/lib/photo';
+import { UpsellButton } from '@/components/upsell/upsell-button';
 
 /**
  * D5 It's a match (MOD-07-MOB-07, P-0677), opened from D1 when a reaction completes a match.
@@ -40,7 +41,7 @@ import { avatarOf } from '@/lib/photo';
  * default; plan §3.3 and §7 D5), and the silent switch silences it (P-0668, GAP-MOD07-38).
  * "Start your intro" opens D6, and "Skip intro, open chat" (P-0812) shows with `chat.skip_intro`
  * (Premium and Gold): it opens the chat (D9) or says why not
- * (`conversation_limit`; D15 is not built, GAP-MOD07-37). A maybe match is MF1's two-sided view
+ * (`conversation_limit`, with the refusal's upsell to D15, P-1436). A maybe match is MF1's two-sided view
  * (MOD-07-MOB-08, P-0884): "You're both a little curious", the intro and "Later", which says how
  * long it waits (the same `intro_expires_at`); the one-sided view is `app/maybe.tsx`.
  * P-1192 (TRX-966, store S12): "Get notified when {name} replies" (the MOD-07 plan's D5 row, its
@@ -68,6 +69,8 @@ export default function MatchScreen() {
   const queryClient = useQueryClient();
   const [skipping, setSkipping] = useState(false);
   const [skipFailed, setSkipFailed] = useState<string | null>(null);
+  // P-1436: a skip refused at the conversation limit names its upsell.
+  const [skipUpsell, setSkipUpsell] = useState<string | null>(null);
   // P-1168: one key per skip, so a retry after a lost answer opens the chat, not `already_decided`.
   const keyed = useKeyedAction();
   const [fairUse, setFairUse] = useState<string | null>(null);
@@ -159,6 +162,7 @@ export default function MatchScreen() {
     if (!sessionId || skipping) return;
     setSkipping(true);
     setSkipFailed(null);
+    setSkipUpsell(null);
     try {
       const result = await keyed(`skip:${sessionId}`, (key) => introCalls.skip(sessionId, key));
       void queryClient.invalidateQueries({ queryKey: FRESH_MATCHES_KEY });
@@ -169,6 +173,7 @@ export default function MatchScreen() {
     } catch (thrown) {
       const error = toAppError(thrown);
       setSkipFailed(errorText(t, error));
+      setSkipUpsell(error.upsell);
       // 409 `already_decided` (P-1028 (TRX-804) M16): the match is read again, so Skip and Start go.
       if (error.reason === 'already_decided') void match.refetch();
     } finally {
@@ -236,6 +241,7 @@ export default function MatchScreen() {
             />
           ) : null}
           {skipFailed ? <ErrorText testID="match.skipFailed">{skipFailed}</ErrorText> : null}
+          {skipFailed ? <UpsellButton upsell={skipUpsell} testID="match.skipUpsell" /> : null}
           {maybe && sessionId ? (
             <Button
               label={fillMessage(t('maybe.later'), left)}

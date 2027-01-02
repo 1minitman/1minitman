@@ -22,12 +22,13 @@ import {
   STATUS_NOTE_MAX,
   type Presence,
 } from '@/lib/status';
+import { UpsellButton } from '@/components/upsell/upsell-button';
+import { planUpsell } from '@/lib/upsell';
 
 /**
  * D2 status (MOD-07-MOB-04, P-0716; plan §7): a sheet with a radio per presence and the optional
- * note (≤ 40 code points). Invisible is locked without `presence.invisible` (Gold); the plans
- * screen and `GET /v1/plans` are not built, so the lock shows no price or button (GAP-MOD07-37's
- * rule for unbuilt calls to action). Auto-away is the socket heartbeat's, so it has no line here
+ * note (≤ 40 code points). Invisible is locked without `presence.invisible` (Gold), with "Get
+ * Gold" to D15 (P-1436). Auto-away is the socket heartbeat's, so it has no line here
  * (GAP-MOD07-42). Saved online at once (refusals shown here), or queued offline.
  */
 export default function Status() {
@@ -119,6 +120,12 @@ export default function Status() {
               );
             })}
           </View>
+          {/* P-1436: Invisible comes with Gold; the lock offers it (D15, Gold picked). */}
+          {entitlements.data && !invisibleOn ? (
+            <View className="mt-3">
+              <UpsellButton upsell={planUpsell('gold')} testID="status.invisible.upsell" />
+            </View>
+          ) : null}
           <View className="mt-4 gap-1">
             <TextField
               label={t('status.note')}
