@@ -153,6 +153,10 @@ const HANDLER_ANSWERS: Record<string, string> = {
     'definer refuses suspended/banned (coordinator ruling 16 Dec, routed to privacy request) (MOD-16-API-04)',
   'DELETE /v1/me/deletion deletion_state':
     'definer refuses when nothing is scheduled (MOD-16-API-04)',
+  'PUT /v1/me/privacy/marketing suspended':
+    'the guard admits every signed-in status so a withdrawal is never refused; a grant by a suspended or banned member is refused by the handler (P-1485)',
+  'PUT /v1/me/privacy/marketing deletion_state':
+    'a grant by a member with a scheduled deletion is refused by the handler (P-1485)',
 };
 
 describe('the member guard against every route contract (GAP-MOD19-12, P-0604)', () => {

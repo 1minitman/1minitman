@@ -1,7 +1,9 @@
 import type { SensitiveConsentKind } from '@1minitman/contracts';
+import { DEFAULT_MEMBER_STATUSES, statusRefusal } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
 import {
   askedSwitches,
+  MARKETING_CONSENT_KIND,
   SENSITIVE_CONSENT_KINDS,
   slaDays,
   switchStep,
@@ -104,7 +106,39 @@ export const createMemberConsents = (deps: MemberConsentsDeps) => {
     });
   };
 
-  return { read, setSensitive };
+  /**
+   * LG6's marketing switch (P-1485, GAP-MOD16-73): one append-only row when the switch changes,
+   * in one transaction with the member's row locked. A withdrawal is never refused by the
+   * account's status (coordinator, 2 Jan 2027); a grant needs an active or restricted account,
+   * and any other gets the default guard's answer for its status. Delivery re-reads the newest
+   * row before each marketing send (P-1487), so a withdrawal holds what is already queued.
+   */
+  const setMarketing = async (
+    memberId: string,
+    wanted: boolean,
+    origin: { ip: string | null; userAgent: string | null },
+  ): Promise<{ granted: boolean }> => {
+    const locale = await deps.store.locale(memberId);
+    if (locale === null) throw new ProblemError('unauthenticated');
+    const version = await deps.privacyVersion(locale);
+    if (!version) throw new ProblemError('dependency_unavailable');
+
+    return deps.store.inTransaction(memberId, async (tx) => {
+      const account = await tx.lockAccount();
+      if (!account) throw new ProblemError('unauthenticated');
+      const current = await tx.currentMarketing();
+      const step = switchStep(wanted, current);
+      if (step === 'none') return { granted: current === 'granted' };
+      if (step === 'grant' && !DEFAULT_MEMBER_STATUSES.includes(account.status)) {
+        throw new ProblemError(statusRefusal(account.status));
+      }
+      const action: ConsentAction = step === 'grant' ? 'granted' : 'withdrawn';
+      await tx.insertConsent({ kind: MARKETING_CONSENT_KIND, action, version, ...origin });
+      return { granted: action === 'granted' };
+    });
+  };
+
+  return { read, setSensitive, setMarketing };
 };
 
 export type MemberConsents = ReturnType<typeof createMemberConsents>;

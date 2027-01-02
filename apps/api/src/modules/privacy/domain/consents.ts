@@ -15,6 +15,9 @@ export { SENSITIVE_CONSENT_KINDS, type SensitiveConsentKind };
 /** The LG6 screen code recorded on a switch's consent row (GAP-MOD16-25). */
 export const SENSITIVE_SCREEN_CODE = 'LG6';
 
+/** The kind LG6's marketing switch writes (P-1485, GAP-MOD16-73); it opens no erasure. */
+export const MARKETING_CONSENT_KIND = 'marketing';
+
 /** `privacy_request_t` value a withdrawal opens (rule 10). */
 export const ERASE_SENSITIVE_REQUEST = 'erase_sensitive';
 

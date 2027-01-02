@@ -124,6 +124,25 @@ export const SensitiveConsentsSchema = z
   .strict()
   .openapi('SensitiveConsents');
 
+/** `PUT /v1/me/privacy/marketing` (P-1485, GAP-MOD16-73): LG6's marketing switch. */
+export const MarketingConsentRequestSchema = z
+  .object({
+    marketing: z
+      .boolean()
+      .openapi({ description: '`true` grants the marketing consent, `false` withdraws it.' }),
+  })
+  .strict()
+  .openapi('MarketingConsentRequest', {
+    description: 'LG6 marketing switch. A switch already in the state asked writes nothing.',
+  });
+
+export const MarketingConsentSchema = z
+  .object({
+    granted: z.boolean().openapi({ description: 'The newest `marketing` row is a grant.' }),
+  })
+  .strict()
+  .openapi('MarketingConsent');
+
 // ---- A36 Consents (admin) -------------------------------------------------------------------
 
 export const AdminPrivacyConsentsQuerySchema = z

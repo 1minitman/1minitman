@@ -2,6 +2,8 @@ import { createRoute } from '@hono/zod-openapi';
 import {
   AdminPrivacyConsentsQuerySchema,
   AdminPrivacyConsentsSchema,
+  MarketingConsentRequestSchema,
+  MarketingConsentSchema,
   MyConsentsQuerySchema,
   MyConsentsSchema,
   SensitiveConsentsRequestSchema,
@@ -12,7 +14,11 @@ import {
   ADMIN_SESSION_PROBLEMS,
   ADMIN_SESSION_SECURITY,
 } from './admin';
-import { memberGuardProblems } from './member-guard';
+import {
+  DEFAULT_MEMBER_STATUSES,
+  MARKETING_CONSENT_MEMBER_STATUSES,
+  memberGuardProblems,
+} from './member-guard';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
 
 // The consent ledger read side and sensitive-data withdrawal (MOD-16-API-02; MOD-16 plan §4.1,
@@ -65,6 +71,35 @@ export const sensitiveConsentsRoute = createRoute({
   responses: {
     ...problemResponses('validation', ...memberGuardProblems()),
     200: { description: 'The state of both kinds.', content: json(SensitiveConsentsSchema) },
+  },
+});
+
+export const marketingConsentRoute = createRoute({
+  ...member,
+  method: 'put',
+  path: '/me/privacy/marketing',
+  summary: 'Grant or withdraw the marketing consent (LG6)',
+  description:
+    'P-1485 (GAP-MOD16-73). `false` withdraws: a `withdrawn` row, for any signed-in member ' +
+    '(a suspended, banned or deletion-pending account too); a marketing message not yet sent is ' +
+    'then held at delivery (P-1487). `true` grants: a `granted` row, for an active or restricted ' +
+    'member only; any other status gets the answer the default member guard gives it. The row ' +
+    'takes the Privacy Policy version served to the member and screen `LG6`. A switch already in ' +
+    'the state asked writes nothing. Answers with the state.',
+  request: {
+    body: {
+      content: { 'application/json': { schema: MarketingConsentRequestSchema } },
+      required: true,
+    },
+  },
+  responses: {
+    ...problemResponses(
+      'validation',
+      ...memberGuardProblems(MARKETING_CONSENT_MEMBER_STATUSES),
+      // A grant refuses what the default guard refuses.
+      ...memberGuardProblems(DEFAULT_MEMBER_STATUSES),
+    ),
+    200: { description: 'The marketing consent state.', content: json(MarketingConsentSchema) },
   },
 });
 

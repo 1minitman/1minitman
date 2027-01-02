@@ -134,12 +134,12 @@ describe.skipIf(!ready)('consents and sensitive withdrawal on PostgreSQL (MOD-16
     return { adminId, sessionId: issued.sessionId, cookie };
   };
 
-  const addMember = async () => {
+  const addMember = async (status = 'active') => {
     const [row] = (await database.db.execute(sql`
       INSERT INTO users (email, first_name, status, onboarding_step, onboarding_completed_at,
                          locale, country)
-      VALUES (${`consents.${run}.${users.length}@example.test`}, 'Ada', 'active', 10, now(),
-              'en', 'NG')
+      VALUES (${`consents.${run}.${users.length}@example.test`}, 'Ada',
+              ${status}::account_status_t, 10, now(), 'en', 'NG')
       RETURNING id::text AS id`)) as unknown as { id: string }[];
     users.push(row!.id);
     return row!.id;
@@ -339,6 +339,97 @@ describe.skipIf(!ready)('consents and sensitive withdrawal on PostgreSQL (MOD-16
       ['faith', 'granted', null, ORIGIN.userAgent],
       ['faith', 'withdrawn', null, ORIGIN.userAgent],
     ]);
+  });
+
+  // P-1485 (GAP-MOD16-73): LG6's marketing switch, behind the real guard with the account's real
+  // status. A withdrawal is never refused by status; a grant needs active or restricted.
+  test('P-1485: PUT /me/privacy/marketing grants and withdraws; a suspended member withdraws but cannot grant', async () => {
+    const routesFor = (id: string) => {
+      const routes = createRouter().basePath('/v1');
+      routes.use('*', requestContext(createLogger('error')));
+      routes.onError(errorHandler);
+      routes.notFound(notFoundHandler);
+      mountMemberConsentRoutes(routes, {
+        guards: createMemberGuards({
+          tokens: {
+            verify: () =>
+              Promise.resolve({
+                memberId: id,
+                sessionId: crypto.randomUUID(),
+                clientKind: 'app' as const,
+              }),
+          },
+          denyList: { isDenied: () => Promise.resolve(false) },
+          recentAuth: { isRecent: () => Promise.resolve(true) },
+          accountStatus: {
+            statusOf: async () => {
+              const [row] = (await database.db.execute(
+                sql`SELECT status::text AS status FROM users WHERE id = ${id}::uuid`,
+              )) as unknown as { status: 'active' | 'suspended' }[];
+              return row?.status ?? null;
+            },
+          },
+        }),
+        consents,
+      });
+      return (marketing: unknown) =>
+        routes.request('/v1/me/privacy/marketing', {
+          method: 'PUT',
+          headers: {
+            authorization: 'Bearer good',
+            'content-type': 'application/json',
+            'user-agent': ORIGIN.userAgent,
+            'cf-connecting-ip': ORIGIN.ip,
+          },
+          body: JSON.stringify({ marketing }),
+        });
+    };
+    const current = async (id: string) =>
+      (
+        (await database.db.execute(sql`
+          SELECT action::text AS action FROM v_current_consents
+           WHERE user_id = ${id}::uuid AND kind = 'marketing'`)) as unknown as {
+          action: string;
+        }[]
+      ).map((r) => r.action);
+
+    // An active member: grant, the same grant again (nothing written), withdraw.
+    const active = await addMember();
+    const put = routesFor(active);
+    for (const [wanted, granted] of [
+      [true, true],
+      [true, true],
+      [false, false],
+    ] as const) {
+      const res = await put(wanted);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ granted });
+    }
+    const rows = await ledger(active);
+    expect(rows.map((r) => [r.kind, r.action, r.screen_code, r.ip, r.user_agent])).toEqual([
+      ['marketing', 'granted', 'LG6', ORIGIN.ip, ORIGIN.userAgent],
+      ['marketing', 'withdrawn', 'LG6', ORIGIN.ip, ORIGIN.userAgent],
+    ]);
+    for (const row of rows) expect(row.version as string).toMatch(TWO_PART);
+    expect(await current(active)).toEqual(['withdrawn']);
+    expect((await put('yes')).status).toBe(422);
+
+    // A member granted while active, then suspended: the withdrawal goes through, a grant is 403.
+    const held = await addMember();
+    expect((await routesFor(held)(true)).status).toBe(200);
+    await database.db.execute(sql`UPDATE users SET status = 'suspended' WHERE id = ${held}::uuid`);
+    const suspended = routesFor(held);
+    const out = await suspended(false);
+    expect(out.status).toBe(200);
+    expect(await out.json()).toEqual({ granted: false });
+    expect(await current(held)).toEqual(['withdrawn']);
+    const into = await suspended(true);
+    expect(into.status).toBe(403);
+    expect(((await into.json()) as { reason: string }).reason).toBe('suspended');
+    expect((await ledger(held)).map((r) => r.action)).toEqual(['granted', 'withdrawn']);
+    // Withdrawn already: a suspended member's repeat writes nothing and is not refused.
+    expect((await suspended(false)).status).toBe(200);
+    expect((await ledger(held)).map((r) => r.action)).toEqual(['granted', 'withdrawn']);
   });
 
   test('rule 10: a repeated switch writes nothing; a second withdrawal reuses the open request; a new grant keeps it', async () => {

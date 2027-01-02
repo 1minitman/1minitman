@@ -85,6 +85,14 @@ export const SIGNED_IN_MEMBER_STATUSES: readonly AccountStatus[] = [
 ];
 
 /**
+ * `PUT /v1/me/privacy/marketing` (P-1485, GAP-MOD16-73): every signed-in status, so a withdrawal
+ * is never refused by the account's status (coordinator, 2 Jan 2027). A grant still needs an
+ * active or restricted account; the route refuses the others with the guard's own answer.
+ */
+export const MARKETING_CONSENT_MEMBER_STATUSES: readonly AccountStatus[] =
+  SIGNED_IN_MEMBER_STATUSES;
+
+/**
  * `POST /v1/me/deletion` (MOD-16-API-04, P-0624): the two statuses that may ask, and the ones whose
  * request the database answers instead of the guard. A suspended or banned account gets
  * `deletion_state` and uses the privacy request route, which respects legal holds (coordinator
