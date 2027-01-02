@@ -357,3 +357,46 @@ export const answerDataRequests = (console: FakeConsole) => {
     },
   }));
 };
+
+/**
+ * The consents tab (P-1453, ruling R6): a location consent granted then withdrawn, as the member's
+ * own routes write it; address and user agent masked as the API sends them.
+ */
+export const answerConsents = (console: FakeConsole) => {
+  const when = (minutes: number) => new Date(Date.parse(at) - minutes * 60_000).toISOString();
+  console.answer(`GET /admin/v1/members/${M360}/consents`, () => ({
+    status: 200,
+    json: {
+      tab: 'consents',
+      sections: {
+        current: page([
+          { kind: 'location', action: 'withdrawn', version: '1.0', document: null, created_at: at },
+        ]),
+        history: page(
+          (['withdrawn', 'granted'] as const).map((action, n) => ({
+            id: `0191a2b3-c4d5-7e6f-8a9b-c0c5e000000${n + 1}`,
+            kind: 'location',
+            action,
+            version: '1.0',
+            document: null,
+            screen_code: 'C6',
+            ip: '102.89.*.*',
+            user_agent: 'Mozilla/5.0 (…)',
+            created_at: when(n * 60),
+          })),
+        ),
+      },
+    },
+  }));
+};
+
+/** The data-requests tab with nothing in it (P-1453): every section empty. */
+export const answerNoDataRequests = (console: FakeConsole) => {
+  console.answer(`GET /admin/v1/members/${M360}/data-requests`, () => ({
+    status: 200,
+    json: {
+      tab: 'data-requests',
+      sections: { exports: page([]), deletions: page([]), privacy_requests: page([]) },
+    },
+  }));
+};
