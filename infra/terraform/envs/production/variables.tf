@@ -212,3 +212,9 @@ variable "site_maintenance_paths" {
     error_message = "Each path starts with /, has * at the end only, and maps to a form name in lower case (letters, digits, _)."
   }
 }
+
+variable "quarantine_upload_origins" {
+  description = "Browser origins allowed to PUT privacy-request evidence to the quarantine bucket (P-1480): the production console's origin, set by the owner at launch. Empty: no CORS rule."
+  type        = list(string)
+  default     = []
+}
