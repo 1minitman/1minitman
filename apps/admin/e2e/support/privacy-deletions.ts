@@ -1,9 +1,10 @@
-import type { FakeConsole } from './console-api';
+import { problem, type FakeConsole } from './console-api';
 
 // A36's Deletions tab (P-1418) on the fake API: made-up `account_deletions` rows as
 // `GET /admin/v1/privacy/deletions` answers them (P-1406's `objects_pending`, the hold state, the
 // LH reference only for an admin who also holds `privacy.legal_holds`). Filtered by `status`;
-// unfiltered, the first page has three rows and `next_cursor` "page-2".
+// unfiltered, the first page has three rows and `next_cursor` "page-2". "Erase now" (P-1445):
+// `ERASABLE` needs a step-up and is then accepted; `REFUSED` is 409 `illegal_state`.
 
 export const ERASING_MEMBER = '0191a2b3-c4d5-7e6f-8a9b-de1e00000001';
 
@@ -45,7 +46,14 @@ export const DELETIONS: Row[] = [
   }),
   row(4, { status: 'cancelled', cancelled_at: at(5), source: 'admin_duplicate' }),
   row(5, { status: 'failed', source: 'admin_erase' }),
+  row(6, { has_legal_hold: true }),
 ];
+
+/** Scheduled, no hold: "Erase now" asks for a step-up, then is accepted (202). */
+export const ERASABLE = '0191a2b3-c4d5-7e6f-8a9b-de1e00000003';
+/** Failed, no hold: "Erase now" is refused with 409 `illegal_state` (onboarding, say). */
+export const REFUSED = '0191a2b3-c4d5-7e6f-8a9b-de1e00000005';
+export const ERASE_APPROVAL = '0191a2b3-c4d5-7e6f-8a9b-de1a00000001';
 
 export const answerDeletions = (console: FakeConsole) => {
   console.answer('GET /admin/v1/privacy/deletions', (_body, state, _path, query) => {
@@ -67,4 +75,22 @@ export const answerDeletions = (console: FakeConsole) => {
       },
     };
   });
+};
+
+export const answerEraseNow = (console: FakeConsole) => {
+  console.answer(`POST /admin/v1/privacy/deletions/${ERASABLE}/erase-now`, (_body, state) =>
+    state.calls.some((call) => call.path === '/admin/v1/auth/step-up')
+      ? {
+          status: 202,
+          json: {
+            approval_id: ERASE_APPROVAL,
+            status: 'pending',
+            expires_at: new Date(Date.now() + 72 * 3_600_000).toISOString(),
+          },
+        }
+      : problem(403, 'reauth_required', { permission: 'users.erase' }),
+  );
+  console.answer(`POST /admin/v1/privacy/deletions/${REFUSED}/erase-now`, () =>
+    problem(409, 'illegal_state'),
+  );
 };
