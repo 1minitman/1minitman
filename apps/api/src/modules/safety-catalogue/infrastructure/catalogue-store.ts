@@ -74,7 +74,7 @@ const unknownKey = (path: string): FieldProblem => ({
 // ---- Reason codes ------------------------------------------------------------------------------
 
 const REASON_COLUMNS = sql`code, category, label_key, member_message_key, is_permanent, is_active,
-  sort::int AS sort`;
+  sort::int AS sort, member_warning_key`;
 
 const lockReason = async (tx: Tx, code: string | null): Promise<ReasonRow | undefined> => {
   if (!code) return undefined;
@@ -113,6 +113,15 @@ const reasonProblems = async (
   ) {
     return field(unknownKey('member_message_key'));
   }
+  // P-1483 (TRX-1258): the warning text, checked as the member text is.
+  const warning = change.member_warning_key;
+  if (
+    warning !== null &&
+    warning !== stored?.member_warning_key &&
+    !(await knownKey(tx, warning))
+  ) {
+    return field(unknownKey('member_warning_key'));
+  }
   if (stored?.is_active && !change.is_active) {
     const [used] = await tx.execute<{ count: number }>(sql`
       SELECT count(*)::int AS count FROM admin_macros
@@ -129,8 +138,14 @@ const reasonProblems = async (
   return null;
 };
 
-type ReasonCreateChange = Omit<ReasonChange, 'is_active' | 'member_message_key'> &
-  ApprovalFields & { member_message_key?: string | undefined };
+type ReasonCreateChange = Omit<
+  ReasonChange,
+  'is_active' | 'member_message_key' | 'member_warning_key'
+> &
+  ApprovalFields & {
+    member_message_key?: string | undefined;
+    member_warning_key?: string | undefined;
+  };
 
 /** A new sanction reason code, once a second admin approves it (GAP-MOD09-72). */
 export const reasonCreateExecutor: ApprovalExecutor<ReasonCreateChange> = {
@@ -150,15 +165,21 @@ export const reasonCreateExecutor: ApprovalExecutor<ReasonCreateChange> = {
   check: (tx, _targetId, change) =>
     reasonProblems(
       tx,
-      { ...change, member_message_key: change.member_message_key ?? null, is_active: true },
+      {
+        ...change,
+        member_message_key: change.member_message_key ?? null,
+        member_warning_key: change.member_warning_key ?? null,
+        is_active: true,
+      },
       null,
     ),
   async execute(tx, { change }) {
     await tx.execute(sql`
       INSERT INTO decision_reasons (domain, code, category, label_key, member_message_key,
-                                    is_permanent, sort)
+                                    is_permanent, sort, member_warning_key)
       VALUES ('sanction', ${change.code}, ${change.category}, ${change.label_key},
-              ${change.member_message_key ?? null}, ${change.is_permanent}, ${change.sort})`);
+              ${change.member_message_key ?? null}, ${change.is_permanent}, ${change.sort},
+              ${change.member_warning_key ?? null})`);
     return {
       before: {},
       after: { code: change.code, category: change.category, is_permanent: change.is_permanent },
@@ -208,7 +229,7 @@ export const reasonUpdateExecutor: ApprovalExecutor<ReasonUpdateChange> = {
       UPDATE decision_reasons
          SET category = ${next.category}, label_key = ${next.label_key},
              member_message_key = ${next.member_message_key}, is_active = ${next.is_active},
-             sort = ${next.sort}
+             sort = ${next.sort}, member_warning_key = ${next.member_warning_key}
        WHERE domain = 'sanction' AND code = ${stored.code}`);
     return {
       before: { category: stored.category, is_active: stored.is_active, sort: stored.sort },

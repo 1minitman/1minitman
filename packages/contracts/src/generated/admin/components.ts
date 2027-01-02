@@ -10160,6 +10160,7 @@ export interface components {
             is_permanent: boolean;
             is_active: boolean;
             sort: number;
+            member_warning_key: string | null;
             etag: string;
             /** Format: uuid */
             pending_approval_id: string | null;
@@ -10170,6 +10171,7 @@ export interface components {
             category: "minor" | "fake" | "harass" | "photos" | "money" | "offline" | "contact_details" | "other" | "abuse_rule" | "chargeback" | "ban_evasion";
             label_key: string;
             member_message_key?: string;
+            member_warning_key?: string;
             /** @default false */
             is_permanent: boolean;
             /** @default 0 */
@@ -10181,6 +10183,7 @@ export interface components {
             category?: "minor" | "fake" | "harass" | "photos" | "money" | "offline" | "contact_details" | "other" | "abuse_rule" | "chargeback" | "ban_evasion";
             label_key?: string;
             member_message_key?: string | null;
+            member_warning_key?: string | null;
             is_active?: boolean;
             sort?: number;
             reason: string;
