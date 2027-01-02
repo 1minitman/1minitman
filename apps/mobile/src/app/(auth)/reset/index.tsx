@@ -20,7 +20,8 @@ import { useSignInStore } from '@/stores/sign-in';
  * (rule 4), so R2 opens whether or not the address has an account. The board's note about Google
  * and Apple waits for those buttons (MOD-03-MOB-04; GAP-MOD03-98). A reset that ended at R3 (a
  * spent token) comes back here with its reason. P-1447: the screen makes room for the keyboard,
- * so Send code stays above it, and Return in the e-mail field sends the code.
+ * so Send code stays above it, and Return in the e-mail field sends the code once there is an
+ * address, as Send code does (P-1468).
  */
 export default function ResetStart() {
   const t = useTranslate();
@@ -81,7 +82,7 @@ export default function ResetStart() {
               autoCapitalize="none"
               autoCorrect={false}
               returnKeyType="send"
-              onSubmitEditing={() => void send()}
+              onSubmitEditing={() => (email.trim() ? void send() : undefined)}
               testID="reset.email"
             />
           </View>

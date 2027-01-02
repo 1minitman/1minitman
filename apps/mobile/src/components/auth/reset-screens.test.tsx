@@ -114,6 +114,16 @@ describe('R1 reset your password', () => {
     expect(mockRouter.push).toHaveBeenCalledWith('/reset/code');
   });
 
+  it('Return with no address sends nothing, as Send code is off then (P-1468)', async () => {
+    useSignInStore.getState().setEmail('');
+    await render(<ResetStart />);
+    const field = screen.getByTestId('reset.email');
+    await fireEvent.changeText(field, '   ');
+    await fireEvent(field, 'submitEditing');
+    expect(calls.startReset).not.toHaveBeenCalled();
+    expect(mockRouter.push).not.toHaveBeenCalled();
+  });
+
   it('a refusal is an assertive alert; back returns to sign in', async () => {
     calls.startReset.mockRejectedValue(refusal('cooldown', { status: 429 }));
     await render(<ResetStart />);
