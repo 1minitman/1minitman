@@ -18,6 +18,8 @@ import {
   type SafetyBriefingAck,
 } from '@/lib/upgrade';
 import { usePreferencesStore } from '@/stores/preferences';
+import { FlowError } from '@/components/upgrade/flow-error';
+import { useUpgradeFlow } from '@/lib/upgrade-flow';
 
 const dateOf = (iso: string, locale: string) =>
   new Intl.DateTimeFormat(dateLocale(locale), {
@@ -46,6 +48,8 @@ export default function SafetyBriefing() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [stored, setStored] = useState<SafetyBriefingAck | null>(null);
+  // P-1435: in the Gold flow, Continue after the acknowledgement goes on to the next step not done.
+  const flow = useUpgradeFlow('safety_briefing');
   const card = BRIEFING_CARDS[index] ?? BRIEFING_CARDS[0];
   const ready = allCardsViewed(viewed);
 
@@ -85,7 +89,7 @@ export default function SafetyBriefing() {
             <Button
               label={t('upgrade.continue')}
               testID="gd3.close"
-              onPress={() => router.back()}
+              onPress={() => void flow.goOn()}
             />
           </View>
         ) : (
@@ -135,6 +139,7 @@ export default function SafetyBriefing() {
               </Text>
             )}
             {error ? <ErrorText testID="gd3.error">{error}</ErrorText> : null}
+            <FlowError failed={flow.failed} retry={flow.retry} />
             <Button
               label={t('upgrade.gd3.confirm')}
               testID="gd3.confirm"
