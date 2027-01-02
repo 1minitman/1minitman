@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { TextInput } from 'react-native';
 import { useConfigStore } from '@/lib/config';
 import { CONFIG } from '@/lib/config.test-support';
 import { saveStep } from '@/lib/sign-up/calls';
@@ -72,6 +73,20 @@ describe('E5 · Create a password', () => {
     expect(screen.getByLabelText('Password').props.secureTextEntry).toBe(false);
     expect(screen.getByLabelText('Confirm password').props.secureTextEntry).toBe(false);
     expect(screen.getByRole('button', { name: 'Hide passwords' })).toHaveTextContent('Hide');
+  });
+
+  it('"next" on the password moves to the confirmation and submits nothing (P-1447)', async () => {
+    const focus = jest.spyOn(TextInput.prototype, 'focus');
+    await render(<PasswordScreen />);
+    const first = screen.getByTestId('signUpPassword.input');
+    expect(first).toHaveProp('returnKeyType', 'next');
+    expect(first).toHaveProp('submitBehavior', 'submit');
+    await typePassword('Abcdef1!');
+    await fireEvent(first, 'submitEditing');
+    expect(focus).toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    expect(screen.getByTestId('signUpPassword.confirm')).toHaveProp('returnKeyType', 'done');
+    focus.mockRestore();
   });
 
   it('mismatch: says so inline as soon as the confirmation differs', async () => {

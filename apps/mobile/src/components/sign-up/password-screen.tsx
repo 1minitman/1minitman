@@ -3,8 +3,8 @@ import { size } from '@1minitman/tokens';
 import { Button, Text, TextField, useThemeColor } from '@1minitman/ui-native';
 import Feather from '@expo/vector-icons/Feather';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { View } from 'react-native';
+import { useRef, useState, type ComponentRef } from 'react';
+import { View, type TextInput } from 'react-native';
 import { useConfig } from '@/lib/config';
 import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
@@ -75,6 +75,8 @@ export const PasswordScreen = () => {
   const [tried, setTried] = useState(false);
   const mismatch = (confirm !== '' || tried) && confirm !== password;
 
+  // P-1447: "next" on the password moves to the confirmation, as in any two-field form.
+  const confirmField = useRef<ComponentRef<typeof TextInput>>(null);
   const submit = async () => {
     tap();
     if (password === '') {
@@ -153,6 +155,9 @@ export const PasswordScreen = () => {
           textContentType="newPassword"
           autoCapitalize="none"
           autoCorrect={false}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => confirmField.current?.focus()}
           nativeID="su-password"
           testID="signUpPassword.input"
         />
@@ -200,6 +205,7 @@ export const PasswordScreen = () => {
           autoCorrect={false}
           returnKeyType="done"
           onSubmitEditing={() => void submit()}
+          ref={confirmField}
           nativeID="su-confirm"
           testID="signUpPassword.confirm"
         />

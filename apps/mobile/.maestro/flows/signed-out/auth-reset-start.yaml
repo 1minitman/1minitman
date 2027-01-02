@@ -34,14 +34,9 @@ tags:
     id: 'reset.email'
 - eraseText: 80
 - inputText: ${EMAIL}
-# Android's keyboard covers Send code: closed there (hideKeyboard is reliable on Android only).
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - hideKeyboard
-- tapOn:
-    id: 'reset.sendCode'
+# P-1447: Return in the e-mail field sends the code (R1 now keeps Send code above the keyboard
+# too), so no tap on a button the keyboard may cover.
+- pressKey: Enter
 - extendedWaitUntil:
     visible:
       id: 'resetCode'

@@ -1,8 +1,10 @@
 import { Button, Text, TextField } from '@1minitman/ui-native';
 import { useRouter, type Href } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { useState, useRef, type ComponentRef } from 'react';
+import { Pressable, View, type TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ProviderSheet, useProviderSignIn } from '@/components/auth/provider-sign-in';
 import { ErrorText } from '@/components/feedback';
@@ -46,6 +48,8 @@ export default function SignIn() {
   // Google and Apple (MOD-03-MOB-04): S1 while the provider's sheet is open, then S2, S1·E, L2 or L4.
   const provider = useProviderSignIn();
 
+  // P-1447: Return moves from one field to the next, then signs in when both are filled.
+  const passwordField = useRef<ComponentRef<typeof TextInput>>(null);
   const submit = async () => {
     if (busy || wait.waiting) return;
     setBusy(true);
@@ -99,169 +103,180 @@ export default function SignIn() {
 
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="signIn">
-      <ScrollView contentContainerClassName="grow px-4 pb-4" keyboardShouldPersistTaps="handled">
-        <AuthHeader onBack={router.canGoBack() ? () => router.back() : null} />
-        <View className="mt-6 gap-2">
-          <Text variant="h1" accessibilityRole="header">
-            {t('auth.signIn.title')}
-          </Text>
-          <Text muted>{t('auth.signIn.subtitle')}</Text>
-        </View>
+      <KeyboardSafe>
+        <KeyboardScrollView
+          contentContainerClassName="grow px-4 pb-4"
+          keyboardShouldPersistTaps="handled"
+        >
+          <AuthHeader onBack={router.canGoBack() ? () => router.back() : null} />
+          <View className="mt-6 gap-2">
+            <Text variant="h1" accessibilityRole="header">
+              {t('auth.signIn.title')}
+            </Text>
+            <Text muted>{t('auth.signIn.subtitle')}</Text>
+          </View>
 
-        <View className="mt-8 gap-5">
-          <TextField
-            label={t('auth.signIn.email')}
-            value={email}
-            onChangeText={(value) => {
-              setEmail(value);
-              setRefused(null);
-            }}
-            error={fieldErrorText(t, refused, 'email', t('auth.signIn.email'))}
-            autoComplete="email"
-            textContentType="emailAddress"
-            keyboardType="email-address"
-            autoCapitalize="none"
-            testID="signIn.email"
-          />
-          <View className="gap-2">
+          <View className="mt-8 gap-5">
             <TextField
-              label={t('auth.signIn.password')}
-              value={password}
+              label={t('auth.signIn.email')}
+              value={email}
               onChangeText={(value) => {
-                setPassword(value);
-                setWrong(false);
+                setEmail(value);
                 setRefused(null);
               }}
-              secure
-              toggle={toggle}
-              revealed={revealed}
-              onRevealedChange={setRevealed}
-              autoComplete="current-password"
-              textContentType="password"
-              error={
-                wrong
-                  ? t('auth.signIn.wrongPassword')
-                  : fieldErrorText(t, refused, 'password', t('auth.signIn.password'))
-              }
-              testID="signIn.password"
+              error={fieldErrorText(t, refused, 'email', t('auth.signIn.email'))}
+              autoComplete="email"
+              textContentType="emailAddress"
+              keyboardType="email-address"
+              autoCapitalize="none"
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => passwordField.current?.focus()}
+              testID="signIn.email"
             />
-            {forgot && !wrong ? (
-              <Pressable
-                accessibilityRole="link"
-                testID="signIn.forgot"
+            <View className="gap-2">
+              <TextField
+                label={t('auth.signIn.password')}
+                value={password}
+                onChangeText={(value) => {
+                  setPassword(value);
+                  setWrong(false);
+                  setRefused(null);
+                }}
+                secure
+                toggle={toggle}
+                revealed={revealed}
+                onRevealedChange={setRevealed}
+                autoComplete="current-password"
+                textContentType="password"
+                error={
+                  wrong
+                    ? t('auth.signIn.wrongPassword')
+                    : fieldErrorText(t, refused, 'password', t('auth.signIn.password'))
+                }
+                ref={passwordField}
+                returnKeyType="go"
+                onSubmitEditing={() => (email.trim() && password ? void submit() : undefined)}
+                testID="signIn.password"
+              />
+              {forgot && !wrong ? (
+                <Pressable
+                  accessibilityRole="link"
+                  testID="signIn.forgot"
+                  onPress={() => go(forgot)}
+                  className="min-h-touch justify-center"
+                >
+                  <Text variant="body-sm" className="font-title underline">
+                    {t('auth.signIn.forgot')}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+
+          {failure || provider.failure || store.signInNotice ? (
+            <View className="mt-4">
+              {/* P-1028 (TRX-804) M5: why a sign-in started again here, until the next try. */}
+              <ErrorText testID="signIn.error">
+                {failure ?? provider.failure ?? store.signInNotice ?? ''}
+              </ErrorText>
+            </View>
+          ) : null}
+
+          <View className="mt-7 gap-3">
+            <Button
+              label={t('auth.signIn.submit')}
+              testID="signIn.submit"
+              disabled={busy || wait.waiting || !email.trim() || !password}
+              onPress={() => void submit()}
+            />
+            {wrong && forgot ? (
+              <Button
+                label={t('auth.signIn.resetPassword')}
+                variant="secondary"
+                testID="signIn.reset"
                 onPress={() => go(forgot)}
-                className="min-h-touch justify-center"
-              >
-                <Text variant="body-sm" className="font-title underline">
-                  {t('auth.signIn.forgot')}
+              />
+            ) : null}
+            {!wrong && (phone || google || apple) ? (
+              <>
+                <Text
+                  variant="label"
+                  className="mt-1 text-center text-fg-3"
+                  accessibilityElementsHidden
+                >
+                  {t('auth.signIn.orWith')}
                 </Text>
-              </Pressable>
+                {phone ? (
+                  <Button
+                    label={t('auth.signIn.phone')}
+                    variant="secondary"
+                    testID="signIn.phone"
+                    onPress={() => go(phone)}
+                  />
+                ) : null}
+                <View className="flex-row gap-2">
+                  {google ? (
+                    <View className="flex-1">
+                      <Button
+                        label={t('auth.provider.google')}
+                        variant="secondary"
+                        testID="signIn.google"
+                        disabled={provider.waiting}
+                        onPress={() => void provider.start('google')}
+                      />
+                    </View>
+                  ) : null}
+                  {apple ? (
+                    <View className="flex-1">
+                      <Button
+                        label={t('auth.provider.apple')}
+                        variant="secondary"
+                        testID="signIn.apple"
+                        disabled={provider.waiting}
+                        onPress={() => void provider.start('apple')}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+                <Text variant="caption" className="text-center text-fg-3">
+                  {t('auth.signIn.providersNote')}
+                </Text>
+              </>
             ) : null}
           </View>
-        </View>
 
-        {failure || provider.failure || store.signInNotice ? (
-          <View className="mt-4">
-            {/* P-1028 (TRX-804) M5: why a sign-in started again here, until the next try. */}
-            <ErrorText testID="signIn.error">
-              {failure ?? provider.failure ?? store.signInNotice ?? ''}
-            </ErrorText>
-          </View>
-        ) : null}
-
-        <View className="mt-7 gap-3">
-          <Button
-            label={t('auth.signIn.submit')}
-            testID="signIn.submit"
-            disabled={busy || wait.waiting || !email.trim() || !password}
-            onPress={() => void submit()}
-          />
-          {wrong && forgot ? (
-            <Button
-              label={t('auth.signIn.resetPassword')}
-              variant="secondary"
-              testID="signIn.reset"
-              onPress={() => go(forgot)}
-            />
-          ) : null}
-          {!wrong && (phone || google || apple) ? (
-            <>
+          <View className="flex-1" />
+          {wrong && (google || apple) ? (
+            <Text variant="body-sm" muted className="mt-6 text-center">
+              {t('auth.signIn.providerInstead')}{' '}
               <Text
-                variant="label"
-                className="mt-1 text-center text-fg-3"
-                accessibilityElementsHidden
+                variant="body-sm"
+                accessibilityRole="link"
+                className="font-title underline"
+                testID="signIn.useProvider"
+                onPress={() => setWrong(false)}
               >
-                {t('auth.signIn.orWith')}
+                {t('auth.signIn.useThatInstead')}
               </Text>
-              {phone ? (
-                <Button
-                  label={t('auth.signIn.phone')}
-                  variant="secondary"
-                  testID="signIn.phone"
-                  onPress={() => go(phone)}
-                />
-              ) : null}
-              <View className="flex-row gap-2">
-                {google ? (
-                  <View className="flex-1">
-                    <Button
-                      label={t('auth.provider.google')}
-                      variant="secondary"
-                      testID="signIn.google"
-                      disabled={provider.waiting}
-                      onPress={() => void provider.start('google')}
-                    />
-                  </View>
-                ) : null}
-                {apple ? (
-                  <View className="flex-1">
-                    <Button
-                      label={t('auth.provider.apple')}
-                      variant="secondary"
-                      testID="signIn.apple"
-                      disabled={provider.waiting}
-                      onPress={() => void provider.start('apple')}
-                    />
-                  </View>
-                ) : null}
-              </View>
-              <Text variant="caption" className="text-center text-fg-3">
-                {t('auth.signIn.providersNote')}
-              </Text>
-            </>
+            </Text>
           ) : null}
-        </View>
-
-        <View className="flex-1" />
-        {wrong && (google || apple) ? (
-          <Text variant="body-sm" muted className="mt-6 text-center">
-            {t('auth.signIn.providerInstead')}{' '}
-            <Text
-              variant="body-sm"
-              accessibilityRole="link"
-              className="font-title underline"
-              testID="signIn.useProvider"
-              onPress={() => setWrong(false)}
-            >
-              {t('auth.signIn.useThatInstead')}
+          {!wrong && signUp ? (
+            <Text variant="body-sm" muted className="mt-6 text-center">
+              {t('auth.signIn.newMember')}{' '}
+              <Text
+                variant="body-sm"
+                accessibilityRole="link"
+                className="font-title underline"
+                testID="signIn.createAccount"
+                onPress={() => go(signUp)}
+              >
+                {t('auth.signIn.createAccount')}
+              </Text>
             </Text>
-          </Text>
-        ) : null}
-        {!wrong && signUp ? (
-          <Text variant="body-sm" muted className="mt-6 text-center">
-            {t('auth.signIn.newMember')}{' '}
-            <Text
-              variant="body-sm"
-              accessibilityRole="link"
-              className="font-title underline"
-              testID="signIn.createAccount"
-              onPress={() => go(signUp)}
-            >
-              {t('auth.signIn.createAccount')}
-            </Text>
-          </Text>
-        ) : null}
-      </ScrollView>
+          ) : null}
+        </KeyboardScrollView>
+      </KeyboardSafe>
       <ProviderSheet provider={provider.pending} onCancel={provider.cancel} />
     </SafeAreaView>
   );

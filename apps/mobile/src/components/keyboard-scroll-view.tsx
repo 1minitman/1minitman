@@ -1,4 +1,12 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  type ComponentRef,
+  type RefObject,
+} from 'react';
 import {
   Keyboard,
   ScrollView,
@@ -8,6 +16,7 @@ import {
   type NativeSyntheticEvent,
   type ScrollViewInstance,
   type ScrollViewProps,
+  type View,
 } from 'react-native';
 
 import { useReduceMotion } from '@1minitman/ui-native';
@@ -21,6 +30,12 @@ export interface KeyboardScrollViewProps extends ScrollViewProps {
    * only field, as D6 (P-1312).
    */
   toEnd?: boolean;
+  /**
+   * P-1447: a view under the focused field that comes into view with it, such as a form's Save
+   * row (PM8): the window then runs from the field's top to this view's bottom. Unset, or not
+   * mounted, only the field is brought into view.
+   */
+  revealRef?: RefObject<ComponentRef<typeof View> | null>;
 }
 
 /** Where the window is and where the field is, in the scroll content's coordinates. */
@@ -44,7 +59,7 @@ export const scrollTarget = (
  */
 export const KeyboardScrollView = forwardRef<ScrollViewInstance | null, KeyboardScrollViewProps>(
   function KeyboardScrollView(
-    { toEnd = false, onLayout, onScroll, onContentSizeChange, ...props },
+    { toEnd = false, revealRef, onLayout, onScroll, onContentSizeChange, ...props },
     forwarded,
   ) {
     const still = useReduceMotion();
@@ -66,16 +81,25 @@ export const KeyboardScrollView = forwardRef<ScrollViewInstance | null, Keyboard
             view.scrollToEnd({ animated: !still });
             return;
           }
-          const to = scrollTarget(
-            { y, height: h },
-            { offset: offset.current, height: height.current },
+          const move = (span: { y: number; height: number }) => {
+            const to = scrollTarget(span, { offset: offset.current, height: height.current });
+            if (to !== null) view.scrollTo({ y: to, animated: !still });
+          };
+          const below = revealRef?.current;
+          if (!below) {
+            move({ y, height: h });
+            return;
+          }
+          below.measureLayout(
+            inner,
+            (_bx, by, _bw, bh) => move({ y, height: Math.max(h, by + bh - y) }),
+            () => move({ y, height: h }),
           );
-          if (to !== null) view.scrollTo({ y: to, animated: !still });
         },
         // Not inside this scroll view: not ours to move.
         () => undefined,
       );
-    }, [toEnd, still]);
+    }, [toEnd, revealRef, still]);
 
     useEffect(() => {
       const shown = Keyboard.addListener('keyboardDidShow', () => {
@@ -95,6 +119,9 @@ export const KeyboardScrollView = forwardRef<ScrollViewInstance | null, Keyboard
       <ScrollView
         ref={scroller}
         scrollEventThrottle={16}
+        // P-1447: a tap on a button while the keyboard is up presses it; with the default
+        // ('never') the first tap only closed the keyboard, so Save and Send took two taps.
+        keyboardShouldPersistTaps="handled"
         {...props}
         onLayout={(event: LayoutChangeEvent) => {
           height.current = event.nativeEvent.layout.height;
