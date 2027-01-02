@@ -25,11 +25,12 @@ jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 jest.mock('@/lib/auth/session', () => ({ unsignedApi: { GET: jest.fn() } }));
 jest.mock('@/lib/standing', () => ({
   ...jest.requireActual('@/lib/standing'),
-  standingCalls: { read: jest.fn(), appeal: jest.fn() },
+  standingCalls: { read: jest.fn(), appeal: jest.fn(), appealWarning: jest.fn() },
 }));
 
 const read = jest.mocked(standingCalls.read);
 const appeal = jest.mocked(standingCalls.appeal);
+const appealWarning = jest.mocked(standingCalls.appealWarning);
 const RESTRICTED = STANDING({
   status: 'restricted',
   restriction: {
@@ -39,6 +40,8 @@ const RESTRICTED = STANDING({
   },
   actions: ['appeal', 'help'],
 });
+const ACTIVE = (over: Partial<Parameters<typeof STANDING>[0]> = {}) =>
+  STANDING({ status: 'active', restriction: null, appeal: null, actions: ['help'], ...over });
 const withQueries = async (node: React.ReactElement) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
@@ -156,11 +159,125 @@ describe('the restricted banner (P-0715)', () => {
     expect(mockRouter.push).toHaveBeenCalledWith('/account/restricted');
   });
 
-  test('an active member sees no banner and nothing is read', async () => {
+  test('an active member with no warning to appeal sees no banner (P-1437: their status is read)', async () => {
     member('active');
+    read.mockResolvedValue(ACTIVE());
     await withQueries(<RestrictedBanner />);
+    await waitFor(() => expect(read).toHaveBeenCalled());
     expect(screen.queryByTestId('as1.banner')).toBeNull();
+    expect(mockRouter.push).not.toHaveBeenCalled();
+  });
+
+  test('an onboarding member is not read', async () => {
+    member('onboarding');
+    await withQueries(<RestrictedBanner />);
     expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe('warnings (P-1437, GAP-MOD09-03)', () => {
+  const W1 = '0190f0f0-0000-7000-8000-0000000000a1';
+  const W2 = '0190f0f0-0000-7000-8000-0000000000a2';
+  const warning = (over: Record<string, unknown> = {}) => ({
+    id: W1,
+    created_at: '2026-12-20T10:00:00.000Z',
+    message_key: null,
+    appeal: null,
+    can_appeal: true,
+    appeal_until: '2099-01-10T00:00:00.000Z',
+    ...over,
+  });
+
+  test('an active member with a warning: AS1 is about the warning, with the general line and its appeal', async () => {
+    read.mockResolvedValue(ACTIVE({ warnings: [warning()] as never }));
+    appealWarning.mockResolvedValue({ public_ref: 'A-9', status: 'submitted' });
+    await withQueries(<Restricted />);
+    expect(await screen.findByText('A warning on your account')).toBeOnTheScreen();
+    expect(screen.queryByTestId('as1.stage')).toBeNull();
+    expect(screen.getByTestId(`as1.warning.${W1}`)).toHaveTextContent(/Community Guidelines/);
+    await fireEvent.press(screen.getByTestId(`as1.warning.appeal.${W1}`));
+    await fireEvent.changeText(
+      screen.getByTestId(`as1.warning.form.${W1}.text`),
+      'It was a mistake',
+    );
+    await fireEvent.press(screen.getByTestId(`as1.warning.form.${W1}.send`));
+    await waitFor(() =>
+      expect(appealWarning).toHaveBeenCalledWith(W1, 'It was a mistake', expect.any(String)),
+    );
+    expect(await screen.findByTestId(`as1.warning.appealed.${W1}`)).toHaveTextContent(/A-9/);
+  });
+
+  test("a warning never shows the reason's shared key; a warning key it knows, when sent, is shown (P-1483)", async () => {
+    read.mockResolvedValue(
+      ACTIVE({
+        warnings: [
+          warning({ message_key: 'sanction.minor' }),
+          warning({
+            id: W2,
+            message_key: 'sanction.minor',
+            member_warning_key: 'as1.warnings.title',
+          }),
+        ] as never,
+      }),
+    );
+    await withQueries(<Restricted />);
+    expect(await screen.findByTestId(`as1.warning.${W1}`)).toHaveTextContent(
+      /Community Guidelines/,
+    );
+    expect(screen.getByTestId(`as1.warning.${W1}`)).not.toHaveTextContent(
+      /only for people aged 18/,
+    );
+    expect(screen.getByTestId(`as1.warning.${W2}`)).toHaveTextContent(/^Warnings/);
+  });
+
+  test('an appealed warning shows its status; one past its window says so and offers nothing', async () => {
+    read.mockResolvedValue(
+      ACTIVE({
+        warnings: [
+          warning({ appeal: { public_ref: 'A-1', status: 'in_review' }, can_appeal: false }),
+          warning({ id: W2, can_appeal: false, appeal_until: '2026-12-01T00:00:00.000Z' }),
+        ] as never,
+      }),
+    );
+    await withQueries(<Restricted />);
+    expect(await screen.findByTestId(`as1.warning.appealed.${W1}`)).toHaveTextContent(
+      "We're reviewing your appeal (reference A-1).",
+    );
+    expect(screen.getByTestId(`as1.warning.closed.${W2}`)).toBeOnTheScreen();
+    expect(screen.queryByTestId(`as1.warning.appeal.${W2}`)).toBeNull();
+  });
+
+  test('a restricted member with a warning keeps the review and sees the warning too', async () => {
+    read.mockResolvedValue(STANDING({ ...RESTRICTED, warnings: [warning()] as never }));
+    await withQueries(<Restricted />);
+    expect(await screen.findByTestId('as1.stage')).toBeOnTheScreen();
+    expect(screen.getByTestId(`as1.warning.${W1}`)).toBeOnTheScreen();
+  });
+
+  test('the banner shows for a warning to appeal, and AS1 opens once per new warning', async () => {
+    member('active');
+    read.mockResolvedValue(ACTIVE({ warnings: [warning()] as never }));
+    await withQueries(<RestrictedBanner />);
+    expect(await screen.findByTestId('as1.banner')).toHaveTextContent(/You've had a warning/);
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/account/restricted'));
+    expect(mockRouter.push).toHaveBeenCalledTimes(1);
+    await screen.unmount();
+    mockRouter.push.mockClear();
+    await withQueries(<RestrictedBanner />);
+    await screen.findByTestId('as1.banner');
+    expect(mockRouter.push).not.toHaveBeenCalled();
+  });
+
+  test('an appealed warning leaves no banner', async () => {
+    member('active');
+    read.mockResolvedValue(
+      ACTIVE({
+        warnings: [warning({ appeal: { public_ref: 'A-1', status: 'submitted' } })] as never,
+      }),
+    );
+    await withQueries(<RestrictedBanner />);
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    expect(screen.queryByTestId('as1.banner')).toBeNull();
   });
 });
 

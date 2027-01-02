@@ -101,6 +101,20 @@ describe.each(COMMANDS)('$name refusals (P-0928)', (command) => {
     }
   });
 
+  test('P-1437: --warning is refused outside APP_ENV=local too, before any connection', async () => {
+    for (const appEnv of ['staging', 'production', 'test', undefined]) {
+      const { io, out, err } = capture();
+      const source = {
+        ...LOCAL_SOURCE,
+        APP_ENV: appEnv,
+        DATABASE_URL: 'postgres://x@db.invalid/x',
+      };
+      expect(await runDevFixtures(['--warning'], source, io)).toBe(1);
+      expect(out).toEqual([]);
+      expect(err.join('\n')).toContain('this tool runs only with APP_ENV=local');
+    }
+  });
+
   test('any database or Redis URL that is not on this machine: exit 1', async () => {
     const remote = {
       DATABASE_URL: 'postgres://u:p@db.example.com:5432/db',

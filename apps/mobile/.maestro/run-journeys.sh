@@ -60,7 +60,7 @@ if [ ${#JOURNEYS[@]} -eq 0 ]; then
     chat-details group-info discovery-settings profile-more security help states-by-link
     b-grace b-trial b-received b-intro b-article-group b-restricted direct-spec request-accept
     intro-decide es1-empty as6-capped chat-replay chat-unmatch b-suspended
-    a11y a11y-tabs age-blocked account-delete auth-sign-in auth-reset auth-locked restart offline-banner
+    a11y a11y-tabs age-blocked as1-warning account-delete auth-sign-in auth-reset auth-locked restart offline-banner
     offline-banner-retry offline-relaunch offline-start offline-start-settings)
 fi
 
@@ -520,6 +520,18 @@ for journey in "${JOURNEYS[@]}"; do
       unset link
       signed_in=0
       if maestro_run signed-in/age-blocked; then pass age-blocked; else fail age-blocked; fi
+      ;;
+    as1-warning)
+      # P-1437: a member of this run's own with a warning (the ledger is append-only, so never the
+      # shared fixture member), signed in by the session link.
+      link=$(bun --env-file="$ENV_FILE" src/cli/dev-fixtures.ts --member "warn.${TAG}@example.test" \
+        --partner "warn.partner.${TAG}@example.test" --tag "${TAG}w" --warning 2>"$IDS" |
+        grep '^oneminitman://dev-session?rt=' || true)
+      [ -n "$link" ] || { cat "$IDS" >&2; exit 1; }
+      open_link "$link"
+      unset link
+      signed_in=0
+      if maestro_run signed-in/as1-warning; then pass as1-warning; else fail as1-warning; fi
       ;;
     account-delete)
       # P-1433: a member of this run's own (never the shared fixture member), with a password, so
