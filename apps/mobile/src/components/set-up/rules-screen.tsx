@@ -82,10 +82,13 @@ const RuleRow = ({
       }`}
       testID={testID}
     >
+      {/* P-1447: the box has an id of its own, so a test taps the box, never the row's centre,
+          which on the guidelines row is the link. */}
       <View
         className={`h-6 w-6 items-center justify-center rounded-sm ${
           checked ? 'bg-fg' : 'border-2 border-border-strong'
         }`}
+        testID={`${testID}.box`}
       >
         {checked ? <Feather name="check" size={14} color={inverse} /> : null}
       </View>

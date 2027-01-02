@@ -12,10 +12,11 @@ import {
 } from '../../platform/rate-limit';
 import { ProblemError } from '../../platform/errors';
 import { accountSubject } from './application/lockout-service';
-import { destinationHash } from './domain/otp';
+import { destinationHash, type OtpPurpose } from './domain/otp';
 import { createCredentialCore } from './index';
 import {
   createRedisResendCooldown,
+  argon2CodeHasher,
   createRedisWrongPasswordThrottle,
   localIntegrityVerifier,
   otpCooldownKey,
@@ -229,13 +230,19 @@ describe.skipIf(!ready)('credential store on PostgreSQL (MOD-03-API-01)', () => 
     expect(short.expiresAt.getTime()).toBeGreaterThan(short.lastSentAt.getTime());
   });
 
-  test('wrong codes stop at max_attempts; a lock and a consume are written once', async () => {
+  test('tries are claimed up to max_attempts and no further; a lock and a consume are written once', async () => {
     const hash = track(destinationHash('sms', `+2340000${run.slice(0, 6)}3`));
     const created = await store.createChallenge(newChallenge(hash, { maxAttempts: 2 }));
-    expect(await store.recordWrongCode(created.id)).toBe(1);
-    expect(await store.recordWrongCode(created.id)).toBe(2);
-    expect(await store.recordWrongCode(created.id)).toBe(2);
-    expect(await store.recordWrongCode(crypto.randomUUID())).toBe(0);
+    expect(await store.claimTry(created.id)).toBe(1);
+    expect(await store.claimTry(created.id)).toBe(2);
+    expect(await store.claimTry(created.id)).toBeNull();
+    expect(await store.claimTry(crypto.randomUUID())).toBeNull();
+    // P-1446: claims made at once each get their own number, and never more than max_attempts.
+    // Its own destination, so the live challenge of `hash` stays the one locked below.
+    const other = track(destinationHash('sms', `+2340000${run.slice(0, 6)}9`));
+    const parallel = await store.createChallenge(newChallenge(other, { maxAttempts: 3 }));
+    const claims = await Promise.all(Array.from({ length: 8 }, () => store.claimTry(parallel.id)));
+    expect(claims.filter((n) => n !== null).sort()).toEqual([1, 2, 3]);
 
     const until = new Date(Date.now() + 1_800_000);
     await store.lockChallenge(created.id, until);
@@ -438,6 +445,101 @@ describe.skipIf(!ready)('createCredentialCore end to end', () => {
       credential.otp.issue({ purpose: 'signup_email', channel: 'email', destination: email }),
     ).rejects.toMatchObject({ code: 'cooldown' });
   });
+
+  // P-1446 (TRX-1221): every member code check claims its try before the code is checked, so
+  // checks made at once never check more codes than the challenge allows, then lock. One case per
+  // route's purpose and entry: by destination (verify) or by challenge id (verifyChallenge).
+  const paths: {
+    route: string;
+    purpose: OtpPurpose;
+    channel: 'email' | 'sms';
+    byId: boolean;
+  }[] = [
+    { route: 'POST /v1/auth/email/verify', purpose: 'signup_email', channel: 'email', byId: false },
+    {
+      route: 'POST /v1/auth/password/reset/verify',
+      purpose: 'password_reset',
+      channel: 'email',
+      byId: false,
+    },
+    { route: 'POST /v1/auth/device/verify', purpose: 'new_device', channel: 'email', byId: false },
+    { route: 'a re-authenticated action', purpose: 'reauth', channel: 'email', byId: false },
+    { route: 'a provider link', purpose: 'link_provider', channel: 'email', byId: false },
+    { route: 'POST /v1/auth/phone/verify', purpose: 'phone_sign_in', channel: 'sms', byId: true },
+    {
+      route: 'POST /v1/verification/phone/confirm',
+      purpose: 'phone_verify',
+      channel: 'sms',
+      byId: true,
+    },
+  ];
+  for (const [index, path] of paths.entries()) {
+    test(`${path.route}: parallel wrong codes check no more than the challenge's tries, then lock`, async () => {
+      const digits = `${Date.now()}${index}`.slice(-9);
+      const destination =
+        path.channel === 'email' ? `race-${index}-${run}@example.test` : `+2348${digits}`;
+      const hash = track(destinationHash(path.channel, destination));
+      const verifyPolicy = path.channel === 'email' ? 'otp.verify.email' : 'otp.verify.sms';
+      const sendPolicy = path.channel === 'email' ? 'otp.send.email' : 'otp.send';
+      redisKeys.add(`rl:${sendPolicy}:${hash}`);
+      let checked = 0;
+      const credential = createCredentialCore({
+        database: database!,
+        redis: redis!,
+        rateLimits,
+        breach: { isBreached: () => Promise.resolve(false) },
+        integrity: localIntegrityVerifier,
+        logger,
+        hasher: {
+          hash: (code) => argon2CodeHasher.hash(code),
+          verify: (code, codeHash) => {
+            checked += 1;
+            return argon2CodeHasher.verify(code, codeHash);
+          },
+        },
+      });
+      const issued = await credential.otp.issue({
+        purpose: path.purpose,
+        channel: path.channel,
+        destination,
+      });
+      for (const kind of ['rl', 'lock']) {
+        redisKeys.add(`${kind}:${verifyPolicy}:${hash}:${issued.challengeId}`);
+      }
+      const [row] = await database!.db
+        .select({ max: otpChallenges.maxAttempts })
+        .from(otpChallenges)
+        .where(eq(otpChallenges.id, issued.challengeId));
+      const max = row!.max;
+      const check = (code: string) =>
+        path.byId
+          ? credential.otp.verifyChallenge({
+              purpose: path.purpose,
+              channel: path.channel,
+              challengeId: issued.challengeId,
+              code,
+            })
+          : credential.otp.verify({
+              purpose: path.purpose,
+              channel: path.channel,
+              destination,
+              code,
+            });
+      const wrong = issued.code === '000000' ? '000001' : '000000';
+      const answers = await Promise.allSettled(Array.from({ length: 12 }, () => check(wrong)));
+      const codes = answers.map((answer) =>
+        answer.status === 'rejected' ? (answer.reason as ProblemError).code : 'verified',
+      );
+      expect(checked).toBeLessThanOrEqual(max);
+      expect(codes.filter((code) => code === 'code_wrong').length).toBeLessThan(max);
+      expect(codes).toContain('locked');
+      expect(codes.every((code) => code === 'code_wrong' || code === 'locked')).toBe(true);
+      // Locked: the right code is refused too, and is not checked.
+      const before = checked;
+      await expect(check(issued.code)).rejects.toMatchObject({ code: 'locked' });
+      expect(checked).toBe(before);
+    });
+  }
 
   test('a new password is checked against the seeded minimum and hashed', async () => {
     const credential = core();

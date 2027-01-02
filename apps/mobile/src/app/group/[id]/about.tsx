@@ -2,7 +2,9 @@ import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, Pressable, ScrollView, Switch, View } from 'react-native';
+import { Alert, Pressable, Switch, View } from 'react-native';
+import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { toAppError } from '@/lib/errors';
@@ -158,138 +160,140 @@ export default function GroupAboutScreen() {
 
   const people = (members.data?.pages ?? []).flatMap((page) => page.items);
   return frame(
-    <ScrollView contentContainerClassName="gap-5 p-4 pb-10">
-      <View className="gap-1">
-        <Text variant="h2" testID="about.name">
-          {group.name}
-        </Text>
-        <Text muted testID="about.subtitle">
-          {`${t(`groups.topic.${group.topic}`)} · ${fillMessage(t('groups.memberCount'), {
-            count: group.member_count,
-          })}`}
-        </Text>
-        {group.description ? <Text testID="about.description">{group.description}</Text> : null}
-        <Text variant="body-sm" muted testID="about.joinRule">
-          {t(`groups.about.joinRule.${group.join_rule}`)}
-        </Text>
-        <Text variant="body-sm" muted testID="about.postRule">
-          {t(`groups.about.postRule.${group.post_rule}`)}
-        </Text>
-      </View>
-      {group.rules.length > 0 ? (
-        <View className="gap-1" testID="about.rules">
-          <Text variant="label" muted>
-            {t('groups.room.rules')}
+    <KeyboardSafe>
+      <KeyboardScrollView contentContainerClassName="gap-5 p-4 pb-10">
+        <View className="gap-1">
+          <Text variant="h2" testID="about.name">
+            {group.name}
           </Text>
-          {group.rules.map((rule) => (
-            <Text key={rule.position}>{`${rule.position}. ${rule.text}`}</Text>
-          ))}
+          <Text muted testID="about.subtitle">
+            {`${t(`groups.topic.${group.topic}`)} · ${fillMessage(t('groups.memberCount'), {
+              count: group.member_count,
+            })}`}
+          </Text>
+          {group.description ? <Text testID="about.description">{group.description}</Text> : null}
+          <Text variant="body-sm" muted testID="about.joinRule">
+            {t(`groups.about.joinRule.${group.join_rule}`)}
+          </Text>
+          <Text variant="body-sm" muted testID="about.postRule">
+            {t(`groups.about.postRule.${group.post_rule}`)}
+          </Text>
         </View>
-      ) : null}
-
-      {member && group.my ? (
-        <View className="gap-3">
-          <View className="min-h-touch flex-row items-center gap-3">
-            <Text className="flex-1">{t('groups.about.mute')}</Text>
-            <Switch
-              accessibilityLabel={t('groups.about.mute')}
-              value={group.my.muted}
-              disabled={busy || !online}
-              onValueChange={(muted) => void mute(muted)}
-              testID="about.mute"
-            />
+        {group.rules.length > 0 ? (
+          <View className="gap-1" testID="about.rules">
+            <Text variant="label" muted>
+              {t('groups.room.rules')}
+            </Text>
+            {group.rules.map((rule) => (
+              <Text key={rule.position}>{`${rule.position}. ${rule.text}`}</Text>
+            ))}
           </View>
-          {group.status === 'active' ? <InvitePeople groupId={id} online={online} /> : null}
-        </View>
-      ) : null}
+        ) : null}
 
-      {member ? (
-        <View className="gap-1" testID="about.members">
-          <Text variant="label" muted>
-            {t('groups.about.members')}
-          </Text>
-          {members.isPending ? (
-            <Skeleton className="h-12 w-full rounded" />
-          ) : members.error && people.length === 0 ? (
-            <View className="gap-2">
-              <ErrorText testID="about.members.error">
-                {errorText(t, toAppError(members.error))}
-              </ErrorText>
-              <Button
-                label={t('common.retry')}
-                variant="secondary"
-                testID="about.members.retry"
-                onPress={() => void members.refetch()}
+        {member && group.my ? (
+          <View className="gap-3">
+            <View className="min-h-touch flex-row items-center gap-3">
+              <Text className="flex-1">{t('groups.about.mute')}</Text>
+              <Switch
+                accessibilityLabel={t('groups.about.mute')}
+                value={group.my.muted}
+                disabled={busy || !online}
+                onValueChange={(muted) => void mute(muted)}
+                testID="about.mute"
               />
             </View>
-          ) : (
-            people.map((person) => {
-              const tag = roleTag(person.role);
-              const nickname = person.nickname ?? t('chats.hiddenMember');
-              return (
-                <View
-                  key={person.user_id}
-                  className="min-h-12 flex-row items-center gap-3 border-b border-border py-2"
-                  accessible
-                  accessibilityLabel={
-                    tag ? `${nickname}, ${t(`groups.about.role.${tag}`)}` : nickname
-                  }
-                  testID={`about.member.${person.user_id}`}
-                >
-                  <Text className="flex-1" numberOfLines={1}>
-                    {nickname}
-                  </Text>
-                  {tag ? (
-                    <Text variant="caption" muted>
-                      {t(`groups.about.role.${tag}`)}
+            {group.status === 'active' ? <InvitePeople groupId={id} online={online} /> : null}
+          </View>
+        ) : null}
+
+        {member ? (
+          <View className="gap-1" testID="about.members">
+            <Text variant="label" muted>
+              {t('groups.about.members')}
+            </Text>
+            {members.isPending ? (
+              <Skeleton className="h-12 w-full rounded" />
+            ) : members.error && people.length === 0 ? (
+              <View className="gap-2">
+                <ErrorText testID="about.members.error">
+                  {errorText(t, toAppError(members.error))}
+                </ErrorText>
+                <Button
+                  label={t('common.retry')}
+                  variant="secondary"
+                  testID="about.members.retry"
+                  onPress={() => void members.refetch()}
+                />
+              </View>
+            ) : (
+              people.map((person) => {
+                const tag = roleTag(person.role);
+                const nickname = person.nickname ?? t('chats.hiddenMember');
+                return (
+                  <View
+                    key={person.user_id}
+                    className="min-h-12 flex-row items-center gap-3 border-b border-border py-2"
+                    accessible
+                    accessibilityLabel={
+                      tag ? `${nickname}, ${t(`groups.about.role.${tag}`)}` : nickname
+                    }
+                    testID={`about.member.${person.user_id}`}
+                  >
+                    <Text className="flex-1" numberOfLines={1}>
+                      {nickname}
                     </Text>
-                  ) : null}
-                </View>
-              );
-            })
-          )}
-          {members.hasNextPage ? (
+                    {tag ? (
+                      <Text variant="caption" muted>
+                        {t(`groups.about.role.${tag}`)}
+                      </Text>
+                    ) : null}
+                  </View>
+                );
+              })
+            )}
+            {members.hasNextPage ? (
+              <Button
+                label={t('chats.more')}
+                variant="secondary"
+                testID="about.members.more"
+                disabled={members.isFetchingNextPage || !online}
+                onPress={() => void members.fetchNextPage()}
+              />
+            ) : null}
+          </View>
+        ) : null}
+
+        {error ? <ErrorText testID="about.actionError">{error}</ErrorText> : null}
+        <View className="gap-2">
+          <Button
+            label={t('groups.about.report')}
+            variant="secondary"
+            testID="about.report"
+            onPress={() => {
+              handOffSheet(group.id, { name: group.name });
+              router.push({
+                pathname: '/report/[userId]',
+                params: {
+                  userId: group.id,
+                  context: 'group_info',
+                  subjectType: 'group',
+                  subjectId: group.id,
+                },
+              });
+            }}
+          />
+          {member ? (
             <Button
-              label={t('chats.more')}
+              label={t('groups.about.leave')}
               variant="secondary"
-              testID="about.members.more"
-              disabled={members.isFetchingNextPage || !online}
-              onPress={() => void members.fetchNextPage()}
+              testID="about.leave"
+              disabled={busy || !online}
+              onPress={leave}
             />
           ) : null}
         </View>
-      ) : null}
-
-      {error ? <ErrorText testID="about.actionError">{error}</ErrorText> : null}
-      <View className="gap-2">
-        <Button
-          label={t('groups.about.report')}
-          variant="secondary"
-          testID="about.report"
-          onPress={() => {
-            handOffSheet(group.id, { name: group.name });
-            router.push({
-              pathname: '/report/[userId]',
-              params: {
-                userId: group.id,
-                context: 'group_info',
-                subjectType: 'group',
-                subjectId: group.id,
-              },
-            });
-          }}
-        />
-        {member ? (
-          <Button
-            label={t('groups.about.leave')}
-            variant="secondary"
-            testID="about.leave"
-            disabled={busy || !online}
-            onPress={leave}
-          />
-        ) : null}
-      </View>
-    </ScrollView>,
+      </KeyboardScrollView>
+    </KeyboardSafe>,
   );
 }
 

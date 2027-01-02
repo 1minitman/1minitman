@@ -316,7 +316,10 @@ describe.skipIf(!ready)('notifications.deliver: push', () => {
       RETURNING id`;
     made.push(inApp!.id);
     const expo = allOk();
-    expect((await deliver(deps(expo)))?.outcome).toEqual({ kind: 'sent' });
+    // The push row only (P-1459): both rows are dated 1999, and ids made in one millisecond sort
+    // either way, so a claim of both could take the in-app row first and send no push.
+    const delivered = await deliverOne(inTx, { ...deps(expo), onlyNotificationIds: [id] });
+    expect(delivered).toMatchObject({ id, outcome: { kind: 'sent' } });
     const sent = expo.calls[0]!;
     expect(sent).toHaveLength(2);
     const byToken = await owner<{ token: string; platform: string }[]>`
@@ -572,7 +575,10 @@ describe.skipIf(!ready)('notifications.deliver: push', () => {
     const m = await member({ settings: { quiet: false } });
     const id = await pushRow(m.id, 'N85', { name: 'Ada' });
     const expo = allOk();
-    const pending = (await inTx((tx) => deliverNext(tx, deps(expo)))) as PendingSms;
+    // Its own row only (P-1459): the claim is the job's, with the same order and lease, and no
+    // row another suite has due can be taken in its place.
+    const own = (): DeliveryDeps => ({ ...deps(expo), onlyNotificationIds: [id] });
+    const pending = (await inTx((tx) => deliverNext(tx, own()))) as PendingSms;
     expect(pending.id).toBe(id);
     // The marker committed: vendor, one attempt, a lease.
     expect(await state(id)).toMatchObject({ status: 'queued', provider: 'expo', attempts: 1 });
@@ -581,13 +587,12 @@ describe.skipIf(!ready)('notifications.deliver: push', () => {
     await expect(pending.send(crash)).rejects.toThrow('process died');
     expect(expo.calls).toHaveLength(1);
     expect(await state(id)).toMatchObject({ status: 'queued', provider_msg_id: null });
-    // Within the lease no run takes it. This test is of the job's own claim, so it stays
-    // unfiltered; its row is dated 1990, before anything another suite can leave (P-0495).
-    expect((await deliverOne(inTx, deps(expo)))?.id).not.toBe(id);
+    // Within the lease no run takes it.
+    expect(await deliverOne(inTx, own())).toBeNull();
     // Past the lease the next run ends it unknown, without a second send.
     await owner`UPDATE notifications SET scheduled_for = '1990-01-01T00:00:00Z' WHERE id = ${id}`;
     expect(PUSH_LEASE_MS).toBeGreaterThan(0);
-    expect((await deliverOne(inTx, deps(expo)))?.outcome).toEqual({
+    expect((await deliverOne(inTx, own()))?.outcome).toEqual({
       kind: 'failed',
       error: SEND_OUTCOME_UNKNOWN,
     });

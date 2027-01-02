@@ -53,6 +53,7 @@ import ns_admin_permissions from './admin/permissions.json';
 import ns_admin_plans from './admin/plans.json';
 import ns_admin_preferences from './admin/preferences.json';
 import ns_admin_priority from './admin/priority.json';
+import ns_admin_privacy from './admin/privacy.json';
 import ns_admin_queue from './admin/queue.json';
 import ns_admin_rate_limits from './admin/rate_limits.json';
 import ns_admin_rbac from './admin/rbac.json';
@@ -99,6 +100,7 @@ import ns_compare from './compare.json';
 import ns_country from './country.json';
 import ns_d11 from './d11.json';
 import ns_deck from './deck.json';
+import ns_deletion from './deletion.json';
 import ns_email from './email.json';
 import ns_error from './error.json';
 import ns_filters from './filters.json';
@@ -263,6 +265,7 @@ const en = {
   ...ns_admin_plans,
   ...ns_admin_preferences,
   ...ns_admin_priority,
+  ...ns_admin_privacy,
   ...ns_admin_queue,
   ...ns_admin_rate_limits,
   ...ns_admin_rbac,
@@ -309,6 +312,7 @@ const en = {
   ...ns_country,
   ...ns_d11,
   ...ns_deck,
+  ...ns_deletion,
   ...ns_email,
   ...ns_error,
   ...ns_filters,

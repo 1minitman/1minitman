@@ -28,13 +28,8 @@ tags:
 - tapOn:
     id: 'd6-msg'
 - inputText: ${INTRO_TEXT}
-# The keyboard covers Send, and a tap there lands on its keys. The message field is multi-line
-# (Return adds a line) and hideKeyboard is unreliable on iOS: a tap on the clock, inside D6's
-# scroll view and above the keyboard, closes it.
-- tapOn:
-    id: 'intro.clock'
-- waitForAnimationToEnd:
-    timeout: 3000
+# P-1447: D6 keeps its end (Send, under the field) above the keyboard and keeps a tap made while
+# the keyboard is up, so Send is pressed straight away.
 - tapOn:
     id: 'intro.send'
 - extendedWaitUntil:

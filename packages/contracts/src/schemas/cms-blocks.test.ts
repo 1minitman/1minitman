@@ -324,7 +324,7 @@ const SEEDED: Partial<Record<CmsSettingsKey, unknown>> = {
   locales: ['en', 'pcm', 'fr'],
   company_facts: [],
   support_reply_times: { en: 'We reply in about 2 hours' },
-  emergency_numbers: [{ country: 'NG', number: '112', verified_by: null, verified_at: null }],
+  emergency_numbers: [{ country: 'NG', service: { en: 'Police, fire and ambulance' } }],
   feature_flags: {
     calls_announced: false,
     interest_tiles: false,

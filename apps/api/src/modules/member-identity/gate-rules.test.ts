@@ -108,7 +108,7 @@ const GATE_RULES: Record<number, Row> = {
       `${CORE} › wrong SMS codes: tries_left 2 then 1, the third locks for 1800 s`,
       `${CORE} › wrong e-mail codes: five tries then a 900 s wait`,
       `${MI}/domain.test.ts › wrong codes count on otp.verify.sms by phone and otp.verify.email by e-mail`,
-      `${CORE_IT} › wrong codes stop at max_attempts; a lock and a consume are written once`,
+      `${CORE_IT} › tries are claimed up to max_attempts and no further; a lock and a consume are written once`,
       RL_SEEDED,
     ],
   },

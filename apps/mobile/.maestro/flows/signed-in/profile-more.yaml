@@ -33,10 +33,14 @@ tags:
     timeout: 15000
 - tapOn:
     id: 'p3.ageMax.less'
+# P-1447: Save is at the end of a long page (every lifestyle set, then the whole language list):
+# scrolled faster and for longer than the 20 s default, which ran out on Android.
 - scrollUntilVisible:
     element:
       id: 'p3.save'
     direction: DOWN
+    speed: 80
+    timeout: 60000
 - tapOn:
     id: 'p3.save'
 - extendedWaitUntil:
@@ -138,25 +142,15 @@ tags:
 - tapOn:
     id: 'pm8.text'
 - inputText: ${PROMPT_TEXT}
-# Android's keyboard covers Save: closed there (hideKeyboard is reliable on Android only).
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - hideKeyboard
-# With the keyboard up, a first tap in the scroll view only closes it: tap Save until the editor
-# closes. Saved, the slot shows the answer (or "waiting for review").
-- repeat:
-    times: 3
-    while:
-      visible:
-        id: 'pm8.editor'
-    commands:
-      - tapOn:
-          id: 'pm8.save'
-          optional: true
-      - waitForAnimationToEnd:
-          timeout: 5000
+# P-1447: PM8 makes room for the keyboard and keeps a tap made while it is up, so Save is
+# brought into view and pressed once, on both platforms. Saved, the slot shows the answer (or
+# "waiting for review").
+- scrollUntilVisible:
+    element:
+      id: 'pm8.save'
+    direction: DOWN
+- tapOn:
+    id: 'pm8.save'
 - extendedWaitUntil:
     notVisible:
       id: 'pm8.editor'

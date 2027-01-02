@@ -8,6 +8,8 @@ import {
   AdminVenueCreateSchema,
   AdminVenuePatchSchema,
   CreateMeetupRequestSchema,
+  MeetupCheckinRequestSchema,
+  MeetupCheckinSnoozeRequestSchema,
   MEETUP_TITLE_MAX,
   PublicShareSchema,
   SafetyHelpRequestSchema,
@@ -80,12 +82,30 @@ test('help: need_help or emergency_call with a client id; no location (GAP-MOD13
   expect(SafetyHelpRequestSchema.safeParse({ kind: 'missed_checkin', client_id: id }).success).toBe(
     false,
   );
+  // P-1431 (rule 11): an optional coarse area, snapped by the server; a bad one is refused.
   expect(
     SafetyHelpRequestSchema.safeParse({
       kind: 'need_help',
       client_id: id,
       coarse_location: { latitude: 6.4, longitude: 3.4 },
     }).success,
+  ).toBe(true);
+  expect(
+    SafetyHelpRequestSchema.safeParse({
+      kind: 'need_help',
+      client_id: id,
+      coarse_location: { latitude: 91, longitude: 3.4 },
+    }).success,
+  ).toBe(false);
+  expect(
+    MeetupCheckinRequestSchema.safeParse({
+      response: 'need_help',
+      coarse_location: { latitude: 6.43, longitude: 3.42 },
+    }).success,
+  ).toBe(true);
+  expect(MeetupCheckinSnoozeRequestSchema.safeParse({}).success).toBe(true);
+  expect(
+    MeetupCheckinSnoozeRequestSchema.safeParse({ coarse_location: { latitude: 6.43 } }).success,
   ).toBe(false);
 });
 
@@ -176,7 +196,7 @@ describe('rule 20: no member location in a member or public schema', () => {
       .flatMap((schema) => paths(z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' })))
       .filter((p) => /latitude|longitude|location|coarse/.test(p));
 
-  test('member routes: only a venue’s public point', () => {
+  test('member routes: a venue’s public point, and the member’s own coarse area as input only (P-1431)', () => {
     expect([...new Set(located(MEETUP_MEMBER_ROUTES))].sort()).toEqual(
       [
         'items.location',
@@ -185,8 +205,26 @@ describe('rule 20: no member location in a member or public schema', () => {
         'venue.location',
         'venue.location.latitude',
         'venue.location.longitude',
+        // Rule 11: the check-in, snooze and help bodies may carry it; the server snaps it to about
+        // 1 km before it is kept (0382), so rule 20 holds wherever it is stored or shown.
+        'coarse_location',
+        'coarse_location.latitude',
+        'coarse_location.longitude',
       ].sort(),
     );
+    // Never answered back to a member.
+    const answered = MEETUP_MEMBER_ROUTES.flatMap((route) =>
+      Object.values(
+        (
+          route as {
+            responses: Record<string, { content?: Record<string, { schema: z.ZodType }> }>;
+          }
+        ).responses,
+      ).flatMap((res) => Object.values(res.content ?? {}).map((c) => c.schema)),
+    )
+      .flatMap((schema) => paths(z.toJSONSchema(schema, { io: 'output', unrepresentable: 'any' })))
+      .filter((p) => /coarse/.test(p));
+    expect(answered).toEqual([]);
   });
   test('the public page: the venue’s point and the alert-only coarse area', () => {
     expect([...new Set(located(MEETUP_PUBLIC_ROUTES))].sort()).toEqual(

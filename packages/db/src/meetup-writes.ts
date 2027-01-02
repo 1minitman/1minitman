@@ -233,6 +233,29 @@ export const snoozeCheckin = (
     return row!.id;
   });
 
+/** A coarse point as the app sends it; the database snaps it (0382). */
+export interface CoarsePoint {
+  latitude: number;
+  longitude: number;
+}
+
+/**
+ * `set_checkin_coarse_location(...)` (0382, P-1431, rule 11): the actor's own check-in for the
+ * meet-up holds this point, snapped to the 0.01-degree grid in the database; null clears it. False
+ * when the actor has no check-in for the meet-up; `not_open` once it is answered ok or cancelled.
+ */
+export const setCheckinCoarseLocation = (
+  tx: Tx,
+  input: { actorId: string; meetupId: string; point: CoarsePoint | null },
+): Promise<MeetupWrite<boolean>> =>
+  attempt(tx, async (savepoint) => {
+    const [row] = await savepoint.execute<{ written: boolean }>(sql`
+      SELECT set_checkin_coarse_location(${input.actorId}::uuid, ${input.meetupId}::uuid,
+               ${input.point?.latitude ?? null}::float8,
+               ${input.point?.longitude ?? null}::float8) AS written`);
+    return row!.written;
+  });
+
 export type EscalationKind =
   'missed_checkin' | 'need_help' | 'emergency_call' | 'urgent_report' | 'money_scam_pattern';
 

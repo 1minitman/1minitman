@@ -39,6 +39,11 @@ export interface ExportBuildDeps {
    * which an erasure can delete the row (P-0708). Never set in production wiring.
    */
   beforeFinish?: () => Promise<void>;
+  /**
+   * Tests only (P-1460): claims among these rows alone, so a test never takes a row another suite
+   * left due on a shared database. Set only by test code, never from settings; absent, every row.
+   */
+  onlyIds?: readonly string[];
 }
 
 interface Claim {
@@ -53,16 +58,22 @@ interface Claim {
  * moves `failed` back to `requested` without clearing them). `held` rows wait for identity
  * (GAP-MOD16-39) and are never claimed.
  */
-export const claimMemberExport = async (database: Database, at: Date): Promise<Claim | null> =>
+export const claimMemberExport = async (
+  database: Database,
+  at: Date,
+  onlyIds?: readonly string[],
+): Promise<Claim | null> =>
   withWorkerTx(database, async (tx) => {
     const stale = new Date(at.getTime() - MEMBER_EXPORT_LEASE_MS);
+    const scope = onlyIds ? `{${onlyIds.join(',')}}` : null;
     const [row] = (await tx.execute(sql`
       UPDATE data_export_requests
          SET status = 'building', claimed_at = ${at.toISOString()}::timestamptz, storage_key = NULL, bytes = NULL,
              ready_at = NULL, link_expires_at = NULL, error = NULL
        WHERE id = (SELECT id FROM data_export_requests
-                    WHERE status = 'requested'
-                       OR (status = 'building' AND (claimed_at IS NULL OR claimed_at < ${stale.toISOString()}::timestamptz))
+                    WHERE (status = 'requested'
+                       OR (status = 'building' AND (claimed_at IS NULL OR claimed_at < ${stale.toISOString()}::timestamptz)))
+                      AND (${scope}::uuid[] IS NULL OR id = ANY (${scope}::uuid[]))
                     ORDER BY requested_at, id
                     LIMIT 1
                       FOR UPDATE SKIP LOCKED)
@@ -165,7 +176,7 @@ export const createExportBuild = (deps: ExportBuildDeps) =>
     expireInSeconds: MEMBER_EXPORT_EXPIRE_SECONDS,
     async handle(_payload, { database, logger, signal }) {
       const now = deps.now ?? (() => new Date());
-      const claim = await claimMemberExport(database, now());
+      const claim = await claimMemberExport(database, now(), deps.onlyIds);
       if (!claim) return;
       const storage = deps.storage();
       const media = deps.media();

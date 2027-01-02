@@ -9,8 +9,8 @@ import { recordingLogger } from '../platform/test-support';
 import { createExportsAdminBuild } from './exports-admin-build';
 
 // MOD-01's exports.admin.build, its member plan (MOD-05-API-02, P-0396; TRX-211, GAP-MOD05-08),
-// on PostgreSQL and the local S3 double. Rows are this file's own; the export is queued with a
-// creation time older than any other suite's, so this build claims it first.
+// on PostgreSQL and the local S3 double. Rows are this file's own, and the build claims among
+// this file's exports only (`onlyIds`, P-1460), whatever other suites left queued.
 
 const OLDEST = new Date('1999-06-01T00:00:00Z');
 const ready = databaseTestsReady && Boolean(migrationUrl);
@@ -65,12 +65,15 @@ describe.skipIf(!ready)('exports.admin.build: member exports', () => {
     await s3.stop();
   });
 
+  /** This file's exports: the job claims among them only (P-1460). */
+  const exportIds: string[] = [];
   const queue = async (filters: Record<string, unknown>, format = 'csv') => {
     const [row] = await owner<{ id: string }[]>`
       INSERT INTO admin_exports (requested_by, permission_key, module, kind, format, filters, created_at)
       VALUES (${adminId}, 'users.export', 'A09', 'members', ${format},
               ${owner.json(filters as postgres.JSONValue)}, ${OLDEST})
       RETURNING id`;
+    exportIds.push(row!.id);
     return row!.id;
   };
   const exportRow = async (id: string) => {
@@ -86,7 +89,7 @@ describe.skipIf(!ready)('exports.admin.build: member exports', () => {
     return row!;
   };
   const build = () =>
-    createExportsAdminBuild({ storage }).handle(
+    createExportsAdminBuild({ storage, onlyIds: [...exportIds] }).handle(
       {},
       { database: worker, logger: recordingLogger() },
     );

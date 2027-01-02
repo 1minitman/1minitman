@@ -200,6 +200,9 @@
           "client_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "coarse_location": {
+            "$ref": "#/components/schemas/CoarseArea"
           }
         },
         "required": [

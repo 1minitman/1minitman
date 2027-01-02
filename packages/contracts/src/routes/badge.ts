@@ -88,6 +88,8 @@ export const badgePhoneStartRoute = createRoute({
 
 export const badgePhoneConfirmRoute = createRoute({
   ...member,
+  // Tries counted per code (otp.verify.sms); P-1446 (TRX-1221): capped per member too
+  // (verify_phone.confirm.account).
   [RATE_LIMIT_POLICY_EXTENSION]: 'otp.verify.sms',
   method: 'post',
   path: '/verification/phone/confirm',
@@ -101,6 +103,7 @@ export const badgePhoneConfirmRoute = createRoute({
       'code_wrong',
       'code_expired',
       'locked',
+      'rate_limited',
       'number_in_use',
       'dependency_unavailable',
     ),

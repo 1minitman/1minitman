@@ -11,7 +11,7 @@ tags:
     visible:
       id: 'signUpEmailCode'
     timeout: 15000
-- inputText: ${OTP}
+- runFlow: enter-code.yaml
 # Six digits may submit on their own; Confirm (above the number pad, which has no Return and no
 # reliable hide on iOS) is tapped until E3 shows. A tap that lands while E2's "can't find it" hint
 # slides in can be lost; once E3 shows, nothing more is tapped.

@@ -408,6 +408,91 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
     ).resolves.toMatchObject({ created: true });
   });
 
+  test('P-1431 (rule 11): the coarse location on the member’s own check-in: snapped, replaced, kept by a snooze, need_help and help, cleared by ok; never failing the answer or the press', async () => {
+    const [a, b] = [await person(), await person()];
+    const conversation = await chat(a, b);
+    const m = meetups();
+    const created = await m.create(a, {
+      kind: 'date',
+      title: 'Coffee',
+      venue_id: venue,
+      starts_at: inHours(24),
+      conversation_id: conversation,
+      share_with_trusted: true,
+    });
+    await m.respond(b, created.id, { status: 'going', added_to_calendar: false });
+    const kept = async (user: string) => {
+      const [row] = await owner<{ lat: number | null; lng: number | null }[]>`
+        SELECT ST_Y(last_coarse_location::geometry) AS lat,
+               ST_X(last_coarse_location::geometry) AS lng
+          FROM safety_checkins WHERE meetup_id = ${created.id}::uuid AND user_id = ${user}::uuid`;
+      return row!;
+    };
+    const due = (user: string) => owner`
+      UPDATE safety_checkins SET due_at = now() - interval '5 minutes',
+             respond_by = now() + interval '10 minutes'
+       WHERE meetup_id = ${created.id}::uuid AND user_id = ${user}::uuid`;
+
+    // A snooze keeps it, snapped: the precise point is never stored.
+    await m.snoozeCheckin(a, created.id, {
+      coarse_location: { latitude: 6.432187, longitude: 3.421946 },
+    });
+    expect((await kept(a)).lat).toBeCloseTo(6.43, 10);
+    expect((await kept(a)).lng).toBeCloseTo(3.42, 10);
+    expect((await kept(b)).lat).toBeNull();
+    // A snooze without one leaves it as it was.
+    await m.snoozeCheckin(a, created.id);
+    expect((await kept(a)).lat).toBeCloseTo(6.43, 10);
+
+    // need_help replaces it: one value.
+    await due(a);
+    await m.answerCheckin(a, created.id, {
+      response: 'need_help',
+      coarse_location: { latitude: 6.5149, longitude: 3.3791 },
+    });
+    // The nearest grid line: 3.3791 is 3.38.
+    expect((await kept(a)).lat).toBeCloseTo(6.51, 10);
+    expect((await kept(a)).lng).toBeCloseTo(3.38, 10);
+
+    // ok clears anything kept, even with a point sent.
+    await owner`UPDATE safety_checkins SET last_coarse_location = 'SRID=4326;POINT(3.42 6.43)'
+                 WHERE meetup_id = ${created.id}::uuid AND user_id = ${b}::uuid`;
+    await due(b);
+    await m.answerCheckin(b, created.id, {
+      response: 'ok',
+      coarse_location: { latitude: 6.43, longitude: 3.42 },
+    });
+    expect(await kept(b)).toEqual({ lat: null, lng: null });
+
+    // Help on an answered-ok check-in still answers; nothing is kept. Without a meet-up: ignored.
+    const help = await m.help(b, {
+      kind: 'need_help',
+      meetup_id: created.id,
+      client_id: crypto.randomUUID(),
+      coarse_location: { latitude: 6.6, longitude: 3.3 },
+    });
+    expect(help.public_ref).toMatch(/^SE-\d+$/);
+    expect(await kept(b)).toEqual({ lat: null, lng: null });
+    await m.help(a, {
+      kind: 'emergency_call',
+      client_id: crypto.randomUUID(),
+      coarse_location: { latitude: 6.7, longitude: 3.2 },
+    });
+    expect((await kept(a)).lat).toBeCloseTo(6.51, 10);
+
+    // Help naming the meet-up keeps it on the presser's open check-in.
+    await owner`UPDATE safety_checkins SET status = 'alerted'
+                 WHERE meetup_id = ${created.id}::uuid AND user_id = ${a}::uuid`;
+    await m.help(a, {
+      kind: 'need_help',
+      meetup_id: created.id,
+      client_id: crypto.randomUUID(),
+      coarse_location: { latitude: 6.4551, longitude: 3.3941 },
+    });
+    expect((await kept(a)).lat).toBeCloseTo(6.46, 10);
+    expect((await kept(a)).lng).toBeCloseTo(3.39, 10);
+  });
+
   // P-1288 (TRX-1062; GAP-MOD13-16, GAP-MOD12-42): the group event card.
   const groupWith = async (
     host: string,

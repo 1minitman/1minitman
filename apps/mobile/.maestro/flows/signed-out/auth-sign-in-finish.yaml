@@ -11,7 +11,7 @@ tags:
       id: 'verifyCode'
     timeout: 15000
 # The code field is focused on arrival (autoFocus, as on E2), so the code is typed straight in.
-- inputText: ${OTP}
+- runFlow: enter-code.yaml
 - repeat:
     times: 3
     # While L3 is still there (the app goes on to L4 and D1 once the code is accepted).

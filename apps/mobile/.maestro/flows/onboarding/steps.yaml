@@ -24,20 +24,9 @@ appId: ${APP_ID}
 - tapOn:
     id: 'signUpPassword.input'
 - inputText: ${PASSWORD}
-# On Android the keyboard and the strength rules push the confirmation below the fold: close the
-# keyboard (reliable there, unlike iOS) and scroll to it.
-# On iOS the scroll keeps the first field focused, so the confirmation would land in it.
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - hideKeyboard
-      - scrollUntilVisible:
-          element:
-            id: 'signUpPassword.confirm'
-          direction: DOWN
-- tapOn:
-    id: 'signUpPassword.confirm'
+# P-1447: Return ("next") moves to the confirmation, as a person does, with no tap on a field
+# the keyboard may cover (a missed tap put both entries in the first field on iOS).
+- pressKey: Enter
 - inputText: ${PASSWORD}
 # Return in the confirmation submits the password.
 - pressKey: Enter
@@ -100,12 +89,14 @@ appId: ${APP_ID}
     visible:
       id: 'rules.adult'
     timeout: 15000
+# P-1447: each rule by its box. A row's centre can be a legal name's link (the guidelines row's
+# is), which opens the document instead of ticking the rule.
 - tapOn:
-    id: 'rules.adult'
+    id: 'rules.adult.box'
 - tapOn:
-    id: 'rules.terms'
+    id: 'rules.terms.box'
 - tapOn:
-    id: 'rules.guidelines'
+    id: 'rules.guidelines.box'
 - scrollUntilVisible:
     element:
       id: 'rules.continue'
@@ -129,6 +120,12 @@ appId: ${APP_ID}
     visible:
       id: 'location.city.${CITY_ID}'
     timeout: 15000
+# P-1447: with the keyboard up (and at a large text size) the result sits half below the fold,
+# where a tap on its centre lands on the footer. The keyboard's Search key closes it, as a person
+# would, and the result is then in full view.
+- pressKey: Enter
+- waitForAnimationToEnd:
+    timeout: 3000
 - tapOn:
     id: 'location.city.${CITY_ID}'
 - scrollUntilVisible:

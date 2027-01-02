@@ -126,11 +126,17 @@ export interface RunRequestDeps {
   database: Database;
   queue: RunRequestQueue;
   batchSize?: number;
+  /**
+   * Tests only (P-1460): claims among these rows alone, so a test never takes a row another suite
+   * left due on a shared database. Set only by test code, never from settings; absent, every row.
+   */
+  onlyIds?: readonly string[];
 }
 
 /** One pass: up to `batchSize` requests, each claimed and closed in its own transaction. */
 export const processRunRequests = async (deps: RunRequestDeps) => {
   const counts = { sent: 0, refused: 0, failed: 0 };
+  const scope = deps.onlyIds ? `{${deps.onlyIds.join(',')}}` : null;
   for (let n = 0; n < (deps.batchSize ?? RUN_REQUEST_BATCH); n += 1) {
     const outcome = await deps.database.sql.begin(async (tx) => {
       const [request] = await tx<RunRequest[]>`
@@ -138,6 +144,7 @@ export const processRunRequests = async (deps: RunRequestDeps) => {
                floor(extract(epoch FROM created_at) * 1000)::float8 AS created_ms
           FROM job_run_requests
          WHERE status = 'pending'
+           AND (${scope}::uuid[] IS NULL OR id = ANY (${scope}::uuid[]))
          ORDER BY created_at, id
          LIMIT 1
          FOR UPDATE SKIP LOCKED`;

@@ -155,8 +155,9 @@ describe.skipIf(!ready)('notifications.deliver: throttles (rule 10)', () => {
     const newer = await row(b, '1990-01-02T00:00:00Z');
     const { deps } = at('1990-01-03T00:00:00Z');
     expect((await deliverOne(inTx, { ...deps, onlyNotificationIds: [newer] }))?.id).toBe(newer);
-    // The default is the job's: the oldest due row of the whole table (a's 1990 row, older
-    // than any suite's).
+    // The default is the job's: the oldest due row of the whole table. a's row is due from
+    // -infinity, before any row another suite can leave (P-1459).
+    await owner`UPDATE notifications SET scheduled_for = '-infinity' WHERE id = ${older}`;
     expect((await deliverOne(inTx, deps))?.id).toBe(older);
   });
 
@@ -488,7 +489,10 @@ describe.skipIf(!ready)('notifications.deliver: throttles (rule 10)', () => {
       return { sent, sender };
     };
     const race = async (deps: DeliveryDeps, ids: string[]) => {
-      const results = await Promise.all([deliverOne(inTx, deps), deliverOne(inTx, deps)]);
+      // Both runs over these rows only (P-1459): the race is the same, and no row another suite
+      // has due can be taken in their place.
+      const own = { ...deps, onlyNotificationIds: ids };
+      const results = await Promise.all([deliverOne(inTx, own), deliverOne(inTx, own)]);
       expect(results.map((r) => r?.id).sort()).toEqual([...ids].sort());
       return Promise.all(ids.map(state));
     };

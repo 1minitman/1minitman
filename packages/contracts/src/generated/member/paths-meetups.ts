@@ -643,7 +643,7 @@ export interface paths {
         put?: never;
         /**
          * Answer the safety check-in (EV5)
-         * @description `ok` closes the check-in (rule 10); `need_help` raises a `need_help` escalation at once (rule 12). Once only: 409 `illegal_state` when already answered or cancelled.
+         * @description `ok` closes the check-in (rule 10) and clears any coarse location kept on it; `need_help` raises a `need_help` escalation at once (rule 12). Optional `coarse_location`: snapped to about 1 km by the server and kept on this check-in only, shown to trusted contacts once it is alerted (rule 11, P-1431). Once only: 409 `illegal_state` when already answered or cancelled.
          */
         post: {
             parameters: {
@@ -769,7 +769,7 @@ export interface paths {
         put?: never;
         /**
          * "Add 1 hour" (EV5)
-         * @description Moves `due_at` and `respond_by` by `checkin.snooze_minutes` and counts one snooze, up to `checkin.max_snoozes` (rule 10). 409 `illegal_state` at the limit or once alerted.
+         * @description Moves `due_at` and `respond_by` by `checkin.snooze_minutes` and counts one snooze, up to `checkin.max_snoozes` (rule 10). Optional `coarse_location`, as for the answer (P-1431). 409 `illegal_state` at the limit or once alerted.
          */
         post: {
             parameters: {
@@ -780,7 +780,11 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["MeetupCheckinSnoozeRequest"];
+                };
+            };
             responses: {
                 /** @description The moved check-in. */
                 200: {
@@ -789,6 +793,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["MeetupCheckin"];
+                    };
+                };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */

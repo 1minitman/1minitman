@@ -328,8 +328,9 @@ const TeamGrid = z.strictObject({
     .min(1),
 });
 
-// [WEB §6.3], [WEB W21] emergency_numbers: numbers are read from the settings (TRX-022); the
-// block names the countries to show, none meaning every country (ruling, 15 Dec 2026).
+// [WEB §6.3], [WEB W21] emergency_numbers: numbers are read from `countries` (TRX-022; the
+// setting of the same name holds only the website's text since P-1429); the block names the
+// countries to show, none meaning every country (ruling, 15 Dec 2026).
 const EmergencyNumbers = z.strictObject({
   countries: z.array(z.string().regex(/^[A-Z]{2}$/)).optional(),
 });

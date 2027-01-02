@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo, Platform } from 'react-native';
+import { AccessibilityInfo, Platform, TextInput } from 'react-native';
 import Locked from '@/app/(auth)/locked';
 import SignIn from '@/app/(auth)/sign-in';
 import SignedIn, { SIGNED_IN_HOLD_MS } from '@/app/(auth)/signed-in';
@@ -82,6 +82,20 @@ const fillAndSubmit = async () => {
 };
 
 describe('L1 sign in', () => {
+  it('Return moves from the e-mail to the password, and signs in only when both are filled (P-1447)', async () => {
+    const focus = jest.spyOn(TextInput.prototype, 'focus');
+    await render(<SignIn />);
+    const email = screen.getByTestId('signIn.email');
+    const password = screen.getByTestId('signIn.password');
+    expect(email).toHaveProp('returnKeyType', 'next');
+    expect(password).toHaveProp('returnKeyType', 'go');
+    await fireEvent(email, 'submitEditing');
+    expect(focus).toHaveBeenCalled();
+    await fireEvent(password, 'submitEditing');
+    expect(calls.login).not.toHaveBeenCalled();
+    focus.mockRestore();
+  });
+
   it('shows the board copy; links to screens not built yet stay hidden', async () => {
     await render(<SignIn />);
     expect(screen.getByText('Welcome back')).toBeOnTheScreen();

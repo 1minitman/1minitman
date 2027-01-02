@@ -116,13 +116,19 @@ export const createCredentialStore = (database: Database): CredentialStore => {
       return toChallenge(row!);
     },
 
-    async recordWrongCode(id) {
+    async claimTry(id) {
       const [row] = await db
         .update(otpChallenges)
-        .set({ attempts: sql`least(${otpChallenges.attempts} + 1, ${otpChallenges.maxAttempts})` })
-        .where(eq(otpChallenges.id, id))
+        .set({ attempts: sql`${otpChallenges.attempts} + 1` })
+        .where(
+          and(
+            eq(otpChallenges.id, id),
+            sql`${otpChallenges.attempts} < ${otpChallenges.maxAttempts}`,
+            isNull(otpChallenges.consumedAt),
+          ),
+        )
         .returning({ attempts: otpChallenges.attempts });
-      return row?.attempts ?? 0;
+      return row?.attempts ?? null;
     },
 
     async lockChallenge(id, until) {
@@ -132,7 +138,10 @@ export const createCredentialStore = (database: Database): CredentialStore => {
     async consume(id) {
       const rows = await db
         .update(otpChallenges)
-        .set({ consumedAt: sql`now()` })
+        .set({
+          consumedAt: sql`now()`,
+          attempts: sql`greatest(${otpChallenges.attempts} - 1, 0)`,
+        })
         .where(and(eq(otpChallenges.id, id), isNull(otpChallenges.consumedAt)))
         .returning({ id: otpChallenges.id });
       return rows.length === 1;

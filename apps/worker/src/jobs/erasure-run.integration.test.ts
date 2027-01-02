@@ -778,6 +778,8 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
     await createExportBuild({
       storage: () => exportsOk,
       media: () => media,
+      // This request only (P-1460): another suite's export, due earlier, is never built here.
+      onlyIds: [request!.id],
       // The erasure runs after the archive is stored and before the build ends its claim.
       beforeFinish: async () => {
         erased = (await runErasure(worker, storage, { onlyIds: [deletionId] })).executed;

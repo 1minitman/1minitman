@@ -1,8 +1,10 @@
 import { Button, Text, TextField } from '@1minitman/ui-native';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { AuthIcon } from '@/components/auth/auth-icon';
 import { ErrorText } from '@/components/feedback';
@@ -62,61 +64,68 @@ export default function SignInPhone() {
 
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="signInPhone">
-      <ScrollView contentContainerClassName="grow px-4 pb-4" keyboardShouldPersistTaps="handled">
-        <AuthHeader onBack={() => router.back()} />
-        <AuthIcon name="phone" />
-        <View className="mt-5 gap-2">
-          <Text variant="h1" accessibilityRole="header">
-            {t('auth.phone.title')}
-          </Text>
-          <Text muted>{t('auth.phone.body')}</Text>
-        </View>
-
-        <View className="mt-7">
-          <TextField
-            label={label}
-            value={number}
-            onChangeText={(value) => {
-              setNumber(value);
-              setFieldError(null);
-            }}
-            keyboardType="phone-pad"
-            autoComplete="tel"
-            textContentType="telephoneNumber"
-            hint={t('auth.phone.hint')}
-            error={fieldError}
-            testID="signInPhone.number"
-          />
-        </View>
-        {failure || store.signInNotice ? (
-          <View className="mt-4">
-            {/* P-1028 (TRX-804) M5: why a phone sign-in started again here, until the next try. */}
-            <ErrorText testID="signInPhone.error">{failure ?? store.signInNotice ?? ''}</ErrorText>
+      <KeyboardSafe>
+        <KeyboardScrollView
+          contentContainerClassName="grow px-4 pb-4"
+          keyboardShouldPersistTaps="handled"
+        >
+          <AuthHeader onBack={() => router.back()} />
+          <AuthIcon name="phone" />
+          <View className="mt-5 gap-2">
+            <Text variant="h1" accessibilityRole="header">
+              {t('auth.phone.title')}
+            </Text>
+            <Text muted>{t('auth.phone.body')}</Text>
           </View>
-        ) : null}
 
-        <View className="mt-5 rounded bg-surface p-3">
-          <Text variant="body-sm" muted>
-            {t('auth.phone.note')}
-          </Text>
-        </View>
+          <View className="mt-7">
+            <TextField
+              label={label}
+              value={number}
+              onChangeText={(value) => {
+                setNumber(value);
+                setFieldError(null);
+              }}
+              keyboardType="phone-pad"
+              autoComplete="tel"
+              textContentType="telephoneNumber"
+              hint={t('auth.phone.hint')}
+              error={fieldError}
+              testID="signInPhone.number"
+            />
+          </View>
+          {failure || store.signInNotice ? (
+            <View className="mt-4">
+              {/* P-1028 (TRX-804) M5: why a phone sign-in started again here, until the next try. */}
+              <ErrorText testID="signInPhone.error">
+                {failure ?? store.signInNotice ?? ''}
+              </ErrorText>
+            </View>
+          ) : null}
 
-        <View className="flex-1" />
-        <View className="mt-6 gap-2">
-          <Button
-            label={t('auth.reset.sendCode')}
-            testID="signInPhone.sendCode"
-            disabled={busy || wait.waiting || !number.trim()}
-            onPress={() => void send()}
-          />
-          <Button
-            label={t('auth.phone.useEmail')}
-            variant="ghost"
-            testID="signInPhone.useEmail"
-            onPress={() => router.back()}
-          />
-        </View>
-      </ScrollView>
+          <View className="mt-5 rounded bg-surface p-3">
+            <Text variant="body-sm" muted>
+              {t('auth.phone.note')}
+            </Text>
+          </View>
+
+          <View className="flex-1" />
+          <View className="mt-6 gap-2">
+            <Button
+              label={t('auth.reset.sendCode')}
+              testID="signInPhone.sendCode"
+              disabled={busy || wait.waiting || !number.trim()}
+              onPress={() => void send()}
+            />
+            <Button
+              label={t('auth.phone.useEmail')}
+              variant="ghost"
+              testID="signInPhone.useEmail"
+              onPress={() => router.back()}
+            />
+          </View>
+        </KeyboardScrollView>
+      </KeyboardSafe>
     </SafeAreaView>
   );
 }

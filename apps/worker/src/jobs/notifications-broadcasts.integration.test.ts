@@ -503,20 +503,22 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
         },
       };
     };
-    /**
-     * The mail sent to this file's members. Delivering until each of its rows has been taken once
-     * also sends rows other suites have due (the API's sign-in mail, on CI's shared database).
-     */
+    /** The mail sent to this file's members. */
     const ours = (emails: { to: string; subject: string; text: string }[]) =>
       emails.filter((e) => e.to.endsWith(`.${run}@example.test`));
-    /** Makes the broadcast's rows the oldest due, then delivers until each has been taken once. */
+    /**
+     * Makes the broadcast's rows due, then delivers until each has been taken once. Only its rows
+     * are claimed (P-1459): rows other suites have due are never taken in their place.
+     */
     const deliverAll = async (id: string, d: DeliveryDeps) => {
-      await owner`UPDATE notifications SET scheduled_for = '2000-01-01T00:00:01Z'
-                   WHERE broadcast_id = ${id} AND status = 'queued'`;
+      const rows = await owner<{ id: string }[]>`
+        UPDATE notifications SET scheduled_for = '2000-01-01T00:00:01Z'
+         WHERE broadcast_id = ${id} AND status = 'queued' RETURNING id`;
+      const own = { ...d, onlyNotificationIds: rows.map((r) => r.id) };
       const skip: string[] = [];
       const seen = [];
       for (let turn = 0; turn < 20; turn += 1) {
-        const delivered = await deliverOne(inTx, d, skip);
+        const delivered = await deliverOne(inTx, own, skip);
         if (!delivered) break;
         skip.push(delivered.id);
         if (delivered.templateCode === `broadcast:${id}` || delivered.templateCode === TEMPLATE) {

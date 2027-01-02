@@ -182,7 +182,9 @@ export default function PlanActive() {
   return (
     <SafeAreaView className="flex-1 bg-bg" testID={plan === 'gold' ? 'screen.GD6' : 'screen.P6'}>
       <ScrollView contentContainerClassName="grow gap-4 px-4 pb-8">
-        <AuthHeader onBack={done} title={title} />
+        {/* P-1457: the plan comes from the route, so it is named only once the server says it is
+            held; a link to this screen never shows "your Gold plan is active" by itself. */}
+        <AuthHeader onBack={done} title={view.data?.held ? title : undefined} />
         {body()}
       </ScrollView>
     </SafeAreaView>

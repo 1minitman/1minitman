@@ -109,6 +109,10 @@ export interface components {
             latitude: number;
             longitude: number;
         };
+        CoarseArea: {
+            latitude: number;
+            longitude: number;
+        };
         GroupInvite: {
             /** Format: uuid */
             id: string;
@@ -2730,6 +2734,10 @@ export interface components {
         };
         MeetupCheckinRequest: {
             response: components["schemas"]["CheckinResponse"];
+            coarse_location?: components["schemas"]["CoarseArea"];
+        };
+        MeetupCheckinSnoozeRequest: {
+            coarse_location?: components["schemas"]["CoarseArea"];
         };
         MeetupFeedbackRequest: {
             feeling: components["schemas"]["MeetupFeeling"];
@@ -2945,6 +2953,7 @@ export interface components {
             meetup_id?: string;
             /** Format: uuid */
             client_id: string;
+            coarse_location?: components["schemas"]["CoarseArea"];
         };
         /** @enum {string} */
         HelpKind: "need_help" | "emergency_call";

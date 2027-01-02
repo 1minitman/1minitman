@@ -26,15 +26,19 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
     // In the catalogue and runnable, but without a queue: the send fails.
     queueless: testJobName('queueless'),
   };
+  /** This file's requests: each pass takes among them only (P-1460). */
+  const made: string[] = [];
   const deps = () => ({
     database,
     queue: boss,
+    onlyIds: [...made],
   });
 
-  // processRunRequests takes every pending request in the table. The API's run and retry tests
-  // file theirs under the shared lock and remove them before letting go; each test here files,
-  // passes over and checks its requests inside one lock span (`locking`), so their requests stay
-  // out of these counts, and every request a test leaves is handled before the lock goes.
+  // processRunRequests takes every pending request in the table. Each pass here takes this file's
+  // only (`onlyIds`, P-1460): other suites file pending requests without the lock (the API's
+  // waitlist and network-rules tests), and they never enter these counts. Each test still files,
+  // passes over and checks its requests inside one lock span (`locking`), and every request it
+  // leaves is handled before the lock goes.
   beforeAll(async () => {
     database = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 4 });
     for (const [name, active] of [
@@ -84,6 +88,7 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
       INSERT INTO job_run_requests (job_name, kind, source_job_id, requested_by)
       VALUES (${name}, ${sourceJobId ? 'retry' : 'run'}, ${sourceJobId}::uuid, ${admin})
       RETURNING id`;
+    made.push(row!.id);
     return row!.id;
   };
   const stateOf = async (id: string) => {
@@ -153,6 +158,30 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
     LOCK_WAIT_MS,
   );
 
+  test(
+    'onlyIds takes only those requests; without it the oldest pending request goes (P-1460)',
+    locking(async () => {
+      // Two jobs: one open run per job (`uq_job_run_requests_open_run`).
+      const older = await request(names.inactive);
+      const newer = await request(names.queueless);
+      expect(await processRunRequests({ ...deps(), onlyIds: [newer] })).toEqual({
+        sent: 0,
+        refused: 0,
+        failed: 1,
+      });
+      expect(await stateOf(newer)).toMatchObject({ status: 'failed' });
+      expect(await stateOf(older)).toMatchObject({ status: 'pending' });
+      // The default is the job's: the oldest pending request of the whole table. `older` dates
+      // from -infinity, before any request another suite can leave.
+      await database.sql`UPDATE job_run_requests SET created_at = '-infinity' WHERE id = ${older}`;
+      expect(await processRunRequests({ database, queue: boss, batchSize: 1 })).toMatchObject({
+        refused: 1,
+      });
+      expect(await stateOf(older)).toMatchObject({ status: 'refused' });
+    }),
+    LOCK_WAIT_MS,
+  );
+
   // P-1404 (TRX-1179): the queue calls run on the queue login's own connection, so a pass whose
   // transaction rolls back after its retry leaves the request pending and the job retried. The
   // next pass finds the job retried since the request and records it sent, not refused.
@@ -186,7 +215,7 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
       try {
         const id = await request(names.runnable);
         const pass = await Promise.race([
-          processRunRequests({ database: one, queue: boss }),
+          processRunRequests({ database: one, queue: boss, onlyIds: [id] }),
           new Promise<'waiting'>((resolve) => setTimeout(() => resolve('waiting'), 10_000)),
         ]);
         expect(pass).toMatchObject({ sent: 1 });
@@ -247,10 +276,11 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
     'audit.verify_chain: a request without its range is refused; with it, the range and who asked are sent (TRX-181)',
     locking(async () => {
       const verify = 'audit.verify_chain';
-      // One pending run per job: a request left by another file would be taken first.
-      await database.sql`DELETE FROM job_run_requests WHERE job_name = ${verify} AND status = 'pending'`;
       const hadQueue = (await boss.getQueue(verify)) !== null;
       if (!hadQueue) await boss.createQueue(verify);
+      // One open run per job (`uq_job_run_requests_open_run`): a pending one another file left
+      // would refuse this file's insert.
+      await database.sql`DELETE FROM job_run_requests WHERE job_name = ${verify} AND status = 'pending'`;
       const ids: string[] = [];
       try {
         const bare = await request(verify);
@@ -267,6 +297,7 @@ describe.skipIf(!databaseTestsReady)('job_run_requests poller', () => {
         VALUES (${verify}, 'run', ${admin}, ${JSON.stringify(range)}::jsonb)
         RETURNING id`;
         ids.push(row!.id);
+        made.push(row!.id);
         expect(await processRunRequests(deps())).toMatchObject({ sent: 1 });
         const job = await boss.getJobById(verify, row!.id);
         expect(job?.data).toEqual({ ...range, requested_by: admin });

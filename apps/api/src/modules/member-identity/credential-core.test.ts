@@ -152,9 +152,10 @@ const memoryStore = (clock: () => number) => {
       );
       return Promise.resolve({ ...c });
     },
-    recordWrongCode(id) {
+    claimTry(id) {
       const c = find(id);
-      c.attempts = Math.min(c.attempts + 1, c.maxAttempts);
+      if (c.attempts >= c.maxAttempts || c.consumedAt !== null) return Promise.resolve(null);
+      c.attempts += 1;
       return Promise.resolve(c.attempts);
     },
     lockChallenge(id, until) {
@@ -166,6 +167,7 @@ const memoryStore = (clock: () => number) => {
       if (consumeRace) c.consumedAt = new Date(clock());
       if (c.consumedAt) return Promise.resolve(false);
       c.consumedAt = new Date(clock());
+      c.attempts = Math.max(c.attempts - 1, 0);
       return Promise.resolve(true);
     },
     recordLockout(lock) {

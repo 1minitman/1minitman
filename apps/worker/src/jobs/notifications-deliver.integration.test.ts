@@ -282,8 +282,12 @@ describe.skipIf(!ready)('notifications.deliver', () => {
    */
   const deliver = (d: DeliveryDeps, skip: string[] = []) =>
     deliverOne(inTx, { ...d, onlyNotificationIds: [...made] }, skip);
-  /** The job's own claim, unfiltered: for the tests of claim order (rows dated before 2000). */
-  const deliverAny = (d: DeliveryDeps) => deliverOne(inTx, d);
+  /**
+   * The job's own claim, with its order and locks, over this test's rows (P-1459): unfiltered, a
+   * row another suite has due, dated earlier, would be taken first.
+   */
+  const deliverAny = (d: DeliveryDeps) =>
+    deliverOne(inTx, { ...d, onlyNotificationIds: [...made] });
 
   test('migration 0024: the job runs every minute', async () => {
     const [row] = await owner<{ cron: string; is_active: boolean }[]>`
@@ -1289,7 +1293,9 @@ describe.skipIf(!ready)('notifications.deliver', () => {
       const id = await smsRow('+2348000000003');
       const termii = counting('termii');
       const d = deps({ smsSenders: { termii: termii.sender } }).deps;
-      await expect(deliverOne(dyingAfterSend(), d)).rejects.toThrow('worker killed');
+      await expect(
+        deliverOne(dyingAfterSend(), { ...d, onlyNotificationIds: [id] }),
+      ).rejects.toThrow('worker killed');
       expect(termii.calls).toHaveLength(1);
       expect(await state(id)).toMatchObject({
         status: 'queued',
@@ -1338,7 +1344,7 @@ describe.skipIf(!ready)('notifications.deliver', () => {
         const d = deps({ smsSenders: { termii: termii.sender } }).deps;
         await deliverOne(
           changedBetween(() => change(id)),
-          d,
+          { ...d, onlyNotificationIds: [id] },
         );
         expect(termii.calls).toHaveLength(1);
         const after = await state(id);
@@ -1377,7 +1383,9 @@ describe.skipIf(!ready)('notifications.deliver', () => {
           : withWorkerTx(worker, fn);
       };
       const d = deps({ smsSenders: { termii: termii.sender } }).deps;
-      await expect(deliverOne(flaky, d)).rejects.toThrow('connection lost');
+      await expect(deliverOne(flaky, { ...d, onlyNotificationIds: [id] })).rejects.toThrow(
+        'connection lost',
+      );
       expect(turns).toBe(2);
       expect(await state(id)).toMatchObject({ status: 'queued', provider: 'termii', error: null });
       expect(termii.calls).toHaveLength(1);
@@ -1389,7 +1397,9 @@ describe.skipIf(!ready)('notifications.deliver', () => {
       const twilio = counting('twilio');
       const senders = { termii: termii.sender, twilio: twilio.sender };
       const first = deps({ smsSenders: senders }).deps;
-      await expect(deliverOne(dyingAfterSend(), first)).rejects.toThrow('worker killed');
+      await expect(
+        deliverOne(dyingAfterSend(), { ...first, onlyNotificationIds: [id] }),
+      ).rejects.toThrow('worker killed');
       await endLease(id);
       const failedOver = deps({
         smsSenders: senders,

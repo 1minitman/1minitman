@@ -19,8 +19,8 @@ import { createExportsAdminPurge } from './exports-admin-purge';
 
 // exports.admin.build and exports.admin.purge as app_worker, against the local S3 stand-in, never
 // a hosted bucket (MOD-01-WRK-02). Done when an exported file re-verifies offline and the file is
-// gone after expiry. Test exports are created long ago (year 2000), so the job, which claims the
-// oldest first, takes them before any export another test left queued; the setup rows go in
+// gone after expiry. The job claims among this file's exports only (`onlyIds`, P-1460), so an
+// export another suite left queued, dated earlier, is never taken here; the setup rows go in
 // through the migration login and are removed again at the end.
 const ready = databaseTestsReady && Boolean(migrationUrl);
 const VERIFIER = resolve(import.meta.dir, '../../../../scripts/verify-audit-export.mjs');
@@ -56,6 +56,8 @@ describe.skipIf(!ready)('console exports', () => {
   /** `created_at` of this file's first and last audit row, with microseconds. */
   const span = { first: '', last: '' };
 
+  /** This file's exports: the job claims among them only (P-1460). */
+  const exportIds: string[] = [];
   const queue = async (
     format: string,
     filters: Record<string, unknown> = { target_type: 'wrk02_test', target_id: marker },
@@ -68,6 +70,7 @@ describe.skipIf(!ready)('console exports', () => {
               ${owner.json({ from, to, include_hashes: true, ...filters } as postgres.JSONValue)},
               ${extra.status ?? 'queued'}, ${extra.claimedAt ?? null}, ${LONG_AGO})
       RETURNING id`;
+    exportIds.push(row!.id);
     return row!.id;
   };
   /** An export of another module and kind (TRX-184): no range, CSV unless said. */
@@ -77,6 +80,7 @@ describe.skipIf(!ready)('console exports', () => {
         (requested_by, permission_key, module, kind, format, filters, created_at)
       VALUES (${adminId}, 'audit.export', ${module}, ${kind}, ${format}, '{}'::jsonb, ${LONG_AGO})
       RETURNING id`;
+    exportIds.push(row!.id);
     return row!.id;
   };
   const exportRow = async (id: string) => {
@@ -95,7 +99,7 @@ describe.skipIf(!ready)('console exports', () => {
     return row!;
   };
   const build = (deps: Partial<Parameters<typeof createExportsAdminBuild>[0]> = {}) =>
-    createExportsAdminBuild({ storage, batchRows: 2, ...deps }).handle(
+    createExportsAdminBuild({ storage, batchRows: 2, onlyIds: [...exportIds], ...deps }).handle(
       {},
       { database: worker, logger: recordingLogger() },
     );
@@ -244,6 +248,18 @@ describe.skipIf(!ready)('console exports', () => {
     expect(text.split('\r\n')).toEqual([expect.stringMatching(/^chain_seq,id,/), '']);
   });
 
+  test('onlyIds claims only those rows; without it the oldest claimable row goes (P-1460)', async () => {
+    const older = await queue('csv');
+    const newer = await queue('csv');
+    const now = new Date();
+    expect((await claimExport(worker, now, [newer]))?.id).toBe(newer);
+    // The default is the job's: the oldest claimable row of the whole table. `older` dates from
+    // -infinity, before any row another suite can leave.
+    await owner`UPDATE admin_exports SET created_at = '-infinity' WHERE id = ${older}`;
+    expect((await claimExport(worker, now))?.id).toBe(older);
+    await owner`DELETE FROM admin_exports WHERE id IN (${older}, ${newer})`;
+  });
+
   test('the lease: a stale building row is claimed again, a live one is not', async () => {
     const now = new Date();
     const live = await queue('csv', undefined, {
@@ -254,14 +270,12 @@ describe.skipIf(!ready)('console exports', () => {
       status: 'building',
       claimedAt: new Date(now.getTime() - EXPORT_LEASE_MS - 60_000),
     });
-    const claim = await claimExport(worker, now);
+    const claim = await claimExport(worker, now, [live, stale]);
     expect(claim?.id).toBe(stale);
     expect((await exportRow(stale)).claimed_at?.getTime()).toBe(now.getTime());
     expect((await exportRow(live)).status).toBe('building');
     // Nothing else of ours is claimable now.
-    const next = await claimExport(worker, now);
-    expect(next?.id === live).toBe(false);
-    if (next) await owner`UPDATE admin_exports SET status = 'queued' WHERE id = ${next.id}`;
+    expect(await claimExport(worker, now, [live, stale])).toBeNull();
     await owner`DELETE FROM admin_exports WHERE id IN (${live}, ${stale})`;
   });
 
