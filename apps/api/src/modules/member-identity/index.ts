@@ -323,3 +323,6 @@ export {
   type SmsLimiter,
 } from './application/sms-gate';
 export { postgresNumberCountry, postgresSmsCapAlert } from './infrastructure/sms-gate-store';
+
+/** P-1423 (TRX-1198): MOD-03's code hasher, for an admin's test-number code as for members'. */
+export { argon2CodeHasher } from './infrastructure/credential-adapters';

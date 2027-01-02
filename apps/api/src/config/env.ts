@@ -201,6 +201,11 @@ const EnvSchema = z
      * the steps.
      */
     RESEND_API_KEY: z.string().default(''),
+    /**
+     * P-1423 (TRX-1198): Expo's access token for an admin's push test send (enhanced push security),
+     * as the worker reads it; unset, Expo still takes the send.
+     */
+    EXPO_PUSH_ACCESS_TOKEN: z.string().default(''),
     /** `Name <address@domain>`, on the domain verified at Resend. */
     EMAIL_FROM: z.string().default(''),
     /** Signing secret of the Resend webhook endpoint (`whsec_…`). */

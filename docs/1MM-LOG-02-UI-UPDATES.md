@@ -256,8 +256,8 @@ By screen id from the UI inventory, in flow order.
 - **UI part:** Screen LG4 "Trusted contacts" [INV LG4]. Element: the add-contact form (today name and phone only, plus "Choose from my contacts").
 - **Change:** Add to the add-contact form: an optional **Relationship** field, and a **channel** choice between SMS and WhatsApp for how the contact is reached. Keep "Choose from my contacts" as a picker that returns one contact; add one line of text saying the address book is never uploaded.
 - **Why:** Columns `trusted_contacts.channel` and `trusted_contacts.relationship` exist and the admin safety desk (A15) shows the relationship [SQL], [DDR A57], but LG4 has no input for either. The contact picker needs the `expo-contacts` library, which is proposed as an addition to the stack in [1MM-LOG-03](1MM-LOG-03-TECHNICAL-REFERENCE-EXTENSIONS.md) together with the consent record written when a contact is added.
-- **Blocks:** `MOD-13-API-05`; `MOD-13-MOB-01` (H2, LG4, LG5 preview)
-- **Priority:** Blocks an API gate
+- **Blocks:** `MOD-13-MOB-01` (H2, LG4, LG5 preview). `MOD-13-API-05` is no longer blocked: the add body takes `channel` and `relationship`, and P-1283 writes the contact-consent record (P-1430)
+- **Priority:** Blocks a client task
 - **Status:** Open
 
 ### UIU-015 · H1B · Chat with support: satisfaction rating after "solved"
@@ -383,7 +383,7 @@ By module A01–A36 and view.
 - **Why:** The CHECK constraints on `site_pages.template` and `site_blocks.kind` hold 21 templates and 41 catalogue block kinds [SQL], [WEB §6.3]; the A28 text lists 9 and 14.
 - **Blocks:** `MOD-15-ADM-01` (A28 pages, editor, blocks)
 - **Priority:** Blocks a client task
-- **Status:** Open
+- **Status:** Decided (P-1448, TRX-1223, 1 Jan 2027): the console follows schema v3.4 through `packages/contracts`: the 21 templates (`CMS_PAGE_TEMPLATES`) and, for a new block, the kinds the API accepts (`CMS_WRITABLE_BLOCK_KINDS`; catalogue kinds still without fields wait on GAP-MOD15-03 and GAP-MOD15-20; the 12 older kinds are not offered). MOD-15's plan rows carry the lists (GAP-MOD15-09 closed); the [ADM A28]/[ADM A29] text and board are corrected in the private spec pack, outside this repository
 
 ### UIU-026 · A29 · Careers applications: status list
 
@@ -394,7 +394,7 @@ By module A01–A36 and view.
 - **Why:** The CHECK on `job_applications.status` holds those seven values since schema v3.4 [SQL], [DDR W13].
 - **Blocks:** `MOD-15-ADM-04` (labels)
 - **Priority:** Blocks a client task
-- **Status:** Open
+- **Status:** Decided (P-1448, TRX-1223, 1 Jan 2027): the console follows schema v3.4 through `packages/contracts`: the seven application statuses received, reviewing, interview, offer, hired, not_progressed, withdrawn (`JOB_APPLICATION_STATUSES`). MOD-15's plan rows carry the lists (GAP-MOD15-09 closed); the [ADM A28]/[ADM A29] text and board are corrected in the private spec pack, outside this repository
 
 ### UIU-027 · A32 · Responses: "tighten an existing policy" wording
 

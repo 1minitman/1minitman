@@ -2,7 +2,8 @@ import { z } from '@hono/zod-openapi';
 import { AdminReasonSchema } from './admin';
 import { TranslationKeySchema } from './i18n';
 import { cursorPage } from './pagination';
-import { AppLocaleSchema } from './primitives';
+import { AppLocaleSchema, E164Schema } from './primitives';
+import { EXPO_PUSH_TOKEN_PATTERN } from './push-tokens';
 import { boundedText } from './text';
 
 /*
@@ -181,15 +182,21 @@ export const AdminTemplatePreviewSchema = z
   .object({ code: z.string(), items: z.array(TemplatePreviewItemSchema) })
   .openapi('AdminTemplatePreview');
 
+/** The channels a test send can use ([ADM A25]; P-1423, GAP-MOD11-02). */
+export const TEST_SEND_CHANNELS = ['email', 'push', 'sms'] as const;
+
 /**
- * An e-mail test send ([ADM A25]): always to the calling admin's own address, which no field or
- * header can change; the subject starts with "[TEST] ". Push and SMS wait for GAP-MOD11-02.
+ * A test send ([ADM A25]): always to the calling admin's own destination, which no field or
+ * header can change: their address for e-mail, their own push token or verified SMS number
+ * (`/admin/v1/me/test-destinations`, P-1423) for push and SMS. What is sent starts with "[TEST] ".
  */
 export const AdminTemplateTestSendRequestSchema = z
   .object({
     locale: AppLocaleSchema,
     params: TemplateSampleParamsSchema.default({}),
     recipient_kind: z.enum(TEMPLATE_RECIPIENT_KINDS).default('member'),
+    /** P-1423 (TRX-1198): e-mail unless said; the template must list the channel. */
+    channel: z.enum(TEST_SEND_CHANNELS).default('email'),
     reason: AdminReasonSchema,
   })
   .strict()
@@ -197,8 +204,61 @@ export const AdminTemplateTestSendRequestSchema = z
 
 export const AdminTemplateTestSendSchema = z
   .object({
-    /** The caller's own address, masked. */
+    /** The caller's own destination, masked. */
     sent_to: z.string(),
+    /** The e-mail's subject, the push's title, or the SMS's text; each starts with "[TEST] ". */
     subject: z.string(),
   })
   .openapi('AdminTemplateTestSend');
+
+/**
+ * P-1423 (TRX-1198; GAP-MOD11-02): the calling admin's own push and SMS test destinations, masked.
+ * `sms_pending` is a number sent a code and not yet confirmed; it receives no test send.
+ */
+export const AdminTestDestinationsSchema = z
+  .object({
+    push: z.string().nullable(),
+    sms: z.string().nullable(),
+    sms_pending: z.string().nullable(),
+  })
+  .openapi('AdminTestDestinations');
+
+/** An Expo push token of the admin's own test device, pasted from a build that shows it. */
+export const AdminTestPushDestinationSchema = z
+  .object({
+    token: z.string().regex(EXPO_PUSH_TOKEN_PATTERN, 'Expected an Expo push token'),
+    reason: AdminReasonSchema,
+  })
+  .strict()
+  .openapi('AdminTestPushDestination');
+
+/** A number for SMS tests: a one-time code is sent to it, and only a confirmed number is kept. */
+export const AdminTestSmsDestinationSchema = z
+  .object({ number: E164Schema, reason: AdminReasonSchema })
+  .strict()
+  .openapi('AdminTestSmsDestination');
+
+export const AdminTestSmsCodeSentSchema = z
+  .object({
+    /** The number the code went to, masked. */
+    sent_to: z.string(),
+    expires_at: z.iso.datetime(),
+  })
+  .openapi('AdminTestSmsCodeSent');
+
+export const AdminTestSmsVerifySchema = z
+  .object({
+    code: z.string().regex(/^[0-9]{6}$/, 'Expected the six-digit code'),
+    reason: AdminReasonSchema,
+  })
+  .strict()
+  .openapi('AdminTestSmsVerify');
+
+export const AdminTestDestinationChannelParamsSchema = z.object({
+  channel: z.enum(['push', 'sms']),
+});
+
+export const AdminTestDestinationDeleteSchema = z
+  .object({ reason: AdminReasonSchema })
+  .strict()
+  .openapi('AdminTestDestinationDelete');

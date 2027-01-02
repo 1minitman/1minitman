@@ -13,6 +13,7 @@ import { ProblemError, type ProblemDetails } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
 import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
+import { rateLimit, type RateLimits } from '../../../platform/rate-limit/middleware';
 import { approvalAccepted, auditContextFrom, type ApprovalEngine } from '../../admin-access';
 import { BadCursorError, patchKind, templateProblem } from '../domain/templates';
 import { REQUIRED_CHANNELS_ACTION } from '../infrastructure/template-executors';
@@ -34,6 +35,8 @@ export interface TemplateAdminDeps {
   approvals?: Pick<ApprovalEngine, 'request'>;
   /** Absent: preview and test send refuse with 503. */
   preview?: TemplatePreview;
+  /** P-1423 (TRX-1198): `admin.test_send` on every test send; absent in documents and tests. */
+  rateLimits?: RateLimits;
 }
 
 const down = (): Promise<never> => Promise.reject(new ProblemError('dependency_unavailable'));
@@ -58,7 +61,14 @@ export const mountTemplateAdminRoutes = (router: Router, deps: TemplateAdminDeps
   router.on('POST', '/templates', guards.requireAdmin(PERMISSION), write);
   router.on('PATCH', '/templates/:code', guards.requireAdmin(PERMISSION), requireIfMatch(), write);
   router.on('POST', '/templates/:code/preview', guards.requireAdmin(PERMISSION));
-  router.on('POST', '/templates/:code/test-send', guards.requireAdmin(PERMISSION), write);
+  router.on(
+    'POST',
+    '/templates/:code/test-send',
+    guards.requireAdmin(PERMISSION),
+    // P-1423 (migration 0379): counted before the work, as every limited route counts.
+    ...(deps.rateLimits ? [rateLimit(deps.rateLimits, 'admin.test_send')] : []),
+    write,
+  );
 
   router.openapi(adminTemplateListRoute, async (c) => {
     try {
@@ -168,13 +178,14 @@ export const mountTemplateAdminRoutes = (router: Router, deps: TemplateAdminDeps
 
   router.openapi(adminTemplateTestSendRoute, async (c) => {
     const { code } = c.req.valid('param');
-    const { reason, locale, params, recipient_kind } = c.req.valid('json');
+    const { reason, locale, params, recipient_kind, channel } = c.req.valid('json');
     const context = auditContextFrom(c, { permissionKey: PERMISSION, reason });
     // The recipient is the signed-in admin: the session's id, never a value of the request.
     const result = await preview.testSend(context, currentAdmin(c).adminId, code, {
       locale,
       params,
       recipientKind: recipient_kind,
+      channel,
     });
     if (!result.ok) return refuse(result);
     return c.json(result.value, 202);
