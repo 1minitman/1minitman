@@ -4,6 +4,7 @@ import { ProblemError } from '../../platform/errors';
 import {
   createEdgeTrafficReads,
   edgeRows,
+  edgeTrafficReaderFromProcess,
   EdgeTrafficUnavailableError,
   OTHER,
   PLACEHOLDER_EDGE_SAMPLE,
@@ -161,6 +162,20 @@ describe('the edge traffic read (P-1474)', () => {
     expect(error).toBeInstanceOf(ProblemError);
     expect(error).toMatchObject({ code: 'dependency_unavailable', expected: true });
     expect(warnings).toEqual([['edge traffic unavailable', { error: 'not_configured' }]]);
+  });
+
+  test('the process reader is the placeholder until MOD-17-OPS-01: not configured in production, the sample elsewhere', async () => {
+    const request = { from: new Date(0), to: new Date(1), groupBy: 'status_class' } as const;
+    const signal = new AbortController().signal;
+    const inProduction = await edgeTrafficReaderFromProcess('production')
+      .edgeTraffic(request, signal)
+      .catch((e: unknown) => e);
+    expect(inProduction).toBeInstanceOf(EdgeTrafficUnavailableError);
+    expect(inProduction).toMatchObject({ kind: 'not_configured' });
+    expect(await edgeTrafficReaderFromProcess('staging').edgeTraffic(request, signal)).toEqual({
+      sample: true,
+      rows: PLACEHOLDER_EDGE_SAMPLE.status_class,
+    });
   });
 
   test('Cloudflare slower than the bound: a 503, not expected, and the read is aborted', async () => {
