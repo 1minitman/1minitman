@@ -170,14 +170,13 @@ const CompanyFacts = z.array(
   }),
 );
 
-// [WEB §6.2] emergency_numbers: TRX-022 makes `countries` the number's source; the seeded rows
-// keep number and verification [SQL] alongside the website text.
+// [WEB §6.2] emergency_numbers: the website's text about each country's emergency line. TRX-022
+// makes `countries` the number's only source (`emergency_number`, verified by `config.markets`;
+// the content export carries both), so P-1429 (TRX-1204, GAP-MOD15-08; migration 0380) takes the
+// number and its verification out of this setting: an entry naming them is refused.
 const EmergencyNumbers = z.array(
   z.strictObject({
     country: IsoCountry,
-    number: z.string().min(1).optional(),
-    verified_by: z.string().nullable().optional(),
-    verified_at: z.iso.datetime({ offset: true }).nullable().optional(),
     service: localised().optional(),
     notes: localised().optional(),
   }),

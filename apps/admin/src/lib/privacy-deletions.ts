@@ -35,3 +35,25 @@ export const deletionStatusLabel = (status: DeletionStatus) => t(STATUS_LABEL[st
 /** When the row ended: executed, or cancelled; null while it is still scheduled or failed. */
 export const endedAt = (row: Pick<AdminDeletion, 'executed_at' | 'cancelled_at'>) =>
   row.executed_at ?? row.cancelled_at;
+
+// "Erase now" (P-1445, TRX-1220; rule 20): an approval request under `users.erase`, with a reason
+// and an optional named approver; nothing changes until a second admin approves. Offered on a
+// scheduled row, and on a failed one (the retry path; coordinator, 1 Jan 2027); never on an
+// executed or cancelled one. A row under a legal hold shows it disabled: the API refuses it (409).
+
+/** The permission "Erase now" needs. */
+export const ERASE_PERMISSION = 'users.erase';
+
+/** Whether a row offers "Erase now": `offer`, `held` (shown disabled) or `null` (not at all). */
+export const eraseNowOf = (
+  row: Pick<AdminDeletion, 'status' | 'has_legal_hold'>,
+): 'offer' | 'held' | null => {
+  if (row.status !== 'scheduled' && row.status !== 'failed') return null;
+  return row.has_legal_hold ? 'held' : 'offer';
+};
+
+/** The request's body: the trimmed reason and, when named, the approver. */
+export const eraseNowBody = (reason: string, approverId?: string) => ({
+  reason: reason.trim(),
+  ...(approverId ? { approver_id: approverId } : {}),
+});

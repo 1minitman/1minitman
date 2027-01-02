@@ -1,5 +1,6 @@
 import { DELETION_STATUSES, type DeletionStatus } from '@1minitman/contracts';
 import {
+  Button,
   DataTable,
   EmptyState,
   Field,
@@ -9,7 +10,8 @@ import {
 } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { LoadFailed, Loading } from '../access/rbac-ui';
+import { useState } from 'react';
+import { LoadFailed, Loading, type SentRequest } from '../access/rbac-ui';
 import { formatDay } from '../auth/format';
 import { useCursorStack } from '../lib/cursor-stack';
 import { deletionView } from '../lib/deletion-state';
@@ -20,14 +22,16 @@ import {
   deletionStatusLabel,
   deletionsQueryOf,
   endedAt,
+  eraseNowOf,
   type AdminDeletion,
 } from '../lib/privacy-deletions';
 import { shortId } from '../lib/rbac';
 import { DELETIONS_PAGE_SIZE, deletionsQuery } from './deletion-queries';
+import { EraseNowDialog } from './erase-now-dialog';
 
 // A36 Deletions (P-1418, TRX-1193; [ADM A36]): scheduled, reminded, cancelled, executed and
 // failed deletions, each with its store warning, web billing cancellation and hold state. Read
-// only; "Erase now" is P-1445. The state is P-1417's: an executed row with storage objects still
+// only but for "Erase now" (P-1445, TRX-1220), offered to an admin with `users.erase`. The state is P-1417's: an executed row with storage objects still
 // pending reads "Rows erased, files still to delete: N", never "Deleted".
 
 const SOURCE_LABEL: Record<AdminDeletion['source'], MessageKey> = {
@@ -40,7 +44,7 @@ const SOURCE_LABEL: Record<AdminDeletion['source'], MessageKey> = {
 const Day = ({ iso }: { iso: string | null }) =>
   iso ? <>{formatDay(iso)}</> : <span className="text-fg-2">—</span>;
 
-const columns: DataTableColumn<AdminDeletion>[] = [
+const baseColumns: DataTableColumn<AdminDeletion>[] = [
   {
     id: 'member',
     header: t('admin.deletions.column_member'),
@@ -130,13 +134,55 @@ const columns: DataTableColumn<AdminDeletion>[] = [
   },
 ];
 
+/** The "Erase now" cell: the button, disabled with the reason under a hold, or nothing. */
+const EraseCell = ({ row, onErase }: { row: AdminDeletion; onErase: (userId: string) => void }) => {
+  const offer = eraseNowOf(row);
+  if (offer === null) return null;
+  if (offer === 'held') {
+    return (
+      <span className="flex flex-col gap-1" data-testid="deletions.erase_held">
+        <Button size="compact" variant="destructive" disabled>
+          {t('admin.deletions.erase_now')}
+        </Button>
+        <span className="text-caption text-fg-2">{t('admin.deletions.erase_held')}</span>
+      </span>
+    );
+  }
+  return (
+    <Button
+      size="compact"
+      variant="destructive"
+      onClick={() => onErase(row.user_id)}
+      data-testid="deletions.erase"
+    >
+      {t('admin.deletions.erase_now')}
+    </Button>
+  );
+};
+
 export function DeletionsTab({
   search,
   onFilter,
+  canErase,
+  onSent,
 }: {
   search: PrivacySearch;
   onFilter: (status: DeletionStatus | undefined) => void;
+  /** The admin holds `users.erase` (P-1445). */
+  canErase: boolean;
+  onSent: (request: SentRequest) => void;
 }) {
+  const [erasing, setErasing] = useState<string>();
+  const columns: DataTableColumn<AdminDeletion>[] = canErase
+    ? [
+        ...baseColumns,
+        {
+          id: 'erase',
+          header: t('admin.deletions.column_actions'),
+          cell: (row) => <EraseCell row={row} onErase={setErasing} />,
+        },
+      ]
+    : baseColumns;
   const [cursors, setCursors] = useCursorStack({ status: search.deletion_status });
   const cursor = cursors.at(-1);
   const query = useQuery(deletionsQuery(deletionsQueryOf(search, cursor)));
@@ -206,6 +252,16 @@ export function DeletionsTab({
             : {})}
         />
       )}
+      {erasing ? (
+        <EraseNowDialog
+          userId={erasing}
+          onClose={() => setErasing(undefined)}
+          onSent={(request) => {
+            setErasing(undefined);
+            onSent(request);
+          }}
+        />
+      ) : null}
     </section>
   );
 }

@@ -592,8 +592,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * E-mail a test of a template to yourself
-         * @description Renders the e-mail in one locale and sends it at once to the calling admin's own address, subject "[TEST] …" ([ADM A25]). No field or header names the recipient. Not through the outbox: no notification row, preferences or suppression. The template must list `email`, and every part must render, else 422. Push and SMS test sends wait for GAP-MOD11-02; no rate limit yet (GAP-MOD11-21). Audited as `template.test_send` before the send; a send the vendor refuses (502) adds `template.test_send_failed` (TRX-1169).
+         * Send a test of a template to yourself
+         * @description Renders the template in one locale on one channel and sends it at once to the calling admin's own destination, starting "[TEST] " ([ADM A25]): e-mail to their own address; push to their own test push token and SMS to their own confirmed number (`/admin/v1/me/test-destinations`, P-1423, GAP-MOD11-02). No field or header names the recipient. Not through the outbox: no notification row, preferences or suppression. The template must list the channel, the admin must have a destination for it, and every part must render, else 422. Limited by `admin.test_send` per admin (P-1423, superseding GAP-MOD11-21). Audited as `template.test_send` before the send; a send the vendor refuses (502) adds `template.test_send_failed` (TRX-1169).
          */
         post: {
             parameters: {
@@ -677,6 +677,15 @@ export interface paths {
                 };
                 /** @description `locked`: Locked */
                 423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
                     headers: {
                         [name: string]: unknown;
                     };

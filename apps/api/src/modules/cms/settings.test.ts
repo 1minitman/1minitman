@@ -64,17 +64,26 @@ describe('site settings (rule 14)', () => {
     expect(['banner', 'support_reply_times'].map(needsApproval)).toEqual([false, false]);
   });
 
-  test('an emergency number needs who verified it and when', () => {
-    expect(checkSetting('emergency_numbers', [{ country: 'NG', number: '112' }])).toMatchObject({
-      ok: false,
-      errors: [{ path: 'value.0', code: 'required', reason: 'unverified_number' }],
-    });
+  // P-1429 (TRX-1204, GAP-MOD15-08): `countries` is the number's only source (TRX-022), so the
+  // setting holds the website's text about each country's line and never a number.
+  test('P-1429: emergency numbers hold a country and its text; a number or its verification is refused', () => {
     expect(
       checkSetting('emergency_numbers', [
-        { country: 'NG', number: '112', verified_by: 'legal', verified_at: '2026-12-01T00:00:00Z' },
+        { country: 'NG', service: { en: 'Police, fire and ambulance' } },
+        { country: 'GH' },
       ]).ok,
     ).toBe(true);
-    expect(checkSetting('emergency_numbers', [{ country: 'GH' }]).ok).toBe(true);
+    for (const extra of [
+      { number: '112' },
+      { verified_by: 'legal' },
+      { verified_at: '2026-12-01T00:00:00Z' },
+      { number: '112', verified_by: 'legal', verified_at: '2026-12-01T00:00:00Z' },
+    ]) {
+      expect(checkSetting('emergency_numbers', [{ country: 'NG', ...extra }])).toMatchObject({
+        ok: false,
+        code: 'validation',
+      });
+    }
   });
 
   test('a value against its schema; undefined and unknown keys refused', () => {

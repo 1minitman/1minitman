@@ -167,6 +167,7 @@ import ns_n39 from './n39.json';
 import ns_ncat from './ncat.json';
 import ns_newSignIn from './newSignIn.json';
 import ns_notif from './notif.json';
+import ns_notifications from './notifications.json';
 import ns_ob1 from './ob1.json';
 import ns_ob2 from './ob2.json';
 import ns_offline from './offline.json';
@@ -377,6 +378,7 @@ const en = {
   ...ns_ncat,
   ...ns_newSignIn,
   ...ns_notif,
+  ...ns_notifications,
   ...ns_ob1,
   ...ns_ob2,
   ...ns_offline,

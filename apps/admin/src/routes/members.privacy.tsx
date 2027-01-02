@@ -35,7 +35,7 @@ import {
   type LegalHoldStatus,
   type PrivacyTab,
 } from '../lib/legal-holds';
-import { DELETIONS_PERMISSION } from '../lib/privacy-deletions';
+import { DELETIONS_PERMISSION, ERASE_PERMISSION } from '../lib/privacy-deletions';
 import { adminName, shortId } from '../lib/rbac';
 import { useValidSearch } from '../lib/route-search';
 import { DeletionsTab } from '../privacy/deletions-tab';
@@ -105,6 +105,8 @@ function PrivacyPage() {
         ) : tab === 'deletions' ? (
           <DeletionsTab
             search={search}
+            canErase={holds(ERASE_PERMISSION)}
+            onSent={(request) => add([request])}
             onFilter={(status) =>
               void navigate({
                 search: privacySearch({ tab: 'deletions', deletion_status: status }),
