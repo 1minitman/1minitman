@@ -841,9 +841,9 @@ export interface components {
             version: string;
         };
         /** @enum {string} */
-        MemberConsentKind: "age_18" | "terms" | "privacy" | "guidelines" | "location";
+        MemberConsentKind: "age_18" | "terms" | "privacy" | "guidelines" | "location" | "biometric";
         ConsentRequest: {
-            /** @description `age_18`, `terms`, `privacy`, `guidelines` (C5) or `location` (C6). Other kinds are recorded by their own modules: 422 `not_allowed`. */
+            /** @description `age_18`, `terms`, `privacy`, `guidelines` (C5), `location` (C6) or `biometric` (B3, B5: granted only, once sign-up is done; withdrawn through the verification withdrawal). Other kinds are recorded by their own modules: 422 `not_allowed`. */
             kind: string;
             /**
              * @description Only `location` may be withdrawn here.
@@ -852,7 +852,7 @@ export interface components {
             action: "granted" | "withdrawn";
             /**
              * Format: uuid
-             * @description The document shown, for `terms`, `privacy` and `guidelines`: the version in effect, or a published version in its re-accept window (`reaccept_from` passed, `effective_at` not yet; MOD-16-API-01b); any other is 422 `version_not_current`. `age_18` and `location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61).
+             * @description The document shown, for `terms`, `privacy` and `guidelines`: the version in effect, or a published version in its re-accept window (`reaccept_from` passed, `effective_at` not yet; MOD-16-API-01b); any other is 422 `version_not_current`. `biometric` names the `biometric_notice` in effect, and only it (no re-accept window). `age_18` and `location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61).
              */
             document_id?: string | null;
             /** @description The version shown; when it is no longer current, 422 `version_not_current`. */

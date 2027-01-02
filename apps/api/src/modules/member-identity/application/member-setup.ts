@@ -3,6 +3,8 @@ import { ProblemError } from '../../../platform/errors';
 import type { AbuseRuleEvaluator } from './abuse-rules';
 import {
   actionAllowed,
+  BIOMETRIC_DOCUMENT,
+  BIOMETRIC_SCREENS,
   blockedNameCode,
   consentStep,
   DOCUMENT_CONSENTS,
@@ -347,7 +349,21 @@ export const createMemberSetup = (deps: MemberSetupDeps) => {
       async (tx) => usable(await tx.account()).locale,
     );
     let version: string;
-    if (kind in DOCUMENT_CONSENTS) {
+    if (kind === 'biometric') {
+      // P-1492 (TRX-1267; GAP-MOD06-40; MOD-06 plan B3): the biometric notice in effect, and no
+      // other: no re-accept window (that is a C5 rule), no fallback to another version.
+      if (!BIOMETRIC_SCREENS.includes(input.screenCode)) {
+        throw fieldProblem('screen_code', 'not_allowed', 'Biometric consent is given on B3 or B5');
+      }
+      if (!input.documentId) throw fieldProblem('document_id', 'required', 'Name the document');
+      const document = await deps.legal.byId(input.documentId);
+      if (!document || document.kind !== BIOMETRIC_DOCUMENT) {
+        throw fieldProblem('document_id', 'not_allowed', 'Not the biometric notice');
+      }
+      const current = await deps.legal.current(BIOMETRIC_DOCUMENT, document.locale);
+      if (current?.id !== document.id) throw new ProblemError('version_not_current');
+      version = document.version;
+    } else if (kind in DOCUMENT_CONSENTS) {
       if (!input.documentId) throw fieldProblem('document_id', 'required', 'Name the document');
       const document = await deps.legal.byId(input.documentId);
       if (!document || document.kind !== kind) {
@@ -372,6 +388,10 @@ export const createMemberSetup = (deps: MemberSetupDeps) => {
 
     return deps.store.inTransaction(caller.memberId, async (tx) => {
       const account = usable(await tx.account());
+      // P-1492: a face check starts only once sign-up is done (the liveness routes' statuses).
+      if (kind === 'biometric' && account.status === 'onboarding') {
+        throw new ProblemError('illegal_state', { detail: 'Finish sign-up first.' });
+      }
       if (account.status === 'onboarding' && account.step < consentStep(kind)) {
         throw new ProblemError('illegal_state', { detail: 'Finish the earlier steps first.' });
       }

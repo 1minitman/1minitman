@@ -12,6 +12,9 @@ import {
   readApplicationView,
 } from './infrastructure/application-store';
 import { postgresLivenessStore } from './infrastructure/liveness-store';
+import { postgresVerificationStore } from './infrastructure/verification-store';
+import { createLogger } from '../../platform/logger';
+import { createMemberSetupModule } from '../member-identity/signup-module';
 
 // MOD-06-API-04 (P-0414) on PostgreSQL with MOD-06-API-02's tracking: the gates, three tries per
 // application then manual review, the result recorded once and `face_check` marked on a pass.
@@ -203,6 +206,85 @@ describe.skipIf(!memberUrl || !adminUrl)('the face check on PostgreSQL (MOD-06-A
     const [records] = await admin.db.execute<{ n: number }>(sql`
       SELECT count(*)::int AS n FROM verification_records WHERE user_id = ${id}::uuid AND kind = 'manual_review'`);
     expect(records!.n).toBe(1);
+  });
+
+  test('P-1492 (GAP-MOD06-40): agreeing to the biometric notice in effect through POST /v1/consents opens the face check; a stale notice does not; a withdrawal closes it', async () => {
+    verdict = 'pass';
+    // The notice the seed put in place (seed-legal-drafts; draft outside production).
+    const [notice] = await admin.db.execute<{ id: string; version: string }>(sql`
+      SELECT id::text AS id, version FROM legal_documents
+       WHERE kind = 'biometric_notice' AND locale = 'en' AND status = 'draft'
+       ORDER BY created_at DESC, id DESC LIMIT 1`);
+    expect(notice).toBeDefined();
+    const setup = createMemberSetupModule({
+      database,
+      logger: createLogger('error'),
+      appEnv: 'local',
+    });
+    const member = await newMember({ consent: false });
+    expect((await problemOf(step.startSession(member, {}))).code).toBe('consent_missing');
+    const agreed = await setup.recordConsent(
+      { memberId: member },
+      {
+        kind: 'biometric',
+        action: 'granted',
+        documentId: notice!.id,
+        screenCode: 'B5',
+        textHash: null,
+        ip: null,
+        userAgent: null,
+      },
+    );
+    expect(agreed).toMatchObject({ kind: 'biometric', version: notice!.version });
+    const [row] = await admin.db.execute<Record<string, unknown>>(sql`
+      SELECT action::text AS action, document_id::text AS document_id, version, screen_code
+        FROM consent_records WHERE user_id = ${member}::uuid AND kind = 'biometric'`);
+    expect(row).toEqual({
+      action: 'granted',
+      document_id: notice!.id,
+      version: notice!.version,
+      screen_code: 'B5',
+    });
+    const opened = await step.startSession(member, {});
+    expect(opened.session_id).toBeString();
+
+    // A newer notice takes effect (the newest draft outside production): the one agreed above is
+    // now stale, and agreeing to it is refused, nothing recorded, the check stays closed. A notice
+    // named with a version other than its own is refused the same way.
+    const stale = await newMember({ consent: false });
+    const [newer] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO legal_documents (kind, version, locale, title, short_version_md, body_md, status)
+      VALUES ('biometric_notice', ${`99.${Math.floor(Math.random() * 1_000_000)}`}, 'en', 'Newer notice',
+              'Short', 'Body', 'draft')
+      RETURNING id::text AS id`);
+    try {
+      const agree = (documentId: string, version?: string) =>
+        setup.recordConsent(
+          { memberId: stale },
+          {
+            kind: 'biometric',
+            action: 'granted',
+            documentId,
+            ...(version === undefined ? {} : { version }),
+            screenCode: 'B3',
+            textHash: null,
+            ip: null,
+            userAgent: null,
+          },
+        );
+      expect((await problemOf(agree(notice!.id))).code).toBe('version_not_current');
+      expect((await problemOf(agree(newer!.id, notice!.version))).code).toBe('version_not_current');
+      const [count] = await admin.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM consent_records WHERE user_id = ${stale}::uuid`);
+      expect(count!.n).toBe(0);
+      expect((await problemOf(step.startSession(stale, {}))).code).toBe('consent_missing');
+    } finally {
+      await admin.db.execute(sql`DELETE FROM legal_documents WHERE id = ${newer!.id}::uuid`);
+    }
+
+    // The existing withdrawal (PM4) ends it: the face check is closed again.
+    await postgresVerificationStore(database).withdrawFace(member);
+    expect((await problemOf(step.startSession(member, {}))).code).toBe('consent_missing');
   });
 
   test('no consent, no accepted main photo, another member’s session', async () => {

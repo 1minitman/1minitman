@@ -49,8 +49,16 @@ export const marketVerdict = (
 /** The C5 consents sign-up needs (rule 21). */
 export const SIGNUP_CONSENT_KINDS = ['age_18', 'terms', 'privacy', 'guidelines'] as const;
 
-/** Consents this module records; other kinds belong to their own modules (TRX-160). */
-export const MEMBER_SETUP_CONSENT_KINDS = [...SIGNUP_CONSENT_KINDS, 'location'] as const;
+/**
+ * Consents this module records; other kinds belong to their own modules (TRX-160). P-1492
+ * (TRX-1267; GAP-MOD06-40): `biometric` too, as the MOD-06 plan's B3 names this route; it is
+ * granted here and withdrawn through the verification withdrawal.
+ */
+export const MEMBER_SETUP_CONSENT_KINDS = [
+  ...SIGNUP_CONSENT_KINDS,
+  'location',
+  'biometric',
+] as const;
 export type MemberSetupConsentKind = (typeof MEMBER_SETUP_CONSENT_KINDS)[number];
 
 /** Kinds that name a legal document; the others take a document's version (GAP-59, GAP-61). */
@@ -60,6 +68,10 @@ export const DOCUMENT_CONSENTS = {
   guidelines: 'guidelines',
 } as const;
 export const VERSION_FROM = { age_18: 'terms', location: 'privacy' } as const;
+
+/** P-1492: the document a biometric consent names, and the screens it is given on (B3, B5). */
+export const BIOMETRIC_DOCUMENT = 'biometric_notice';
+export const BIOMETRIC_SCREENS: readonly string[] = ['B3', 'B5'];
 
 /** Only `location` may be withdrawn here; the C5 kinds are granted (TRX-160 (c)). */
 export const actionAllowed = (kind: MemberSetupConsentKind, action: 'granted' | 'withdrawn') =>

@@ -6,7 +6,7 @@
           "Member setup"
         ],
         "summary": "Record a consent",
-        "description": "C5 and C6. Append-only. During sign-up the C5 kinds need step 9 and `location` step 10; the fourth C5 consent granted moves the account to step 10. A document consent accepts the version in effect and, during its re-accept window, the published version members are asked to accept (MOD-16-API-01b); any other version is 422 `version_not_current`.",
+        "description": "C5 and C6. Append-only. During sign-up the C5 kinds need step 9 and `location` step 10; the fourth C5 consent granted moves the account to step 10. A document consent accepts the version in effect and, during its re-accept window, the published version members are asked to accept (MOD-16-API-01b); any other version is 422 `version_not_current`. `biometric` (B3, B5; P-1492) takes the biometric notice in effect only, and is 409 `illegal_state` while the account is still signing up.",
         "security": [
           {
             "memberToken": []
@@ -163,7 +163,8 @@
           "terms",
           "privacy",
           "guidelines",
-          "location"
+          "location",
+          "biometric"
         ]
       },
       "ConsentRequest": {
@@ -173,7 +174,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 40,
-            "description": "`age_18`, `terms`, `privacy`, `guidelines` (C5) or `location` (C6). Other kinds are recorded by their own modules: 422 `not_allowed`."
+            "description": "`age_18`, `terms`, `privacy`, `guidelines` (C5), `location` (C6) or `biometric` (B3, B5: granted only, once sign-up is done; withdrawn through the verification withdrawal). Other kinds are recorded by their own modules: 422 `not_allowed`."
           },
           "action": {
             "type": "string",
@@ -189,7 +190,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The document shown, for `terms`, `privacy` and `guidelines`: the version in effect, or a published version in its re-accept window (`reaccept_from` passed, `effective_at` not yet; MOD-16-API-01b); any other is 422 `version_not_current`. `age_18` and `location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61)."
+            "description": "The document shown, for `terms`, `privacy` and `guidelines`: the version in effect, or a published version in its re-accept window (`reaccept_from` passed, `effective_at` not yet; MOD-16-API-01b); any other is 422 `version_not_current`. `biometric` names the `biometric_notice` in effect, and only it (no re-accept window). `age_18` and `location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61)."
           },
           "version": {
             "type": [

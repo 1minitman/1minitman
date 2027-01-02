@@ -67,8 +67,9 @@ export const LocationResponseSchema = z
   })
   .openapi('LocationResponse');
 
+// P-1492 (TRX-1267): `biometric` added, the kind B3 and B5 record here.
 export const ConsentKindSchema = z
-  .enum(['age_18', 'terms', 'privacy', 'guidelines', 'location'])
+  .enum(['age_18', 'terms', 'privacy', 'guidelines', 'location', 'biometric'])
   .openapi('MemberConsentKind');
 
 export const ConsentRequestSchema = z
@@ -79,8 +80,9 @@ export const ConsentRequestSchema = z
       .max(40)
       .openapi({
         description:
-          '`age_18`, `terms`, `privacy`, `guidelines` (C5) or `location` (C6). Other kinds are ' +
-          'recorded by their own modules: 422 `not_allowed`.',
+          '`age_18`, `terms`, `privacy`, `guidelines` (C5), `location` (C6) or `biometric` (B3, ' +
+          'B5: granted only, once sign-up is done; withdrawn through the verification ' +
+          'withdrawal). Other kinds are recorded by their own modules: 422 `not_allowed`.',
       }),
     action: z.enum(['granted', 'withdrawn']).openapi({
       description: 'Only `location` may be withdrawn here.',
@@ -94,7 +96,8 @@ export const ConsentRequestSchema = z
         description:
           'The document shown, for `terms`, `privacy` and `guidelines`: the version in effect, or ' +
           'a published version in its re-accept window (`reaccept_from` passed, `effective_at` ' +
-          'not yet; MOD-16-API-01b); any other is 422 `version_not_current`. `age_18` and ' +
+          'not yet; MOD-16-API-01b); any other is 422 `version_not_current`. `biometric` names the ' +
+          '`biometric_notice` in effect, and only it (no re-accept window). `age_18` and ' +
           '`location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61).',
       }),
     version: z.string().max(20).nullable().optional().openapi({
