@@ -5,7 +5,7 @@
  * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
  */
 export const PLACEHOLDER_COPY = {
-  // GAP-MOD02-10: 264 (P-1016, the console's own wording for API refusals; P-1056, A35's
+  // GAP-MOD02-10: 316 (P-1016, the console's own wording for API refusals; P-1056, A35's
   // fail-closed switch; P-1201, A27's audience and staff help; P-1208, A27's "No, then chat" count;
   // P-1203, A19's flagged store trials; P-1043, the export link's life, now at most an hour and set
   // by a key, so without a number; P-1209, A21's price warnings and approval notice; P-1207, A09's
@@ -14,7 +14,8 @@ export const PLACEHOLDER_COPY = {
   // flagged for review; P-1316, the job.failed notice's title and body; P-1323, A27's ticket from
   // feedback; P-1417, a deletion's state on A10 and A36; P-1418, A36's Deletions tab; P-1423, the
   // SMS that carries an admin's test-number code; P-1445, its Erase now; P-1450, A36's Exports,
-  // Consents, Retention and Biometrics tabs; P-1451, its Requests register; English only)
+  // Consents, Retention and Biometrics tabs; P-1451, its Requests register; P-1452,
+  // the request page; English only)
   'admin.deletions.caption': 'GAP-MOD02-10',
   'admin.deletions.column_ended': 'GAP-MOD02-10',
   'admin.deletions.column_hold': 'GAP-MOD02-10',
@@ -41,6 +42,58 @@ export const PLACEHOLDER_COPY = {
   'admin.deletions.tabs_label': 'GAP-MOD02-10',
   'admin.deletions.yes': 'GAP-MOD02-10',
   'admin.deletions.column_actions': 'GAP-MOD02-10',
+  'admin.privacy.evidence_link': 'GAP-MOD02-10',
+  'admin.privacy.evidence_listed': 'GAP-MOD02-10',
+  'admin.privacy.evidence_load_failed': 'GAP-MOD02-10',
+  'admin.privacy.evidence_none': 'GAP-MOD02-10',
+  'admin.privacy.evidence_open': 'GAP-MOD02-10',
+  'admin.privacy.evidence_open_explain': 'GAP-MOD02-10',
+  'admin.privacy.evidence_open_title': 'GAP-MOD02-10',
+  'admin.privacy.evidence_status_active': 'GAP-MOD02-10',
+  'admin.privacy.evidence_status_deleted': 'GAP-MOD02-10',
+  'admin.privacy.evidence_status_processing': 'GAP-MOD02-10',
+  'admin.privacy.evidence_status_quarantine': 'GAP-MOD02-10',
+  'admin.privacy.evidence_status_rejected': 'GAP-MOD02-10',
+  'admin.privacy.evidence_title': 'GAP-MOD02-10',
+  'admin.privacy.reason': 'GAP-MOD02-10',
+  'admin.privacy.reason_error': 'GAP-MOD02-10',
+  'admin.privacy.reason_hint': 'GAP-MOD02-10',
+  'admin.privacy.request_closed_at': 'GAP-MOD02-10',
+  'admin.privacy.request_complete': 'GAP-MOD02-10',
+  'admin.privacy.request_complete_erase': 'GAP-MOD02-10',
+  'admin.privacy.request_complete_explain': 'GAP-MOD02-10',
+  'admin.privacy.request_complete_note': 'GAP-MOD02-10',
+  'admin.privacy.request_complete_title': 'GAP-MOD02-10',
+  'admin.privacy.request_contact': 'GAP-MOD02-10',
+  'admin.privacy.request_deletion': 'GAP-MOD02-10',
+  'admin.privacy.request_deletion_link': 'GAP-MOD02-10',
+  'admin.privacy.request_identity': 'GAP-MOD02-10',
+  'admin.privacy.request_identity_app': 'GAP-MOD02-10',
+  'admin.privacy.request_identity_confirm': 'GAP-MOD02-10',
+  'admin.privacy.request_identity_needed': 'GAP-MOD02-10',
+  'admin.privacy.request_identity_not_yet': 'GAP-MOD02-10',
+  'admin.privacy.request_load_failed': 'GAP-MOD02-10',
+  'admin.privacy.request_member': 'GAP-MOD02-10',
+  'admin.privacy.request_not_found': 'GAP-MOD02-10',
+  'admin.privacy.request_notes': 'GAP-MOD02-10',
+  'admin.privacy.request_refused_state': 'GAP-MOD02-10',
+  'admin.privacy.request_reject': 'GAP-MOD02-10',
+  'admin.privacy.request_reject_explain': 'GAP-MOD02-10',
+  'admin.privacy.request_reject_title': 'GAP-MOD02-10',
+  'admin.privacy.request_rejection_reason': 'GAP-MOD02-10',
+  'admin.privacy.request_reveal': 'GAP-MOD02-10',
+  'admin.privacy.request_reveal_explain': 'GAP-MOD02-10',
+  'admin.privacy.request_reveal_title': 'GAP-MOD02-10',
+  'admin.privacy.request_sensitive_note': 'GAP-MOD02-10',
+  'admin.privacy.request_title': 'GAP-MOD02-10',
+  'admin.privacy.request_withdraw': 'GAP-MOD02-10',
+  'admin.privacy.request_withdraw_explain': 'GAP-MOD02-10',
+  'admin.privacy.request_withdraw_reason': 'GAP-MOD02-10',
+  'admin.privacy.request_withdraw_title': 'GAP-MOD02-10',
+  'admin.privacy.request_work': 'GAP-MOD02-10',
+  'admin.privacy.request_work_explain': 'GAP-MOD02-10',
+  'admin.privacy.request_work_save': 'GAP-MOD02-10',
+  'admin.privacy.request_work_title': 'GAP-MOD02-10',
   'admin.privacy.request_closed': 'GAP-MOD02-10',
   'admin.privacy.request_closed_on': 'GAP-MOD02-10',
   'admin.privacy.request_kind_access': 'GAP-MOD02-10',

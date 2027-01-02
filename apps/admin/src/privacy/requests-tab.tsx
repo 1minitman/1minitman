@@ -38,9 +38,10 @@ import { adminName, shortId } from '../lib/rbac';
 import { REQUESTS_PAGE_SIZE, requestsQuery } from './privacy-read-queries';
 
 // A36 Requests (P-1451, TRX-1226; [ADM A36]): the privacy request register, newest first, with
-// PR-n, kind, requester (the member, or the masked address), field, status, the due date as a
-// timer while the request is open, and who handles it. Filters status, kind, source and overdue in
-// the URL; a member filter held in the page. Read only: the request page and its actions are P-1452.
+// PR-n, kind, requester (the member, or the masked address), field, status, the due date as a timer
+// while the request is open, and who handles it. P-1452: PR-n opens the request page. Filters
+// status, kind, source and overdue in the URL; a member filter held in the page. Read only: the
+// request page and its actions are P-1452.
 
 export type RequestsFilter = Partial<
   Pick<PrivacySearch, 'request_status' | 'request_kind' | 'request_source' | 'request_overdue'>
@@ -104,9 +105,14 @@ export function RequestsTab({
       header: t('admin.privacy.requests_column_ref'),
       priority: true,
       cell: (row) => (
-        <span className="font-mono font-bold" data-testid="requests.ref">
+        <Link
+          to="/members/privacy/requests/$requestId"
+          params={{ requestId: row.id }}
+          className="font-mono font-bold underline"
+          data-testid="requests.ref"
+        >
           {row.public_ref}
-        </span>
+        </Link>
       ),
     },
     {

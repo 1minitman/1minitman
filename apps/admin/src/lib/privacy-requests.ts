@@ -86,3 +86,49 @@ export const requestSla = (state: SlaState, minutes: number) => {
     { time },
   );
 };
+
+// The request page (P-1452, TRX-1227; MOD-16 rules 21, 22, 29, 30; GAP-MOD16-45): what one request
+// offers. Nothing on a closed request. "Complete" and "Reject" are not offered for
+// `erase_sensitive` (the `sensitive.erase` job completes those); "Complete" waits for the
+// requester's identity when the request was not made in the app (rule 22).
+
+export interface RequestActions {
+  /** Move to in progress, replace the notes, record the identity. */
+  work: boolean;
+  /** Offer "Identity confirmed" (not yet recorded, and the request was not made in the app). */
+  identity: boolean;
+  complete: boolean;
+  /** Shown, but disabled until the identity is recorded (rule 22). */
+  completeNeedsIdentity: boolean;
+  reject: boolean;
+  withdraw: boolean;
+}
+
+export const requestActions = (
+  request: Pick<PrivacyRequest, 'status' | 'kind' | 'source' | 'identity_verified_at'>,
+): RequestActions => {
+  const open = OPEN_REQUEST_STATUSES.includes(request.status);
+  const needsIdentity = request.source !== 'app' && request.identity_verified_at === null;
+  const decidable = open && request.kind !== 'erase_sensitive';
+  return {
+    work: open,
+    identity: open && needsIdentity,
+    complete: decidable,
+    completeNeedsIdentity: decidable && needsIdentity,
+    reject: decidable,
+    withdraw: open,
+  };
+};
+
+/** The PATCH body: only what changes, with the reason every write takes. */
+export const workBody = (
+  request: Pick<PrivacyRequest, 'status' | 'notes'>,
+  draft: { notes: string; identity: boolean; reason: string },
+) => ({
+  ...(request.status === 'open' ? { status: 'in_progress' as const } : {}),
+  ...(draft.notes.trim() !== '' && draft.notes.trim() !== (request.notes ?? '').trim()
+    ? { notes: draft.notes.trim() }
+    : {}),
+  ...(draft.identity ? { identity_verified: true as const } : {}),
+  reason: draft.reason.trim(),
+});
