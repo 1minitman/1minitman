@@ -410,6 +410,9 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
         ...PROFILE_PRIVACY_DEFAULTS,
         locale: 'en',
         coach_tips_done_at: null,
+        // P-1441: not paused.
+        paused: false,
+        paused_at: null,
       });
       const put = await call(pair, 'PUT', '/me/settings', {
         theme: 'dark',
@@ -424,6 +427,8 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
         reduce_motion: true,
         locale: 'fr',
         coach_tips_done_at: null,
+        paused: false,
+        paused_at: null,
       });
       const again = await json(
         await call(pair, 'PUT', '/me/settings', { reduce_motion: null, data_saver: true }),
@@ -488,6 +493,36 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       expect(
         await json(await call(goldPair, 'PUT', '/me/settings', { incognito: true })),
       ).toMatchObject({ show_distance: true, incognito: true });
+    });
+
+    test('P-1441 (TRX-1216): the pause through settings: no profile 409; paused, then resumed; is_hidden untouched, so a resume never un-hides', async () => {
+      const id = await newMember();
+      const pair = await signIn(id);
+      const early = await call(pair, 'PUT', '/me/settings', { paused: true });
+      expect(early.status).toBe(409);
+      expect((await json(early)).reason).toBe('illegal_state');
+      await admin.db.execute(sql`
+        INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+        VALUES (${id}::uuid, 'Pausing', DATE '1995-01-01', 'man', 'women', 'long_term')`);
+      expect(await json(await call(pair, 'GET', '/me/settings'))).toMatchObject({
+        paused: false,
+        paused_at: null,
+      });
+      const paused = await json(await call(pair, 'PUT', '/me/settings', { paused: true }));
+      expect(paused.paused).toBe(true);
+      expect(typeof paused.paused_at).toBe('string');
+      // Hidden by an admin meanwhile: resuming leaves that hide in place.
+      await admin.db.execute(
+        sql`UPDATE profiles SET is_hidden = true, hidden_reason = 'member_break' WHERE user_id = ${id}::uuid`,
+      );
+      expect(await json(await call(pair, 'PUT', '/me/settings', { paused: false }))).toMatchObject({
+        paused: false,
+        paused_at: null,
+      });
+      const [row] = await admin.db.execute<{ is_hidden: boolean }>(
+        sql`SELECT is_hidden FROM profiles WHERE user_id = ${id}::uuid`,
+      );
+      expect(row!.is_hidden).toBe(true);
     });
 
     test('P-1030: a save that changes show_active_status runs the after-save step once, after the commit; an unchanged or absent one never', async () => {

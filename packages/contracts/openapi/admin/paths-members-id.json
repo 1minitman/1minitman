@@ -6746,6 +6746,13 @@
                         "incognito": {
                           "type": "boolean"
                         },
+                        "paused_at": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
                         "profile_strength": {
                           "type": "integer"
                         },
@@ -6790,6 +6797,7 @@
                         "spotlight_opt_out",
                         "show_distance",
                         "incognito",
+                        "paused_at",
                         "profile_strength",
                         "premium_sections_done",
                         "updated_at"

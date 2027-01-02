@@ -79,6 +79,9 @@ export type MemberSettings = Record<SettingsField, unknown> & {
   coach_tips_done_at: string | null;
   show_distance: boolean;
   incognito: boolean;
+  /** P-1441: the member's own pause and when it began (null while not paused). */
+  paused: boolean;
+  paused_at: string | null;
 };
 
 /** The `profiles` column defaults (baseline v3.4) of the two D17 switches, before a profile exists. */
@@ -138,7 +141,7 @@ export const createAccountRepository = (database: Database): AccountRepository =
              s.reduce_motion, s.show_active_status, s.discreet_mode, s.show_plan_ring,
              s.send_read_receipts, s.intro_time::text AS intro_time,
              s.coach_tips_done_at::text AS coach_tips_done_at,
-             p.show_distance, p.incognito
+             p.show_distance, p.incognito, p.paused_at::text AS paused_at
         FROM users u LEFT JOIN user_settings s ON s.user_id = u.id
         LEFT JOIN profiles p ON p.user_id = u.id
        WHERE u.id = ${memberId}::uuid`);
@@ -157,6 +160,9 @@ export const createAccountRepository = (database: Database): AccountRepository =
           : PROFILE_PRIVACY_DEFAULTS.show_distance,
       incognito:
         typeof row.incognito === 'boolean' ? row.incognito : PROFILE_PRIVACY_DEFAULTS.incognito,
+      // P-1441: the member's own pause (no profile yet: not paused).
+      paused: row.paused_at !== null && row.paused_at !== undefined,
+      paused_at: iso((row.paused_at as string | null | undefined) ?? null),
     } as MemberSettings;
   };
 
@@ -221,6 +227,15 @@ export const createAccountRepository = (database: Database): AccountRepository =
               sql`SELECT * FROM set_profile_privacy(${memberId}::uuid,
                     ${change.show_distance ?? null}::boolean, ${change.incognito ?? null}::boolean)`,
             )
+            .catch((error: unknown) => {
+              throw privacyRefusal(error) ?? error;
+            });
+        }
+        // P-1441 (TRX-1216): the pause goes through set_profile_pause(), the one write app_api has
+        // to profiles.paused_at; is_hidden is never touched.
+        if (change.paused !== undefined) {
+          await tx
+            .execute(sql`SELECT set_profile_pause(${memberId}::uuid, ${change.paused}::boolean)`)
             .catch((error: unknown) => {
               throw privacyRefusal(error) ?? error;
             });

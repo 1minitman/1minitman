@@ -628,6 +628,38 @@ describe.skipIf(!ready)('restricted actors and unavailable targets (GAP-MOD07-21
     expect(await outboxOf(hidden)).toEqual([]);
   });
 
+  test('P-1441 (TRX-1216): a paused target is 404 like a hidden one; a paused actor is 409 profile_paused; nothing written either way; resumed, both go on', async () => {
+    const [a, b, c] = await Promise.all([
+      newMember('ACTIVE'),
+      newMember('ACTIVE'),
+      newMember('ACTIVE'),
+    ]);
+    await serve(a, b);
+    await serve(c, a);
+    const setPaused = (id: string, paused: boolean) =>
+      worker.db.execute(
+        sql`UPDATE profiles SET paused_at = ${paused ? sql`now()` : sql`NULL`} WHERE user_id = ${id}::uuid`,
+      );
+    await setPaused(b, true);
+    expect(await problemOf(react(service(), a, b, 'like'))).toEqual({ code: 'not_found' });
+    expect(await reactionRow(a, b)).toBeUndefined();
+    expect(await outboxOf(b)).toEqual([]);
+    await setPaused(a, true);
+    for (const kind of ['like', 'pass'] as const) {
+      expect(await problemOf(react(service(), c, a, kind))).toEqual({ code: 'not_found' });
+    }
+    // The paused member starts nothing either: a like or a pass of theirs is refused.
+    const d = await newMember('ACTIVE');
+    await serve(a, d);
+    for (const kind of ['like', 'pass'] as const) {
+      expect(await problemOf(react(service(), a, d, kind))).toEqual({ code: 'profile_paused' });
+    }
+    expect(await reactionRow(a, d)).toBeUndefined();
+    await setPaused(a, false);
+    await setPaused(b, false);
+    expect((await react(service(), a, b, 'like')).replayed).toBe(false);
+  });
+
   // Served first, hidden after: the served set alone never lets a reaction through (review of #424).
   test('a served target hidden afterwards is 404: no reaction, no notice, no event', async () => {
     const [a, b] = await Promise.all([newMember('ACTIVE'), newMember('ACTIVE')]);

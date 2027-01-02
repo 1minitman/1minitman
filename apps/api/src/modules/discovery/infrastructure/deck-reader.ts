@@ -20,6 +20,13 @@ export const postgresDeckReader = (
     withMemberTx(database, memberId, run);
   return {
     localDay,
+    async paused(memberId) {
+      const [row] = await read(memberId, (tx) =>
+        tx.execute<{ paused: boolean }>(sql`
+          SELECT paused_at IS NOT NULL AS paused FROM profiles WHERE user_id = ${memberId}::uuid`),
+      );
+      return row?.paused === true;
+    },
     async cityOf(memberId) {
       // The name comes with the id in the same read, for the scarcity copy (GAP-MOD07-43).
       const [row] = await read(memberId, (tx) =>

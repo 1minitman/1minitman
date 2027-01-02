@@ -391,6 +391,8 @@ export const Member360ProfileTabSchema = tabSchema('profile', {
       spotlight_opt_out: z.boolean(),
       show_distance: z.boolean(),
       incognito: z.boolean(),
+      // P-1441 (TRX-1216): the member's own pause (AS2, D17); null while not paused.
+      paused_at: AtOrNull,
       profile_strength: z.number().int(),
       premium_sections_done: z.array(z.string()),
       updated_at: At,

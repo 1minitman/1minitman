@@ -203,6 +203,29 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
       });
     });
 
+    test('P-1441 (TRX-1216): a paused member is in no likes list, received or sent, nor counted; resumed, they are back', async () => {
+      const me = await member();
+      const sender = await member();
+      const liked = await member();
+      await react(sender, me, 'like');
+      await react(me, liked, 'like');
+      const paused = (id: string, on: boolean) =>
+        admin.db.execute(
+          sql`UPDATE profiles SET paused_at = ${on ? sql`now()` : sql`NULL`} WHERE user_id = ${id}::uuid`,
+        );
+      await paused(sender, true);
+      await paused(liked, true);
+      expect((await likes().received(me, page)).rows).toEqual([]);
+      expect((await likes().summary(me)).counts.like).toBe(0);
+      expect((await likes().sent(me, { offset: 0, limit: 20 })).total).toBe(0);
+      await paused(sender, false);
+      await paused(liked, false);
+      expect((await likes().received(me, page)).rows.map((r) => r.userId)).toEqual([sender]);
+      expect((await likes().sent(me, { offset: 0, limit: 20 })).rows.map((r) => r.userId)).toEqual([
+        liked,
+      ]);
+    });
+
     test('the filter is saved once per member and read back', async () => {
       const me = await member();
       expect(await likes().savedFilter(me)).toBeNull();

@@ -545,6 +545,11 @@ export const profiles = pgTable('profiles', {
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', TIMESTAMPTZ).notNull().defaultNow(),
   incognito: boolean().notNull().default(false),
+  /**
+   * P-1441 (migration 0383): when the member paused ("Just need a break?"), null while not paused.
+   * Written only by `set_profile_pause()`; separate from `isHidden` (admin, sanction, deletion).
+   */
+  pausedAt: timestamp('paused_at', TIMESTAMPTZ),
 });
 
 /** Previous nicknames, held 90 days for impersonation checks. PII: personal. */

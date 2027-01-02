@@ -92,6 +92,8 @@ const SETTINGS = {
   coach_tips_done_at: null,
   show_distance: true,
   incognito: false,
+  paused: false,
+  paused_at: null,
 } as MemberSettings;
 const method = (kind: SignInMethod['method'], extra: Partial<SignInMethod> = {}): SignInMethod => ({
   method: kind,

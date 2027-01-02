@@ -94,6 +94,8 @@ export const createDeck = (deps: DeckDeps) => {
       if (await deps.restriction.restrictedFrom(memberId, 'discovery')) {
         throw new ProblemError('restricted');
       }
+      // P-1441 (TRX-1216): a paused member browses no one until they resume, cached page or not.
+      if (await deps.reader.paused(memberId)) throw new ProblemError('profile_paused');
       const localDay = await deps.reader.localDay(memberId);
       const counter = await deps.quota.remaining(memberId, localDay);
       // Rule 11: at the cap the deck answers 402 with the reaction route's upsell body.

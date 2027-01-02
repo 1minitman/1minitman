@@ -384,6 +384,7 @@ export const directSpecCreateRoute = createRoute({
       'entitlement',
       'quota_exhausted',
       'restricted',
+      'profile_paused',
       'safety_filter',
       'conversation_exists',
       'not_found',
