@@ -53,6 +53,7 @@ import ns_admin_permissions from './admin/permissions.json';
 import ns_admin_plans from './admin/plans.json';
 import ns_admin_preferences from './admin/preferences.json';
 import ns_admin_priority from './admin/priority.json';
+import ns_admin_privacy from './admin/privacy.json';
 import ns_admin_queue from './admin/queue.json';
 import ns_admin_rate_limits from './admin/rate_limits.json';
 import ns_admin_rbac from './admin/rbac.json';
@@ -264,6 +265,7 @@ const en = {
   ...ns_admin_plans,
   ...ns_admin_preferences,
   ...ns_admin_priority,
+  ...ns_admin_privacy,
   ...ns_admin_queue,
   ...ns_admin_rate_limits,
   ...ns_admin_rbac,

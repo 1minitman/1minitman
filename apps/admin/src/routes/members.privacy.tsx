@@ -38,8 +38,12 @@ import {
 import { DELETIONS_PERMISSION, ERASE_PERMISSION } from '../lib/privacy-deletions';
 import { adminName, shortId } from '../lib/rbac';
 import { useValidSearch } from '../lib/route-search';
+import { BiometricsTab } from '../privacy/biometrics-tab';
+import { ConsentsTab } from '../privacy/consents-tab';
 import { DeletionsTab } from '../privacy/deletions-tab';
+import { ExportsTab } from '../privacy/exports-tab';
 import { PlaceHoldDialog } from '../privacy/legal-hold-dialogs';
+import { RetentionTab } from '../privacy/retention-tab';
 import { HOLDS_PAGE_SIZE, holdsQuery } from '../privacy/legal-hold-queries';
 import { PageHeader } from '../shell/page-header';
 import { breadcrumbsFor } from '../shell/page-title';
@@ -51,7 +55,8 @@ import { breadcrumbsFor } from '../shell/page-title';
 // in the URL; the scope id is not (it can be a member id) and stays in the page. The reason shows
 // in full only on the hold's page. P-1418 (TRX-1193) adds Deletions (`privacy.requests`), read
 // only; each tab shows only to an admin with its permission, and the open tab is in the URL
-// (`tab=deletions`; Legal holds is the default).
+// (`tab=deletions`; Legal holds is the default). P-1450 (TRX-1225) adds the read tabs Exports,
+// Consents, Retention and Biometrics, each under `privacy.requests`.
 
 export const Route = createFileRoute('/members/privacy')({
   validateSearch: privacySearch,
@@ -59,12 +64,20 @@ export const Route = createFileRoute('/members/privacy')({
 });
 
 const TAB_PERMISSION: Record<PrivacyTab, string> = {
+  exports: DELETIONS_PERMISSION,
   deletions: DELETIONS_PERMISSION,
+  consents: DELETIONS_PERMISSION,
+  retention: DELETIONS_PERMISSION,
+  biometrics: DELETIONS_PERMISSION,
   holds: LEGAL_HOLDS_PERMISSION,
 };
 
 const TAB_LABEL: Record<PrivacyTab, MessageKey> = {
+  exports: 'admin.privacy.tab_exports',
   deletions: 'admin.deletions.tab',
+  consents: 'admin.privacy.tab_consents',
+  retention: 'admin.privacy.tab_retention',
+  biometrics: 'admin.privacy.tab_biometrics',
   holds: 'admin.legal_holds.tab_holds',
 };
 
@@ -102,6 +115,30 @@ function PrivacyPage() {
               })}
             />
           </div>
+        ) : tab === 'exports' ? (
+          <ExportsTab
+            search={search}
+            onFilter={(status) =>
+              void navigate({
+                search: privacySearch({ tab: 'exports', export_status: status }),
+                replace: true,
+              })
+            }
+          />
+        ) : tab === 'consents' ? (
+          <ConsentsTab
+            search={search}
+            onFilter={(kind) =>
+              void navigate({
+                search: privacySearch({ tab: 'consents', consent_kind: kind }),
+                replace: true,
+              })
+            }
+          />
+        ) : tab === 'retention' ? (
+          <RetentionTab />
+        ) : tab === 'biometrics' ? (
+          <BiometricsTab />
         ) : tab === 'deletions' ? (
           <DeletionsTab
             search={search}

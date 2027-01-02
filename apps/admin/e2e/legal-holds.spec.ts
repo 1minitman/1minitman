@@ -16,6 +16,7 @@ import {
   answerLegalHolds,
 } from './support/legal-holds';
 import { answerDeletions } from './support/privacy-deletions';
+import { answerPrivacyReads } from './support/privacy-reads';
 import { answerRbac } from './support/rbac';
 import { mockSystem } from './support/shell';
 
@@ -39,6 +40,7 @@ const open = async (
   answerRbac(console);
   const fake = answerLegalHolds(console);
   answerDeletions(console);
+  answerPrivacyReads(console);
   await page.goto(path);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await fontsReady(page);
@@ -221,16 +223,13 @@ test.describe('A36 legal holds (P-1376)', () => {
     await expect(page.getByTestId('hold.not_found')).toBeVisible();
   });
 
-  test('with privacy.requests only: the page opens on Deletions (P-1418), the holds tab does not, no hold is read', async ({
+  test('with privacy.requests only: the page opens on its first tab, Exports (P-1450), the holds tab does not, no hold is read', async ({
     page,
   }) => {
     const { console } = await open(page, '/members/privacy', {
       permissions: ['privacy.requests'],
     });
-    await expect(page.getByTestId('privacy.tab-deletions')).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    await expect(page.getByTestId('privacy.tab-exports')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('privacy.tab-holds')).toHaveCount(0);
     await expect(page.getByTestId('holds.place')).toHaveCount(0);
     await console.settled();
