@@ -667,6 +667,16 @@ export const PLACEHOLDER_COPY = {
   'settings.introTime.standard': 'GAP-MOD03-121',
   'settings.introTime.extended': 'GAP-MOD03-121',
   'settings.introTime.untimed': 'GAP-MOD03-121',
+  // GAP-MOD09-102: 9 (P-1437, AS1's warnings: the warnings title, a general line, the date, appeal, the appeal form's words, window closed, the home banner)
+  'as1.title.warning': 'GAP-MOD09-102',
+  'as1.warnings.title': 'GAP-MOD09-102',
+  'as1.warning.general': 'GAP-MOD09-102',
+  'as1.warning.on': 'GAP-MOD09-102',
+  'as1.warning.appeal': 'GAP-MOD09-102',
+  'as1.warning.appealTitle': 'GAP-MOD09-102',
+  'as1.warning.send': 'GAP-MOD09-102',
+  'as1.warning.closed': 'GAP-MOD09-102',
+  'as1.warning.banner': 'GAP-MOD09-102',
   // GAP-MOD10-128: 11 (P-1434, D15 plans: title, current plan, price at checkout, renews line, top plan, verification first, Continue, Billing; P-1436, the upsell buttons: See plans, Get Premium, Get Gold)
   'd15.title': 'GAP-MOD10-128',
   'd15.current': 'GAP-MOD10-128',
@@ -767,4 +777,6 @@ export type PlaceholderGap =
   // P-1433: AS2–AS5 account deletion, raised by api-coordinator on 1 Jan 2027.
   | 'GAP-MOD16-70'
   // P-1434: D15 plans, raised by mobile-agent (coordinator's ruling) on 2 Jan 2027.
-  | 'GAP-MOD10-128';
+  | 'GAP-MOD10-128'
+  // P-1437: AS1's warnings, raised by mobile-agent (coordinator's ruling) on 2 Jan 2027.
+  | 'GAP-MOD09-102';

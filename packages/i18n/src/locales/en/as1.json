@@ -14,5 +14,14 @@
   "as1.side.sentWithin": "Sent. Your reference is {ref}. We'll reply within {hours, plural, one {# hour} other {# hours}}.",
   "as1.cleared.body": "The review is over and your account is back to normal.",
   "as1.cleared.creditDays": "We've added {days, plural, one {# day} other {# days}} back to your plan.",
-  "as1.banner": "Your account is under review. Tap to see what this means."
+  "as1.banner": "Your account is under review. Tap to see what this means.",
+  "as1.title.warning": "A warning on your account",
+  "as1.warnings.title": "Warnings",
+  "as1.warning.general": "You received a warning for going against our Community Guidelines.",
+  "as1.warning.on": "On {date}",
+  "as1.warning.appeal": "Appeal this decision",
+  "as1.warning.appealTitle": "Tell us why you think this was wrong",
+  "as1.warning.send": "Send appeal",
+  "as1.warning.closed": "The time to appeal this warning has passed.",
+  "as1.warning.banner": "You've had a warning. Tap to see it or appeal."
 }

@@ -1,0 +1,54 @@
+# P-1437 (GAP-MOD09-03): a member with a warning (dev-fixtures --warning, a member of the run's
+# own) learns of it: AS1 opens on its own once for the new warning (or from the home banner), shows
+# it, and the member appeals it once; the appeal's status replaces the button.
+appId: ${APP_ID}
+name: AS1 · a warning and its appeal
+tags:
+  - signed-in
+  - standing
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen\.AS1|screen\.D1|coach\.skip'
+    timeout: 90000
+- runFlow:
+    when:
+      visible:
+        id: 'coach.skip'
+    commands:
+      - tapOn: 'Skip tips'
+- runFlow:
+    when:
+      notVisible:
+        id: 'screen.AS1'
+    commands:
+      - tapOn:
+          id: 'as1.banner'
+- extendedWaitUntil:
+    visible:
+      id: 'as1\.warnings'
+    timeout: 15000
+- tapOn:
+    id: 'as1\.warning\.appeal\..*'
+- tapOn:
+    id: 'as1\.warning\.form\..*\.text'
+- inputText: 'This warning was a mistake'
+- hideKeyboard
+# Closing the keyboard can send the form on iOS; Send is pressed only while the form is still there.
+- runFlow:
+    when:
+      notVisible:
+        id: 'as1\.warning\.appealed\..*'
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: 'as1\.warning\.form\..*\.send'
+          direction: DOWN
+      - tapOn:
+          id: 'as1\.warning\.form\..*\.send'
+- extendedWaitUntil:
+    visible:
+      id: 'as1\.warning\.appealed\..*'
+    timeout: 15000
+- takeScreenshot: as1-warning

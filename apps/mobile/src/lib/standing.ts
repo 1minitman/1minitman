@@ -20,6 +20,8 @@ export interface StandingCalls {
   read: () => Promise<Standing>;
   /** P-1168: `key` is the appeal's `Idempotency-Key`, so a retry gets the first appeal back. */
   appeal: (restrictionId: string, text: string, key?: string) => Promise<Appeal>;
+  /** P-1437 (GAP-MOD09-03): the appeal of a warning, by its moderation action. */
+  appealWarning: (actionId: string, text: string, key?: string) => Promise<Appeal>;
 }
 
 export const createStandingCalls = (client: SignedClient): StandingCalls => ({
@@ -35,7 +37,24 @@ export const createStandingCalls = (client: SignedClient): StandingCalls => ({
         })
       ).data,
     ),
+  appealWarning: async (actionId, text, key) =>
+    parseResponse(
+      AppealSchema,
+      (
+        await client.POST('/v1/appeals', {
+          ...(key ? { params: { header: { 'idempotency-key': key } } } : {}),
+          body: { moderation_action_id: actionId, text },
+        })
+      ).data,
+    ),
 });
+
+/** A warning on the member's account (P-1437): one of `warnings` in the account status. */
+export type Warning = Standing['warnings'][number];
+
+/** The warnings the member can still appeal and has not: the banner's and AS1's cue. */
+export const openWarnings = (standing: Standing | undefined) =>
+  (standing?.warnings ?? []).filter((warning) => warning.can_appeal && !warning.appeal);
 
 export const standingCalls = createStandingCalls(api as unknown as SignedClient);
 

@@ -312,6 +312,21 @@ export const seedRequest = async (
   return helper;
 };
 
+/**
+ * `--warning` (P-1437): one `warn` moderation action on the member by the system, for a local AS1
+ * with a warning to appeal. The account stays as it was (a warning restricts nothing). The ledger
+ * is append-only (`trg_mod_actions_immutable`), so `--clean` leaves it: a flow that uses it signs
+ * in a member of its own.
+ */
+export const seedWarning = async (local: LocalConnections, memberId: string) => {
+  await withOwnerTx(local, async (tx) => {
+    await tx.execute(sql`
+      INSERT INTO moderation_actions (actor_kind, target_user_id, target_type, target_id, action,
+                                      reason_code)
+      VALUES ('system', ${memberId}::uuid, 'user', ${memberId}::uuid, 'warn', ${STANDING_REASON})`);
+  });
+};
+
 /** `--standing restricted|suspended`: see the header; a suspension also signs out and hides. */
 export const seedStanding = async (local: LocalConnections, memberId: string, kind: Standing) => {
   await withOwnerTx(local, async (tx) => {
