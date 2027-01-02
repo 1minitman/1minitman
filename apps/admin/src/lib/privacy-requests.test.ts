@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   REQUEST_DUE_SOON_MS,
+  requestActions,
   requestKindLabel,
   requestSla,
   requestSourceLabel,
   requestStatusBadge,
   requestsQueryOf,
+  workBody,
 } from './privacy-requests';
 
 // A36 Requests (P-1451, TRX-1226): the register's pure helpers.
@@ -62,5 +64,77 @@ describe('requestSla', () => {
 
   it('warns for the last three days', () => {
     expect(REQUEST_DUE_SOON_MS).toBe(3 * 24 * 60 * 60 * 1000);
+  });
+});
+
+// P-1452 (TRX-1227): what one request offers, and the Work body.
+describe('requestActions', () => {
+  const base = {
+    status: 'open' as const,
+    kind: 'access' as const,
+    source: 'app' as const,
+    identity_verified_at: null,
+  };
+
+  it('an app request: every action, no identity step', () => {
+    expect(requestActions(base)).toEqual({
+      work: true,
+      identity: false,
+      complete: true,
+      completeNeedsIdentity: false,
+      reject: true,
+      withdraw: true,
+    });
+  });
+
+  it('a request not made in the app needs its identity before Complete (rule 22)', () => {
+    expect(requestActions({ ...base, source: 'email' })).toMatchObject({
+      identity: true,
+      complete: true,
+      completeNeedsIdentity: true,
+    });
+    expect(
+      requestActions({ ...base, source: 'web_form', identity_verified_at: '2026-12-30T10:00:00Z' }),
+    ).toMatchObject({ identity: false, completeNeedsIdentity: false });
+  });
+
+  it('erase_sensitive is not completed or rejected here', () => {
+    expect(requestActions({ ...base, kind: 'erase_sensitive' })).toMatchObject({
+      work: true,
+      complete: false,
+      reject: false,
+      withdraw: true,
+    });
+  });
+
+  it('nothing on a closed request', () => {
+    for (const status of ['completed', 'rejected', 'withdrawn'] as const) {
+      expect(Object.values(requestActions({ ...base, status })).some(Boolean)).toBe(false);
+    }
+  });
+});
+
+describe('workBody', () => {
+  it('moves an open request on, sends changed notes and the identity, with the reason', () => {
+    expect(
+      workBody(
+        { status: 'open', notes: null },
+        { notes: ' Called the requester ', identity: true, reason: '  Checked ID  ' },
+      ),
+    ).toEqual({
+      status: 'in_progress',
+      notes: 'Called the requester',
+      identity_verified: true,
+      reason: 'Checked ID',
+    });
+  });
+
+  it('leaves out an unchanged or empty note and the status once in progress', () => {
+    expect(
+      workBody(
+        { status: 'in_progress', notes: 'Same' },
+        { notes: 'Same ', identity: false, reason: 'Nothing new' },
+      ),
+    ).toEqual({ reason: 'Nothing new' });
   });
 });

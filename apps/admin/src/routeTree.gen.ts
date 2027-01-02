@@ -111,6 +111,7 @@ import { Route as EngagementCataloguesKindIndexRouteImport } from './routes/enga
 import { Route as EngagementCataloguesKindIdRouteImport } from './routes/engagement.catalogues.$kind.$id'
 import { Route as EngagementCataloguesKindNewRouteImport } from './routes/engagement.catalogues.$kind.new'
 import { Route as MembersPrivacyHoldsHoldIdRouteImport } from './routes/members.privacy_.holds.$holdId'
+import { Route as MembersPrivacyRequestsRequestIdRouteImport } from './routes/members.privacy_.requests.$requestId'
 import { Route as SupportHelpArticlesArticleIdRouteImport } from './routes/support.help.articles.$articleId'
 import { Route as SupportHelpArticlesNewRouteImport } from './routes/support.help.articles.new'
 
@@ -638,6 +639,12 @@ const MembersPrivacyHoldsHoldIdRoute =
     path: '/members/privacy/holds/$holdId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const MembersPrivacyRequestsRequestIdRoute =
+  MembersPrivacyRequestsRequestIdRouteImport.update({
+    id: '/members/privacy_/requests/$requestId',
+    path: '/members/privacy/requests/$requestId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const SupportHelpArticlesArticleIdRoute =
   SupportHelpArticlesArticleIdRouteImport.update({
     id: '/support/help/articles/$articleId',
@@ -752,6 +759,7 @@ export interface FileRoutesByFullPath {
   '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
   '/engagement/catalogues/$kind/new': typeof EngagementCataloguesKindNewRoute
   '/members/privacy/holds/$holdId': typeof MembersPrivacyHoldsHoldIdRoute
+  '/members/privacy/requests/$requestId': typeof MembersPrivacyRequestsRequestIdRoute
   '/support/help/articles/$articleId': typeof SupportHelpArticlesArticleIdRoute
   '/support/help/articles/new': typeof SupportHelpArticlesNewRoute
   '/engagement/catalogues/$kind/': typeof EngagementCataloguesKindIndexRoute
@@ -858,6 +866,7 @@ export interface FileRoutesByTo {
   '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
   '/engagement/catalogues/$kind/new': typeof EngagementCataloguesKindNewRoute
   '/members/privacy/holds/$holdId': typeof MembersPrivacyHoldsHoldIdRoute
+  '/members/privacy/requests/$requestId': typeof MembersPrivacyRequestsRequestIdRoute
   '/support/help/articles/$articleId': typeof SupportHelpArticlesArticleIdRoute
   '/support/help/articles/new': typeof SupportHelpArticlesNewRoute
   '/engagement/catalogues/$kind': typeof EngagementCataloguesKindIndexRoute
@@ -965,6 +974,7 @@ export interface FileRoutesById {
   '/engagement/catalogues/$kind/$id': typeof EngagementCataloguesKindIdRoute
   '/engagement/catalogues/$kind/new': typeof EngagementCataloguesKindNewRoute
   '/members/privacy_/holds/$holdId': typeof MembersPrivacyHoldsHoldIdRoute
+  '/members/privacy_/requests/$requestId': typeof MembersPrivacyRequestsRequestIdRoute
   '/support/help/articles/$articleId': typeof SupportHelpArticlesArticleIdRoute
   '/support/help/articles/new': typeof SupportHelpArticlesNewRoute
   '/engagement/catalogues/$kind/': typeof EngagementCataloguesKindIndexRoute
@@ -1073,6 +1083,7 @@ export interface FileRouteTypes {
     | '/engagement/catalogues/$kind/$id'
     | '/engagement/catalogues/$kind/new'
     | '/members/privacy/holds/$holdId'
+    | '/members/privacy/requests/$requestId'
     | '/support/help/articles/$articleId'
     | '/support/help/articles/new'
     | '/engagement/catalogues/$kind/'
@@ -1179,6 +1190,7 @@ export interface FileRouteTypes {
     | '/engagement/catalogues/$kind/$id'
     | '/engagement/catalogues/$kind/new'
     | '/members/privacy/holds/$holdId'
+    | '/members/privacy/requests/$requestId'
     | '/support/help/articles/$articleId'
     | '/support/help/articles/new'
     | '/engagement/catalogues/$kind'
@@ -1285,6 +1297,7 @@ export interface FileRouteTypes {
     | '/engagement/catalogues/$kind/$id'
     | '/engagement/catalogues/$kind/new'
     | '/members/privacy_/holds/$holdId'
+    | '/members/privacy_/requests/$requestId'
     | '/support/help/articles/$articleId'
     | '/support/help/articles/new'
     | '/engagement/catalogues/$kind/'
@@ -1392,6 +1405,7 @@ export interface RootRouteChildren {
   EngagementCataloguesKindIdRoute: typeof EngagementCataloguesKindIdRoute
   EngagementCataloguesKindNewRoute: typeof EngagementCataloguesKindNewRoute
   MembersPrivacyHoldsHoldIdRoute: typeof MembersPrivacyHoldsHoldIdRoute
+  MembersPrivacyRequestsRequestIdRoute: typeof MembersPrivacyRequestsRequestIdRoute
   SupportHelpArticlesArticleIdRoute: typeof SupportHelpArticlesArticleIdRoute
   SupportHelpArticlesNewRoute: typeof SupportHelpArticlesNewRoute
   EngagementCataloguesKindIndexRoute: typeof EngagementCataloguesKindIndexRoute
@@ -2113,6 +2127,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MembersPrivacyHoldsHoldIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/members/privacy_/requests/$requestId': {
+      id: '/members/privacy_/requests/$requestId'
+      path: '/members/privacy/requests/$requestId'
+      fullPath: '/members/privacy/requests/$requestId'
+      preLoaderRoute: typeof MembersPrivacyRequestsRequestIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/support/help/articles/$articleId': {
       id: '/support/help/articles/$articleId'
       path: '/support/help/articles/$articleId'
@@ -2233,6 +2254,7 @@ const rootRouteChildren: RootRouteChildren = {
   EngagementCataloguesKindIdRoute: EngagementCataloguesKindIdRoute,
   EngagementCataloguesKindNewRoute: EngagementCataloguesKindNewRoute,
   MembersPrivacyHoldsHoldIdRoute: MembersPrivacyHoldsHoldIdRoute,
+  MembersPrivacyRequestsRequestIdRoute: MembersPrivacyRequestsRequestIdRoute,
   SupportHelpArticlesArticleIdRoute: SupportHelpArticlesArticleIdRoute,
   SupportHelpArticlesNewRoute: SupportHelpArticlesNewRoute,
   EngagementCataloguesKindIndexRoute: EngagementCataloguesKindIndexRoute,

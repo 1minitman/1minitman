@@ -1,0 +1,280 @@
+import { Button, Dialog, Field, TextArea, useInvalidSubmit } from '@1minitman/ui-web';
+import { useState, type ReactNode } from 'react';
+import { t } from '../lib/i18n';
+import { REASON_MAX, reasonOk } from '../lib/legal-holds';
+import { workBody, type PrivacyRequest } from '../lib/privacy-requests';
+import { problemMessage, type ApiProblem } from '../lib/problem';
+import type { WriteOutcome } from './request-queries';
+
+// The request page's dialogs (P-1452, TRX-1227). Every write takes a reason (5–2,000 characters),
+// shown in the audit log; a refusal is shown in the dialog, which stays open. An `illegal_state`
+// refusal (the request changed, or rule 22's identity is missing) has its own words.
+
+const NOTES_MAX = 2000;
+
+/** The API's refusal in words. */
+export const refusalText = (problem: ApiProblem) =>
+  problem.reason === 'illegal_state'
+    ? t('admin.privacy.request_refused_state')
+    : problemMessage(problem);
+
+function ReasonField({
+  id,
+  label,
+  hint,
+  value,
+  onChange,
+  error,
+  testId,
+}: {
+  id: string;
+  label: string;
+  hint: string;
+  value: string;
+  onChange: (value: string) => void;
+  error: string | undefined;
+  testId: string;
+}) {
+  return (
+    <Field
+      id={id}
+      label={label}
+      required
+      hint={hint}
+      counter={{ value, max: REASON_MAX }}
+      {...(error ? { error } : {})}
+    >
+      {(control) => (
+        <TextArea
+          {...control}
+          rows={3}
+          value={value}
+          maxLength={REASON_MAX}
+          onChange={(event) => onChange(event.target.value)}
+          data-testid={testId}
+        />
+      )}
+    </Field>
+  );
+}
+
+function Frame({
+  title,
+  busy,
+  onClose,
+  onSend,
+  send,
+  destructive = false,
+  testId,
+  children,
+}: {
+  title: string;
+  busy: boolean;
+  onClose: () => void;
+  onSend: () => void;
+  send: string;
+  destructive?: boolean;
+  testId: string;
+  children: ReactNode;
+}) {
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) onClose();
+      }}
+      title={title}
+      closeLabel={t('admin.common.close')}
+      data-testid={testId}
+      footer={
+        <>
+          <Button variant="secondary" disabled={busy} onClick={onClose}>
+            {t('admin.common.cancel')}
+          </Button>
+          <Button
+            loading={busy}
+            variant={destructive ? 'destructive' : 'primary'}
+            onClick={onSend}
+            data-testid="request.send"
+          >
+            {send}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">{children}</div>
+    </Dialog>
+  );
+}
+
+/**
+ * One reason, then one call: Complete (the note), Reject, Withdraw, the address reveal and an
+ * evidence file's link. `onSend` returns the outcome; a success closes the dialog.
+ */
+export function ReasonDialog<T>({
+  title,
+  explain,
+  label,
+  send,
+  destructive,
+  busy,
+  onClose,
+  onSend,
+  onDone,
+  testId,
+}: {
+  title: string;
+  explain?: string;
+  label: string;
+  send: string;
+  destructive?: boolean;
+  busy: boolean;
+  onClose: () => void;
+  onSend: (reason: string) => Promise<WriteOutcome<T>>;
+  onDone: (value: T) => void;
+  testId: string;
+}) {
+  const [reason, setReason] = useState('');
+  const [shown, setShown] = useState(false);
+  const [problem, setProblem] = useState<ApiProblem>();
+  const { focusInvalid } = useInvalidSubmit();
+  const error = shown && !reasonOk(reason) ? t('admin.privacy.reason_error') : undefined;
+  const submit = () => {
+    setShown(true);
+    setProblem(undefined);
+    if (!reasonOk(reason)) {
+      focusInvalid();
+      return;
+    }
+    void onSend(reason.trim()).then((outcome) => {
+      if (outcome.kind === 'done') onDone(outcome.value);
+      else if (outcome.kind === 'refused') setProblem(outcome.problem);
+    });
+  };
+  return (
+    <Frame
+      title={title}
+      busy={busy}
+      onClose={onClose}
+      onSend={submit}
+      send={send}
+      testId={testId}
+      {...(destructive ? { destructive } : {})}
+    >
+      {explain ? <p className="text-body-sm">{explain}</p> : null}
+      <ReasonField
+        id={`${testId}-reason`}
+        label={label}
+        hint={t('admin.privacy.reason_hint')}
+        value={reason}
+        onChange={(value) => {
+          setProblem(undefined);
+          setReason(value);
+        }}
+        error={error}
+        testId="request.reason"
+      />
+      {problem ? (
+        <p role="alert" className="text-body-sm text-error" data-testid="request.refused">
+          {refusalText(problem)}
+        </p>
+      ) : null}
+    </Frame>
+  );
+}
+
+/** "Work on it": move an open request on, replace the notes, record the identity (rule 22). */
+export function WorkDialog({
+  request,
+  offerIdentity,
+  busy,
+  onClose,
+  onSend,
+  onDone,
+}: {
+  request: PrivacyRequest;
+  offerIdentity: boolean;
+  busy: boolean;
+  onClose: () => void;
+  onSend: (body: Record<string, unknown>) => Promise<WriteOutcome<PrivacyRequest>>;
+  onDone: () => void;
+}) {
+  const [notes, setNotes] = useState(request.notes ?? '');
+  const [identity, setIdentity] = useState(false);
+  const [reason, setReason] = useState('');
+  const [shown, setShown] = useState(false);
+  const [problem, setProblem] = useState<ApiProblem>();
+  const { focusInvalid } = useInvalidSubmit();
+  const error = shown && !reasonOk(reason) ? t('admin.privacy.reason_error') : undefined;
+  const submit = () => {
+    setShown(true);
+    setProblem(undefined);
+    if (!reasonOk(reason)) {
+      focusInvalid();
+      return;
+    }
+    void onSend(workBody(request, { notes, identity, reason })).then((outcome) => {
+      if (outcome.kind === 'done') onDone();
+      else if (outcome.kind === 'refused') setProblem(outcome.problem);
+    });
+  };
+  return (
+    <Frame
+      title={t('admin.privacy.request_work_title', { ref: request.public_ref })}
+      busy={busy}
+      onClose={onClose}
+      onSend={submit}
+      send={t('admin.privacy.request_work_save')}
+      testId="request.work_dialog"
+    >
+      {request.status === 'open' ? (
+        <p className="text-body-sm">{t('admin.privacy.request_work_explain')}</p>
+      ) : null}
+      <Field
+        id="request-notes"
+        label={t('admin.privacy.request_notes')}
+        counter={{ value: notes, max: NOTES_MAX }}
+      >
+        {(control) => (
+          <TextArea
+            {...control}
+            rows={4}
+            value={notes}
+            maxLength={NOTES_MAX}
+            onChange={(event) => setNotes(event.target.value)}
+            data-testid="request.notes"
+          />
+        )}
+      </Field>
+      {offerIdentity ? (
+        <label className="inline-flex min-h-11 items-center gap-2 text-body-sm font-bold">
+          <input
+            type="checkbox"
+            className="size-5"
+            checked={identity}
+            onChange={(event) => setIdentity(event.target.checked)}
+            data-testid="request.identity"
+          />
+          {t('admin.privacy.request_identity_confirm')}
+        </label>
+      ) : null}
+      <ReasonField
+        id="request-work-reason"
+        label={t('admin.privacy.reason')}
+        hint={t('admin.privacy.reason_hint')}
+        value={reason}
+        onChange={(value) => {
+          setProblem(undefined);
+          setReason(value);
+        }}
+        error={error}
+        testId="request.reason"
+      />
+      {problem ? (
+        <p role="alert" className="text-body-sm text-error" data-testid="request.refused">
+          {refusalText(problem)}
+        </p>
+      ) : null}
+    </Frame>
+  );
+}
