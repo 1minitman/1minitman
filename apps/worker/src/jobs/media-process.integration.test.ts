@@ -15,18 +15,9 @@ import {
   createMediaProcess,
   HASH_MISMATCH_LABEL,
   renditionKey,
-  stripRenditions,
   UNREADABLE_CONTAINER_LABEL,
 } from './media-process';
-import {
-  android,
-  ANDROID_GPS,
-  build,
-  DEVICE,
-  heic,
-  IPHONE_GPS,
-  m4a,
-} from '../media/mp4-test-fixtures';
+import { android, ANDROID_GPS, build, IPHONE_GPS, m4a } from '../media/mp4-test-fixtures';
 
 /** P-1481: a clip and a recording as phones write them, location and all. */
 const ANDROID_CLIP = build(android());
@@ -86,13 +77,12 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     memberId: string,
     kind: 'photo' | 'clip' | 'voice_prompt' | 'voice_intro' | 'chat_voice' | 'chat_image',
     position = 1,
-    options: { bytes?: Uint8Array; mime?: string } = {},
+    options: { bytes?: Uint8Array } = {},
   ) => {
     // P-1481: a clip is an Android MP4 and a recording an M4A, each with its location metadata;
     // a photo a JPEG. With the SHA-256 complete checked (P-1053: the job hashes it).
     const image = kind === 'photo' || kind === 'chat_image';
-    const mime =
-      options.mime ?? (image ? 'image/jpeg' : kind === 'clip' ? 'video/mp4' : 'audio/mp4');
+    const mime = image ? 'image/jpeg' : kind === 'clip' ? 'video/mp4' : 'audio/mp4';
     const body = options.bytes ?? (image ? JPEG : kind === 'clip' ? ANDROID_CLIP : M4A_VOICE);
     const [asset] = await worker.db.execute<{ id: string }>(sql`
       INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, sha256)
@@ -485,63 +475,6 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     });
   });
 
-  test('P-1482 (GAP-MOD04-58): a HEIC photo is stored in every size without its Exif and XMP', async () => {
-    const member = await newMember();
-    const id = await upload(member, 'photo', 1, { bytes: heic(), mime: 'image/heic' });
-    await runJob(id, providers());
-    const row = await asset(id);
-    expect(row.status).toBe('active');
-    const variants = Object.values(row.variants as Record<string, { key: string; mime: string }>);
-    const heics = variants.filter((variant) => variant.mime === 'image/heic');
-    // Every HEIC rendition stored (the placeholder keeps the type), none with the location.
-    expect(heics.length).toBeGreaterThan(0);
-    for (const variant of heics) {
-      const seen = Buffer.from(s3.objects.get(`media-variants/${variant.key}`)!.body).toString(
-        'latin1',
-      );
-      expect({
-        key: variant.key,
-        kept: [IPHONE_GPS, ANDROID_GPS, DEVICE].filter((s) => seen.includes(s)),
-      }).toEqual({
-        key: variant.key,
-        kept: [],
-      });
-    }
-  });
-
-  test('P-1482: stripRenditions cleans the renditions, the named sizes and the blurred copy; any unreadable one refuses all', () => {
-    const still = { mime: 'image/heic', bytes: heic() };
-    const result: TranscodeResult = {
-      renditions: [{ name: 'original.heic', ...still }],
-      sized: { avatar: { name: 'avatar.heic', ...still }, card: { name: 'card.heic', ...still } },
-      blurred: { name: 'blurred.heic', ...still },
-      durationMs: null,
-      colourFilterDetected: false,
-      width: null,
-      height: null,
-    };
-    const clean = stripRenditions(result)!;
-    const all = [...clean.renditions, ...Object.values(clean.sized ?? {}), clean.blurred!];
-    expect(all.map((r) => Buffer.from(r.bytes).toString('latin1').includes(IPHONE_GPS))).toEqual([
-      false,
-      false,
-      false,
-      false,
-    ]);
-    const bad = { name: 'card.heic', mime: 'image/heic', bytes: JPEG };
-    expect(stripRenditions({ ...result, sized: { card: bad } })).toBeNull();
-    expect(stripRenditions({ ...result, blurred: bad })).toBeNull();
-    // Other types, and a kind with no sizes or blur, pass through as they are.
-    const jpeg = { name: 'original.jpg', mime: 'image/jpeg', bytes: JPEG };
-    expect(
-      stripRenditions({ ...result, renditions: [jpeg], sized: null, blurred: null }),
-    ).toMatchObject({
-      renditions: [jpeg],
-      sized: null,
-      blurred: null,
-    });
-  });
-
   test('a voice prompt needs no face check', async () => {
     const member = await newMember();
     const id = await upload(member, 'voice_prompt');
@@ -786,43 +719,6 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
       if (seed) s3.seed('media-quarantine', key, file.bytes, file.mime);
       return { id, key };
     };
-
-    test('P-1482: an ID photographed as HEIC is kept without its Exif and XMP; one that cannot be read is rejected and deleted', async () => {
-      const member = await newMember(false);
-      const clean = await evidence(member, true, { mime: 'image/heic', bytes: heic() });
-      await runJob(clean.id, providers());
-      const kept = s3.objects.get(`media-originals/${clean.key}`);
-      const seen = Buffer.from(kept!.body).toString('latin1');
-      expect({
-        status: (await asset(clean.id)).status,
-        quarantine: s3.objects.has(`media-quarantine/${clean.key}`),
-        kept: [IPHONE_GPS, ANDROID_GPS, DEVICE].filter((s) => seen.includes(s)),
-        length: kept!.body.length,
-      }).toEqual({ status: 'active', quarantine: false, kept: [], length: heic().length });
-
-      // JPEG bytes labelled HEIC: no item structure to strip.
-      const unreadable = await evidence(member, true, { mime: 'image/heic', bytes: JPEG });
-      await runJob(unreadable.id, providers());
-      const [labels] = await worker.db.execute<{ labels: unknown }>(
-        sql`SELECT moderation_labels AS labels FROM media_assets WHERE id = ${unreadable.id}::uuid`,
-      );
-      expect({
-        original: s3.objects.has(`media-originals/${unreadable.key}`),
-        quarantine: s3.objects.has(`media-quarantine/${unreadable.key}`),
-        status: (await asset(unreadable.id)).status,
-        moderation: (await asset(unreadable.id)).moderation_status,
-        labels: labels!.labels,
-      }).toMatchObject({
-        original: false,
-        quarantine: false,
-        status: 'rejected',
-        moderation: 'rejected',
-        labels: UNREADABLE_CONTAINER_LABEL,
-      });
-      // A repeat finds nothing waiting.
-      await runJob(unreadable.id, providers());
-      expect((await asset(unreadable.id)).status).toBe('rejected');
-    });
 
     test('P-1055: a PDF that acts on open is rejected and its raw upload deleted; a plain one is kept', async () => {
       const member = await newMember(false);

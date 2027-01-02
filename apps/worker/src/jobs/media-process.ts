@@ -28,14 +28,13 @@ import {
   type Outcome,
 } from '../media/decide';
 import { PlaceholderProviderError } from '../media/placeholders';
-import { stripByMime } from '../media/mp4-metadata';
+import { CONTAINER_MIMES, stripMp4Metadata } from '../media/mp4-metadata';
 import {
   PHOTO_SIZES,
   type CleanedKind,
   type MediaProviders,
   type ProcessedKind,
   type Rendition,
-  type TranscodeResult,
 } from '../media/ports';
 import type { MediaStorage } from '../media/settings';
 import { postgresFailureNotifier, type FailureNotifier } from '../platform/failure-notifier';
@@ -371,7 +370,6 @@ export const refuseUpload = async (
 export type EvidenceOutcome =
   | { outcome: 'evidence' }
   | { outcome: 'hash_mismatch' }
-  | { outcome: 'unreadable_container' }
   | { outcome: 'evidence_refused'; problem: DocumentProblem };
 
 export const processEvidence = async (
@@ -417,24 +415,8 @@ export const processEvidence = async (
       mime: asset.mime_type,
       bytes: upload,
     });
-    const made = cleaned.renditions[0];
-    if (!made) throw new Error('the transcoder made no clean copy');
-    // P-1482 (GAP-MOD04-58): an ID photographed as HEIC keeps where it was taken in its Exif and
-    // XMP items; they are zeroed as for any member photo. One that cannot be read whole is
-    // rejected at once, as a refused document is, and its raw upload deleted.
-    const bytes = stripByMime(made.mime, made.bytes);
-    if (!bytes) {
-      await withWorkerTx(database, (tx) =>
-        tx.execute(sql`
-          UPDATE media_assets
-             SET status = 'rejected', face_match = 'not_required', moderation_status = 'rejected',
-                 moderation_labels = moderation_labels || ${JSON.stringify(UNREADABLE_CONTAINER_LABEL)}::jsonb
-           WHERE id = ${asset.id}::uuid AND ${UNPROCESSED}`),
-      );
-      await deleteObject(targets.quarantine, asset.storage_key, options);
-      return { outcome: 'unreadable_container' };
-    }
-    const clean = { ...made, bytes };
+    const clean = cleaned.renditions[0];
+    if (!clean) throw new Error('the transcoder made no clean copy');
     await storeRendition(targets.originals, asset.storage_key, clean, signal);
     await deleteObject(targets.quarantine, asset.storage_key, options);
   } else if (!(await headObject(targets.originals, asset.storage_key, options))) {
@@ -496,41 +478,6 @@ export const createMediaProcess = (deps: MediaProcessDeps) =>
     },
   });
 
-/**
- * The transcoder's output with every rendition stripped by type ({@link stripByMime}): the
- * renditions, the named sizes and the blurred copy. Null when any cannot be read whole.
- */
-export const stripRenditions = (result: TranscodeResult): TranscodeResult | null => {
-  const strip = (rendition: Rendition): Rendition | null => {
-    const bytes = stripByMime(rendition.mime, rendition.bytes);
-    return bytes ? { ...rendition, bytes } : null;
-  };
-  const renditions: Rendition[] = [];
-  for (const rendition of result.renditions) {
-    const stripped = strip(rendition);
-    if (!stripped) return null;
-    renditions.push(stripped);
-  }
-  let sized: TranscodeResult['sized'] = result.sized;
-  if (result.sized) {
-    const entries: [string, Rendition][] = [];
-    for (const [size, rendition] of Object.entries(result.sized)) {
-      if (!rendition) continue;
-      const stripped = strip(rendition);
-      if (!stripped) return null;
-      entries.push([size, stripped]);
-    }
-    sized = Object.fromEntries(entries) as TranscodeResult['sized'];
-  }
-  let blurred = result.blurred;
-  if (result.blurred) {
-    const stripped = strip(result.blurred);
-    if (!stripped) return null;
-    blurred = stripped;
-  }
-  return { ...result, renditions, sized, blurred };
-};
-
 /** One claimed attempt: every step after the claim. Throws when the attempt fails. */
 const processClaimed = async (
   deps: MediaProcessDeps,
@@ -574,25 +521,33 @@ const processClaimed = async (
     mime: asset.mime_type,
     bytes: upload,
   });
-  // P-1481 (GAP-MOD04-47), P-1482 (GAP-MOD04-58): every MP4, QuickTime, M4A, HEIC or HEIF
-  // rendition loses its location and device metadata, whatever the transcoder: the renditions, a
-  // photo's named sizes and its blurred copy alike. One that cannot be read whole refuses the
-  // upload at once (no retry would read it better), so nothing is stored with its metadata.
-  const transcoded = stripRenditions(processed);
-  if (!transcoded) {
-    await refuseUpload(
-      database,
-      storage.targets.quarantine,
-      asset,
-      UNREADABLE_CONTAINER_LABEL,
-      signal,
-    );
-    logger.warn('media refused: the container cannot be read', {
-      media_id: asset.id,
-      outcome: 'unreadable_container',
-    });
-    return;
+  // P-1481 (GAP-MOD04-47): every MP4, QuickTime or M4A rendition loses its location and device
+  // metadata, whatever the transcoder; one that cannot be read whole refuses the upload at once
+  // (no retry would read it better), so nothing is stored with its metadata.
+  const renditions: typeof processed.renditions = [];
+  for (const rendition of processed.renditions) {
+    if (!CONTAINER_MIMES.has(rendition.mime)) {
+      renditions.push(rendition);
+      continue;
+    }
+    const stripped = stripMp4Metadata(rendition.bytes);
+    if (!stripped) {
+      await refuseUpload(
+        database,
+        storage.targets.quarantine,
+        asset,
+        UNREADABLE_CONTAINER_LABEL,
+        signal,
+      );
+      logger.warn('media refused: the container cannot be read', {
+        media_id: asset.id,
+        outcome: 'unreadable_container',
+      });
+      return;
+    }
+    renditions.push({ ...rendition, bytes: stripped });
   }
+  const transcoded = { ...processed, renditions };
   const first = transcoded.renditions[0];
   if (!first) throw new Error('the transcoder made no rendition');
   // A photo is never stored without a blurred rendition that passes the check (P-0445): the
