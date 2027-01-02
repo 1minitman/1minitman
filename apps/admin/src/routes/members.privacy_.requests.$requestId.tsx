@@ -1,16 +1,18 @@
 import { Button, EmptyState, SlaTimer, StatusBadge } from '@1minitman/ui-web';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAdminNames, useHolds } from '../access/rbac-queries';
-import { LoadFailed, Loading } from '../access/rbac-ui';
+import { LoadFailed, Loading, SentNotices, useSent } from '../access/rbac-ui';
 import { formatDay, formatDayTime } from '../auth/format';
 import { t, type MessageKey } from '../lib/i18n';
 import { formatBytes } from '../lib/privacy-reads';
 import {
   OPEN_REQUEST_STATUSES,
   REQUEST_DUE_SOON_MS,
+  evidenceListWith,
   requestActions,
+  requestExtraActions,
   requestKindLabel,
   requestSla,
   requestSourceLabel,
@@ -19,7 +21,7 @@ import {
 } from '../lib/privacy-requests';
 import { ApiError } from '../lib/problem';
 import { adminName } from '../lib/rbac';
-import { ReasonDialog, WorkDialog } from '../privacy/request-dialogs';
+import { ReasonDialog, RectifyDialog, WorkDialog } from '../privacy/request-dialogs';
 import {
   evidenceQuery,
   requestQuery,
@@ -34,13 +36,15 @@ import { breadcrumbsFor } from '../shell/page-title';
 // masked, with an audited reveal to an admin who also holds `users.pii.read`), its evidence files
 // (each opened with a reason, as a 5-minute link), and the work: move it on, notes, identity
 // (rule 22), complete (a note), reject (a reason) and withdraw (the requester's reason). Evidence
-// upload, birth-date rectification and starting an export are P-1458.
+// upload is P-1479. P-1458 (TRX-1233): Start export, Rectify birth date (an approval request) and
+// putting an uploaded file on the request's evidence list or taking it off.
 
 export const Route = createFileRoute('/members/privacy_/requests/$requestId')({
   component: RequestPage,
 });
 
 const PII_PERMISSION = 'users.pii.read';
+const RECTIFY_PERMISSION = 'privacy.rectify';
 
 function RequestPage() {
   const { requestId } = Route.useParams();
@@ -79,7 +83,10 @@ type Opening =
   | { kind: 'reject' }
   | { kind: 'withdraw' }
   | { kind: 'reveal' }
-  | { kind: 'evidence'; id: string };
+  | { kind: 'evidence'; id: string }
+  | { kind: 'export' }
+  | { kind: 'rectify' }
+  | { kind: 'list'; id: string; listed: boolean };
 
 function RequestView({
   request,
@@ -95,6 +102,10 @@ function RequestView({
   const [revealed, setRevealed] = useState<{ email: string | null; until: number }>();
   const [link, setLink] = useState<{ id: string; url: string }>();
   const actions = requestActions(request);
+  const extra = requestExtraActions(request, holds(RECTIFY_PERMISSION));
+  const { sent, add } = useSent();
+  const [exported, setExported] = useState<string>();
+  const evidence = useQuery(evidenceQuery(request.id));
   const badge = requestStatusBadge(request.status);
   const close = () => setOpening({ kind: 'none' });
 
@@ -112,6 +123,14 @@ function RequestView({
         title={t('admin.privacy.request_title', { ref: request.public_ref })}
         crumbs={crumbs}
       />
+      <SentNotices sent={sent} />
+      {exported ? (
+        <p className="mb-4 text-body-sm" role="status" data-testid="request.export_started">
+          {exported === 'held'
+            ? t('admin.privacy.export_started_held')
+            : t('admin.privacy.export_started')}
+        </p>
+      ) : null}
       <div className="mb-4 flex flex-wrap items-center gap-2" data-testid="request.actions">
         <span data-testid="request.status">
           <StatusBadge tone={badge.tone} form={badge.form}>
@@ -157,6 +176,27 @@ function RequestView({
             {t('admin.privacy.request_reject')}
           </Button>
         ) : null}
+        {extra.startExport ? (
+          <Button
+            size="compact"
+            variant="secondary"
+            onClick={() => setOpening({ kind: 'export' })}
+            data-testid="request.export_open"
+          >
+            {t('admin.privacy.export_start')}
+          </Button>
+        ) : null}
+        {extra.rectify ? (
+          <Button
+            size="compact"
+            variant="secondary"
+            disabled={extra.rectifyBlocker !== null}
+            onClick={() => setOpening({ kind: 'rectify' })}
+            data-testid="request.rectify_open"
+          >
+            {t('admin.privacy.rectify')}
+          </Button>
+        ) : null}
         {actions.withdraw ? (
           <Button
             size="compact"
@@ -171,6 +211,15 @@ function RequestView({
       {actions.completeNeedsIdentity ? (
         <p className="mb-4 text-body-sm" data-testid="request.identity_needed">
           {t('admin.privacy.request_identity_needed')}
+        </p>
+      ) : null}
+      {extra.rectifyBlocker ? (
+        <p className="mb-4 text-body-sm" data-testid="request.rectify_blocked">
+          {t(
+            extra.rectifyBlocker === 'identity'
+              ? 'admin.privacy.rectify_needs_identity'
+              : 'admin.privacy.rectify_needs_evidence',
+          )}
         </p>
       ) : null}
       {request.kind === 'erase_sensitive' && actions.work ? (
@@ -277,13 +326,69 @@ function RequestView({
         ) : null}
       </dl>
       <EvidenceList
-        requestId={request.id}
+        query={evidence}
         link={link}
+        canList={extra.editEvidence}
         onOpen={(id) => {
           setLink(undefined);
           setOpening({ kind: 'evidence', id });
         }}
+        onList={(id, listed) => setOpening({ kind: 'list', id, listed })}
       />
+      {opening.kind === 'export' ? (
+        <ReasonDialog
+          title={t('admin.privacy.export_start_title', { ref: request.public_ref })}
+          explain={t('admin.privacy.export_start_explain')}
+          label={t('admin.privacy.reason')}
+          send={t('admin.privacy.export_start')}
+          busy={writes.busy}
+          onClose={close}
+          onSend={(reason) => writes.startExport(t('admin.privacy.export_start'), reason)}
+          onDone={(value) => {
+            close();
+            setExported(value.status);
+          }}
+          testId="request.export_dialog"
+        />
+      ) : null}
+      {opening.kind === 'rectify' ? (
+        <RectifyDialog
+          request={request}
+          busy={writes.busy}
+          onClose={close}
+          onSend={(body) => writes.rectify(t('admin.privacy.rectify'), body)}
+          onDone={(value) => {
+            close();
+            add([value]);
+          }}
+        />
+      ) : null}
+      {opening.kind === 'list' ? (
+        <ReasonDialog
+          title={t(
+            opening.listed
+              ? 'admin.privacy.evidence_list_add'
+              : 'admin.privacy.evidence_list_remove',
+          )}
+          explain={t('admin.privacy.evidence_list_explain')}
+          label={t('admin.privacy.reason')}
+          send={t(
+            opening.listed
+              ? 'admin.privacy.evidence_list_add'
+              : 'admin.privacy.evidence_list_remove',
+          )}
+          busy={writes.busy}
+          onClose={close}
+          onSend={(reason) =>
+            writes.write('work', t('admin.privacy.evidence_list_add'), {
+              evidence_media_ids: evidenceListWith(evidence.data ?? [], opening.id, opening.listed),
+              reason,
+            })
+          }
+          onDone={close}
+          testId="request.list_dialog"
+        />
+      ) : null}
       {opening.kind === 'work' ? (
         <WorkDialog
           request={request}
@@ -380,15 +485,18 @@ function RequestView({
 }
 
 function EvidenceList({
-  requestId,
+  query,
   link,
+  canList,
   onOpen,
+  onList,
 }: {
-  requestId: string;
+  query: UseQueryResult<Evidence[]>;
   link: { id: string; url: string } | undefined;
+  canList: boolean;
   onOpen: (id: string) => void;
+  onList: (id: string, listed: boolean) => void;
 }) {
-  const query = useQuery(evidenceQuery(requestId));
   const items = query.data ?? [];
   return (
     <section className="mt-6 flex flex-col gap-2" aria-labelledby="evidence-heading">
@@ -415,6 +523,9 @@ function EvidenceList({
               item={item}
               link={link?.id === item.id ? link.url : undefined}
               onOpen={() => onOpen(item.id)}
+              {...(canList && (item.status === 'active' || item.listed)
+                ? { onList: () => onList(item.id, !item.listed) }
+                : {})}
             />
           ))}
         </ul>
@@ -427,10 +538,13 @@ function EvidenceRow({
   item,
   link,
   onOpen,
+  onList,
 }: {
   item: Evidence;
   link: string | undefined;
   onOpen: () => void;
+  /** Put the file on the request's evidence list, or take it off (P-1458). */
+  onList?: () => void;
 }) {
   return (
     <li
@@ -462,6 +576,18 @@ function EvidenceRow({
             {t('admin.privacy.evidence_open')}
           </Button>
         )
+      ) : null}
+      {onList ? (
+        <Button
+          size="compact"
+          variant="secondary"
+          onClick={onList}
+          data-testid="evidence.list_toggle"
+        >
+          {t(
+            item.listed ? 'admin.privacy.evidence_list_remove' : 'admin.privacy.evidence_list_add',
+          )}
+        </Button>
       ) : null}
     </li>
   );

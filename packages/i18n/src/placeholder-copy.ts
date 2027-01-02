@@ -5,7 +5,7 @@
  * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
  */
 export const PLACEHOLDER_COPY = {
-  // GAP-MOD02-10: 316 (P-1016, the console's own wording for API refusals; P-1056, A35's
+  // GAP-MOD02-10: 333 (P-1016, the console's own wording for API refusals; P-1056, A35's
   // fail-closed switch; P-1201, A27's audience and staff help; P-1208, A27's "No, then chat" count;
   // P-1203, A19's flagged store trials; P-1043, the export link's life, now at most an hour and set
   // by a key, so without a number; P-1209, A21's price warnings and approval notice; P-1207, A09's
@@ -15,7 +15,7 @@ export const PLACEHOLDER_COPY = {
   // feedback; P-1417, a deletion's state on A10 and A36; P-1418, A36's Deletions tab; P-1423, the
   // SMS that carries an admin's test-number code; P-1445, its Erase now; P-1450, A36's Exports,
   // Consents, Retention and Biometrics tabs; P-1451, its Requests register; P-1452,
-  // the request page; English only)
+  // the request page; P-1458, its export, rectify and evidence list; English only)
   'admin.deletions.caption': 'GAP-MOD02-10',
   'admin.deletions.column_ended': 'GAP-MOD02-10',
   'admin.deletions.column_hold': 'GAP-MOD02-10',
@@ -42,6 +42,23 @@ export const PLACEHOLDER_COPY = {
   'admin.deletions.tabs_label': 'GAP-MOD02-10',
   'admin.deletions.yes': 'GAP-MOD02-10',
   'admin.deletions.column_actions': 'GAP-MOD02-10',
+  'admin.privacy.evidence_list_add': 'GAP-MOD02-10',
+  'admin.privacy.evidence_list_explain': 'GAP-MOD02-10',
+  'admin.privacy.evidence_list_remove': 'GAP-MOD02-10',
+  'admin.privacy.export_start': 'GAP-MOD02-10',
+  'admin.privacy.export_start_explain': 'GAP-MOD02-10',
+  'admin.privacy.export_start_title': 'GAP-MOD02-10',
+  'admin.privacy.export_started': 'GAP-MOD02-10',
+  'admin.privacy.export_started_held': 'GAP-MOD02-10',
+  'admin.privacy.rectify': 'GAP-MOD02-10',
+  'admin.privacy.rectify_date': 'GAP-MOD02-10',
+  'admin.privacy.rectify_date_error': 'GAP-MOD02-10',
+  'admin.privacy.rectify_explain': 'GAP-MOD02-10',
+  'admin.privacy.rectify_minor': 'GAP-MOD02-10',
+  'admin.privacy.rectify_needs_evidence': 'GAP-MOD02-10',
+  'admin.privacy.rectify_needs_identity': 'GAP-MOD02-10',
+  'admin.privacy.rectify_send': 'GAP-MOD02-10',
+  'admin.privacy.rectify_title': 'GAP-MOD02-10',
   'admin.privacy.evidence_link': 'GAP-MOD02-10',
   'admin.privacy.evidence_listed': 'GAP-MOD02-10',
   'admin.privacy.evidence_load_failed': 'GAP-MOD02-10',

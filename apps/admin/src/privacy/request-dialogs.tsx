@@ -1,9 +1,10 @@
-import { Button, Dialog, Field, TextArea, useInvalidSubmit } from '@1minitman/ui-web';
+import { Button, Dialog, Field, TextArea, TextInput, useInvalidSubmit } from '@1minitman/ui-web';
 import { useState, type ReactNode } from 'react';
 import { t } from '../lib/i18n';
 import { REASON_MAX, reasonOk } from '../lib/legal-holds';
-import { workBody, type PrivacyRequest } from '../lib/privacy-requests';
+import { birthDateOk, workBody, type PrivacyRequest } from '../lib/privacy-requests';
 import { problemMessage, type ApiProblem } from '../lib/problem';
+import { ApproverField } from './legal-hold-dialogs';
 import type { WriteOutcome } from './request-queries';
 
 // The request page's dialogs (P-1452, TRX-1227). Every write takes a reason (5–2,000 characters),
@@ -273,6 +274,110 @@ export function WorkDialog({
       {problem ? (
         <p role="alert" className="text-body-sm text-error" data-testid="request.refused">
           {refusalText(problem)}
+        </p>
+      ) : null}
+    </Frame>
+  );
+}
+
+/**
+ * "Rectify birth date" (P-1458, TRX-1233; rule 28): the corrected date, a reason and an optional
+ * approver. An approval request under `privacy.rectify`: nothing changes until a second holder
+ * approves, and approving completes the request. 409 `minor_at_sign_up` has its own words.
+ */
+export function RectifyDialog({
+  request,
+  busy,
+  onClose,
+  onSend,
+  onDone,
+}: {
+  request: PrivacyRequest;
+  busy: boolean;
+  onClose: () => void;
+  onSend: (
+    body: Record<string, unknown>,
+  ) => Promise<WriteOutcome<{ approval_id: string; expires_at: string }>>;
+  onDone: (request: { approval_id: string; expires_at: string }) => void;
+}) {
+  const [date, setDate] = useState('');
+  const [reason, setReason] = useState('');
+  const [approverId, setApproverId] = useState('');
+  const [shown, setShown] = useState(false);
+  const [problem, setProblem] = useState<ApiProblem>();
+  const { focusInvalid } = useInvalidSubmit();
+  const dateError = shown && !birthDateOk(date) ? t('admin.privacy.rectify_date_error') : undefined;
+  const reasonError = shown && !reasonOk(reason) ? t('admin.privacy.reason_error') : undefined;
+  const submit = () => {
+    setShown(true);
+    setProblem(undefined);
+    if (!birthDateOk(date) || !reasonOk(reason)) {
+      focusInvalid();
+      return;
+    }
+    void onSend({
+      birth_date: date,
+      reason: reason.trim(),
+      ...(approverId ? { approver_id: approverId } : {}),
+    }).then((outcome) => {
+      if (outcome.kind === 'done') onDone(outcome.value);
+      else if (outcome.kind === 'refused') setProblem(outcome.problem);
+    });
+  };
+  return (
+    <Frame
+      title={t('admin.privacy.rectify_title', { ref: request.public_ref })}
+      busy={busy}
+      onClose={onClose}
+      onSend={submit}
+      send={t('admin.privacy.rectify_send')}
+      testId="request.rectify_dialog"
+    >
+      <p className="text-body-sm">{t('admin.privacy.rectify_explain')}</p>
+      <Field
+        id="rectify-date"
+        label={t('admin.privacy.rectify_date')}
+        required
+        className="w-64"
+        {...(dateError ? { error: dateError } : {})}
+      >
+        {(control) => (
+          <TextInput
+            {...control}
+            type="date"
+            max={new Date().toISOString().slice(0, 10)}
+            value={date}
+            onChange={(event) => {
+              setProblem(undefined);
+              setDate(event.target.value);
+            }}
+            data-testid="request.rectify_date"
+          />
+        )}
+      </Field>
+      <ReasonField
+        id="request-rectify-reason"
+        label={t('admin.privacy.reason')}
+        hint={t('admin.privacy.reason_hint')}
+        value={reason}
+        onChange={(value) => {
+          setProblem(undefined);
+          setReason(value);
+        }}
+        error={reasonError}
+        testId="request.reason"
+      />
+      <ApproverField
+        id="rectify-approver"
+        value={approverId}
+        onChange={setApproverId}
+        testId="request.rectify_approver"
+      />
+      {problem ? (
+        <p role="alert" className="text-body-sm text-error" data-testid="request.refused">
+          {problem.reason === 'minor_at_sign_up'
+            ? t('admin.privacy.rectify_minor')
+            : refusalText(problem)}
         </p>
       ) : null}
     </Frame>
