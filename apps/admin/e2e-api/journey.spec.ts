@@ -154,16 +154,18 @@ const authTraffic = (page: Page) => {
 /**
  * P-1409 (TRX-1184): waits for `expected` as `toHaveURL` does; when it is not reached, fails with
  * what the page said (its alerts, and whether the field was refused) and the step's sign-in
- * traffic, so a rare failure in CI names its cause. It waits no longer and retries nothing.
+ * traffic, so a rare failure in CI names its cause. It retries nothing. `timeout` (P-1497): the
+ * wait, `toHaveURL`'s 5 s unless given.
  */
 const expectURLOrExplain = async (
   page: Page,
   expected: RegExp,
   traffic: ReturnType<typeof authTraffic>,
   field: string,
+  timeout?: number,
 ) => {
   const reached = await expect(page)
-    .toHaveURL(expected)
+    .toHaveURL(expected, timeout === undefined ? {} : { timeout })
     .then(
       () => true,
       () => false,
@@ -321,8 +323,19 @@ test('A02 journey: invite, setup, sign-in by each method, and "Your security"', 
     await signIn(page, changedPassword);
     await page.getByTestId('mfa.use-recovery').click();
     await page.getByTestId('mfa.recovery.code').fill(codes[0]!);
+    // P-1497 (TRX-1272; survey P-1495): CI once timed out here still on /sign-in/mfa, the code's
+    // answer slow on a cold API. Wait for the sign-in's own answer (the run's own account and
+    // code, so no limiter or code is shared with another run), then for the redirect with room for
+    // the console's session read. A missing answer still fails, with the step's traffic.
+    const answered = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/admin/v1/auth/recovery-code',
+      { timeout: 30_000 },
+    );
     await page.getByTestId('mfa.recovery.submit').click();
-    await expectURLOrExplain(page, /\/enrol\/mfa$/, traffic, 'mfa.recovery.code');
+    await answered.catch(() => undefined);
+    await expectURLOrExplain(page, /\/enrol\/mfa$/, traffic, 'mfa.recovery.code', 15_000);
     await page.goto('/overview');
     await expect(page).toHaveURL(/\/enrol\/mfa$/);
     await addApp(page, 'Test phone 2');
