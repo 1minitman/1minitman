@@ -95,7 +95,8 @@ export const spotlightEligibleSql = (alias: string): SQL => {
   return sql`(
     ${u}.status = 'active' AND ${u}.is_verified
     AND EXISTS (SELECT 1 FROM profiles sp_p
-                 WHERE sp_p.user_id = ${u}.id AND NOT sp_p.is_hidden AND NOT sp_p.spotlight_opt_out)
+                 WHERE sp_p.user_id = ${u}.id AND NOT sp_p.is_hidden AND sp_p.paused_at IS NULL
+                   AND NOT sp_p.spotlight_opt_out)
     AND coalesce((SELECT (sp_re.value #>> '{}')::int FROM role_entitlements sp_re
                    WHERE sp_re.role = ${u}.role AND sp_re.entitlement_key = 'spotlight.turns_per_week'),
                  0) > 0

@@ -160,6 +160,8 @@ interface Options {
   /** P-0622: the refill queue; 'fail' rejects every request. */
   refill?: 'ok' | 'fail';
   restricted?: boolean;
+  /** P-1441: the viewer paused their profile. */
+  paused?: boolean;
   international?: boolean;
   otherMarket?: boolean;
   candidates?: DeckCandidate[];
@@ -264,6 +266,7 @@ const harness = (options: Options = {}) => {
     },
     reader: {
       localDay: () => Promise.resolve(DAY),
+      paused: () => Promise.resolve(options.paused === true),
       cityOf: () => {
         cityReads.count += 1;
         const id = options.city === undefined ? 7 : options.city;
@@ -771,6 +774,12 @@ describe('deck', () => {
   test('restricted from discovery is 403 restricted before anything else', async () => {
     const { deck, calls } = harness({ restricted: true, candidates: [candidate(1)] });
     expect((await problemOf(deck.deck(VIEWER, tab))).code).toBe('restricted');
+    expect(calls).toEqual([]);
+  });
+
+  test('P-1441 (TRX-1216): a paused viewer’s deck is 409 profile_paused, before any candidate is read', async () => {
+    const { deck, calls } = harness({ paused: true, candidates: [candidate(1)] });
+    expect((await problemOf(deck.deck(VIEWER, tab))).code).toBe('profile_paused');
     expect(calls).toEqual([]);
   });
 

@@ -295,7 +295,8 @@ export const countMatches = async (tx: Tx, memberId: string, query: CountQuery) 
           SELECT 1
             FROM me, profiles c JOIN users cu ON cu.id = c.user_id
            WHERE c.user_id <> me.user_id
-             AND cu.status = 'active' AND NOT c.is_hidden AND NOT c.incognito
+             AND cu.status = 'active' AND NOT c.is_hidden AND c.paused_at IS NULL
+             AND NOT c.incognito
              AND NOT is_blocked_pair(me.user_id, c.user_id)
              AND c.gender::text = ANY(${genders}::text[])
              AND (c.interested_in = 'both'

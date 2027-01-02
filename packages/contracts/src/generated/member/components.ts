@@ -1683,8 +1683,12 @@ export interface components {
             show_distance: boolean;
             /** @description Only members you liked see you in their specs. Turning it on needs discovery.incognito (Gold): 403 entitlement otherwise. Kept but not applied while you are not Gold (P-1034). */
             incognito: boolean;
+            /** @description Pause your profile: nobody finds you and no new contact starts either way; matches and chats carry on and nobody is told. Resume to browse again (P-1441). */
+            paused: boolean;
             /** Format: date-time */
             coach_tips_done_at: string | null;
+            /** Format: date-time */
+            paused_at: string | null;
         };
         MemberSettingsUpdate: {
             /** @enum {string} */
@@ -1708,6 +1712,8 @@ export interface components {
             show_distance?: boolean;
             /** @description Only members you liked see you in their specs. Turning it on needs discovery.incognito (Gold): 403 entitlement otherwise. Kept but not applied while you are not Gold (P-1034). */
             incognito?: boolean;
+            /** @description Pause your profile: nobody finds you and no new contact starts either way; matches and chats carry on and nobody is told. Resume to browse again (P-1441). */
+            paused?: boolean;
             /** @enum {boolean} */
             coach_tips_done?: true;
         };

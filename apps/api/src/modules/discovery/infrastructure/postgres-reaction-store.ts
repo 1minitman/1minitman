@@ -29,10 +29,16 @@ export const postgresReactionStore = (database: Database): ReactionStore => ({
          AND status = 'active'`);
     return row ?? null;
   },
+  async actorPaused(tx, actorId) {
+    const [row] = await tx.execute<{ paused: boolean }>(sql`
+      SELECT paused_at IS NOT NULL AS paused FROM profiles WHERE user_id = ${actorId}::uuid`);
+    return row?.paused === true;
+  },
   async targetAvailable(tx, actorId, targetId) {
     const [row] = await tx.execute<{ available: boolean }>(sql`
       SELECT u.status = 'active'
-             AND (EXISTS (SELECT 1 FROM profiles p WHERE p.user_id = u.id AND NOT p.is_hidden)
+             AND (EXISTS (SELECT 1 FROM profiles p WHERE p.user_id = u.id AND NOT p.is_hidden
+                                   AND p.paused_at IS NULL)
                   OR is_blocked_pair(${actorId}::uuid, u.id)) AS available
         FROM users u WHERE u.id = ${targetId}::uuid`);
     return row?.available === true;

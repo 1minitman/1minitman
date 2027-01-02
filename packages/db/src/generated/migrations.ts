@@ -3,4 +3,4 @@
 // the command again.
 
 /** The newest migration file this code knows, as `schema_migrations.name` records it. */
-export const LATEST_MIGRATION = '0379_admin_test_send_limit.sql';
+export const LATEST_MIGRATION = '0383_profile_pause.sql';

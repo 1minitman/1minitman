@@ -34,6 +34,8 @@ export interface ReactionStore {
    * pair still counts as available here, so `record_reaction()` answers it as blocked.
    */
   targetAvailable(tx: Tx, actorId: string, targetId: string): Promise<boolean>;
+  /** P-1441 (TRX-1216): the actor paused their profile, so they start no new like or pass. */
+  actorPaused(tx: Tx, actorId: string): Promise<boolean>;
   record(tx: Tx, input: RecordReactionInput): Promise<RecordReactionResult>;
   undo(tx: Tx, input: UndoReactionInput): Promise<UndoReactionResult>;
   /** `reactions.undo_until` (a Pass's Undo deadline); null for a Like or Somewhat. */

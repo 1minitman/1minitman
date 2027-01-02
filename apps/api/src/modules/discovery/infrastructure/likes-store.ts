@@ -25,6 +25,8 @@ const uuidArray = (values: readonly string[]): SQL => sql`ARRAY[${listOf(values)
 const sendable = (memberId: string, other: SQL): SQL => sql`(
   EXISTS (SELECT 1 FROM users ou WHERE ou.id = ${other} AND ou.status = 'active')
   AND NOT is_blocked_pair(${memberId}::uuid, ${other})
+  -- P-1441 (TRX-1216): a paused member is in no one's likes lists until they resume.
+  AND NOT EXISTS (SELECT 1 FROM profiles op WHERE op.user_id = ${other} AND op.paused_at IS NOT NULL)
   AND NOT EXISTS (SELECT 1 FROM account_restrictions ar
                    WHERE ar.user_id = ${other} AND 'discovery' = ANY(ar.scope)
                      AND ar.lifted_at IS NULL AND ar.starts_at <= now()

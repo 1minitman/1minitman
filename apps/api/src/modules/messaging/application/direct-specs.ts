@@ -139,6 +139,9 @@ export const createDirectSpecs = (deps: DirectSpecsDeps) => {
             throw new ProblemError('not_found');
           case 'restricted':
             throw new ProblemError('restricted');
+          case 'profile_paused':
+            // P-1441 (TRX-1216): resume to send a Direct Spec again.
+            throw new ProblemError('profile_paused');
           case 'conversation_exists':
             throw new ProblemError('conversation_exists');
           case 'week_limit':

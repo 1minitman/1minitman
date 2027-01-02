@@ -131,6 +131,20 @@ describe.skipIf(!memberUrl || !adminUrl)(
       expect(await reader().cards(viewer, [hidden, blocker], 'for_you')).toEqual([]);
     });
 
+    test('P-1441 (TRX-1216): a cached card of a member now paused is dropped; the viewer’s own pause is read', async () => {
+      const viewer = await newMember();
+      const paused = await newMember();
+      const plain = await newMember();
+      await admin.db.execute(
+        sql`UPDATE profiles SET paused_at = now() WHERE user_id = ${paused}::uuid`,
+      );
+      expect(
+        (await reader().cards(viewer, [paused, plain], 'for_you')).map((row) => row.userId),
+      ).toEqual([plain]);
+      expect(await reader().paused(paused)).toBe(true);
+      expect(await reader().paused(viewer)).toBe(false);
+    });
+
     test('P-1034: a cached card of a member now Incognito (Gold) who has not liked the viewer is dropped', async () => {
       const viewer = await newMember();
       const hidden = await newMember({ role: 'SUPER', incognito: true });

@@ -689,6 +689,7 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'set_group_message_pinned(p_actor uuid, p_group uuid, p_message uuid, p_pinned boolean)':
     'definer',
   'set_group_reaction(p_member uuid, p_group uuid, p_message uuid, p_emoji text)': 'definer',
+  'set_profile_pause(p_member uuid, p_paused boolean)': 'definer',
   'set_profile_privacy(p_member uuid, p_show_distance boolean, p_incognito boolean)': 'definer',
   'set_profile_strength(p_user uuid, p_score smallint)': 'definer',
   'shared_spec_keys(p_viewer uuid, p_target uuid, p_match uuid)': 'definer',
