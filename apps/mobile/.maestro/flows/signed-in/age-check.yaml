@@ -1,0 +1,39 @@
+# P-1438 (GAP-MOD09-02): a member asked for an age check (dev-fixtures --age-check, a member of the
+# run's own) is taken to the ID screen on their own once: why, by when, what happens to the ID, and
+# the camera or the library. The journey stops there: a local stack has no media storage for the
+# upload (coordinator, 2 Jan 2027), which the screen tests cover.
+appId: ${APP_ID}
+name: Age check · the ID screen
+tags:
+  - signed-in
+  - standing
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen\.ageCheck|screen\.D1|coach\.skip'
+    timeout: 90000
+- runFlow:
+    when:
+      visible:
+        id: 'coach.skip'
+    commands:
+      - tapOn: 'Skip tips'
+- runFlow:
+    when:
+      notVisible:
+        id: 'screen.ageCheck'
+    commands:
+      - tapOn:
+          id: 'as1.banner'
+- extendedWaitUntil:
+    visible:
+      id: 'ageCheck.due'
+    timeout: 15000
+- assertVisible:
+    id: 'ageCheck.handling'
+- assertVisible:
+    id: 'ageCheck.camera'
+- assertVisible:
+    id: 'ageCheck.library'
+- takeScreenshot: age-check

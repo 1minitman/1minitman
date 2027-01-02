@@ -12,7 +12,8 @@ import { useSessionStore } from '@/stores/session';
  * AS1 opens on its own once for each new restriction (the first time the app sees it). P-1437
  * (GAP-MOD09-03): an active member with a warning they can still appeal gets the banner too, and
  * AS1 opens once for each new warning, so a member learns of the decision and of their appeal
- * before its window closes (coordinator, 2 Jan 2027).
+ * before its window closes (coordinator, 2 Jan 2027). P-1438: an open age check with no ID sent
+ * leads to its screen, which opens on its own once per request.
  */
 export const RestrictedBanner = () => {
   const t = useTranslate();
@@ -29,23 +30,40 @@ export const RestrictedBanner = () => {
   const open = openWarnings(standing.data);
   // The newest warning not yet shown (warnings come newest first).
   const unseenWarning = open.find((warning) => !as1Seen(warning.id))?.id ?? null;
+  // P-1438: an open age check with no ID sent yet (rule 19 has a deadline). It carries no id of its
+  // own, so its due date names it for the once-only opening.
+  const check = standing.data?.age_check ?? null;
+  const ageOpen = check?.status === 'open' && !check.submitted_at;
+  const ageKey = ageOpen ? `age:${check.due_at ?? 'open'}` : null;
 
   useEffect(() => {
-    const id = restrictionId && !as1Seen(restrictionId) ? restrictionId : unseenWarning;
-    if (!id) return;
-    markAs1Seen(id);
-    router.push('/account/restricted');
-  }, [restrictionId, unseenWarning, router]);
+    if (restrictionId && !as1Seen(restrictionId)) {
+      markAs1Seen(restrictionId);
+      router.push('/account/restricted');
+    } else if (ageKey && !as1Seen(ageKey)) {
+      markAs1Seen(ageKey);
+      router.push('/account/age-check');
+    } else if (unseenWarning) {
+      markAs1Seen(unseenWarning);
+      router.push('/account/restricted');
+    }
+  }, [restrictionId, ageKey, unseenWarning, router]);
 
-  if (!restricted && open.length === 0) return null;
+  if (!restricted && !ageOpen && open.length === 0) return null;
+  // A restriction first, then the age check, then a warning.
+  const [target, key] = restricted
+    ? (['/account/restricted', 'as1.banner'] as const)
+    : ageOpen
+      ? (['/account/age-check', 'ageCheck.banner'] as const)
+      : (['/account/restricted', 'as1.warning.banner'] as const);
   return (
     <Pressable
       accessibilityRole="button"
-      onPress={() => router.push('/account/restricted')}
+      onPress={() => router.push(target)}
       className="bg-surface px-4 py-3"
       testID="as1.banner"
     >
-      <Text variant="body-sm">{t(restricted ? 'as1.banner' : 'as1.warning.banner')}</Text>
+      <Text variant="body-sm">{t(key)}</Text>
     </Pressable>
   );
 };

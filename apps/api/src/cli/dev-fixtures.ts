@@ -27,6 +27,7 @@ import {
   seedSpotlight,
   seedStanding,
   seedWarning,
+  seedAgeCheck,
   type Standing,
 } from './dev-fixtures-states';
 import { isExampleTestAddress } from './local-only';
@@ -73,7 +74,7 @@ const FIRST_CHAT_MESSAGE = 'Hello from the dev fixtures.';
 const FIRST_GROUP_MESSAGE = 'Welcome to the dev fixtures group.';
 
 const USAGE =
-  'usage: dev-fixtures [--member <address>@example.test] [--partner <address>@example.test] [--billing active|cancelled|grace|trialing] [--pending-media | --photos 2..6] [--plan gold | --capped] [--no-scarcity] [--password <8-64 chars>] [--standing restricted|suspended] [--warning] [--spotlight] [--international] [--help-article] [--tag <a-z0-9, 1-12> [--candidates 1..10] [--incoming-like] [--incoming-somewhat] [--intro] [--intro-reply] [--request] [--open-group]] | --clean';
+  'usage: dev-fixtures [--member <address>@example.test] [--partner <address>@example.test] [--billing active|cancelled|grace|trialing] [--pending-media | --photos 2..6] [--plan gold | --capped] [--no-scarcity] [--password <8-64 chars>] [--standing restricted|suspended] [--warning] [--age-check] [--spotlight] [--international] [--help-article] [--tag <a-z0-9, 1-12> [--candidates 1..10] [--incoming-like] [--incoming-somewhat] [--intro] [--intro-reply] [--request] [--open-group]] | --clean';
 
 /** P-0997: `--billing grace|trialing` start from P-0931's active plan. */
 export const BILLING_STAGES = ['grace', 'trialing'] as const;
@@ -424,6 +425,7 @@ export const runDevFixtures = async (
     password?: string;
     standing?: string;
     warning?: boolean;
+    'age-check'?: boolean;
     spotlight?: boolean;
     international?: boolean;
     'help-article'?: boolean;
@@ -452,6 +454,7 @@ export const runDevFixtures = async (
         password: { type: 'string' },
         standing: { type: 'string' },
         warning: { type: 'boolean' },
+        'age-check': { type: 'boolean' },
         spotlight: { type: 'boolean' },
         international: { type: 'boolean' },
         'help-article': { type: 'boolean' },
@@ -674,6 +677,11 @@ export const runDevFixtures = async (
     if (values.warning) {
       await seedWarning(local, memberId);
       io.err('warning: one warn action (append-only: --clean leaves it)');
+    }
+    // P-1438: an open age check (rule 19) on the member, due in a week, for the ID screen.
+    if (values['age-check']) {
+      await seedAgeCheck(local, memberId);
+      io.err('age check: open, due in 7 days');
     }
     // Last: a suspension signs the member out, so the link above is for the sign-in path.
     if (standing !== undefined) {

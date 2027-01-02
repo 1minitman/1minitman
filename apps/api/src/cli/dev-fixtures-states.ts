@@ -327,6 +327,20 @@ export const seedWarning = async (local: LocalConnections, memberId: string) => 
   });
 };
 
+/**
+ * `--age-check` (P-1438): an open age check on the member (`age_verification_requests`, one open
+ * per member), due in 7 days, with no case: the ID screen's "open" state. The account is left as
+ * it is; a member of the run's own is expected, as for `--warning`.
+ */
+export const seedAgeCheck = async (local: LocalConnections, memberId: string) => {
+  await withOwnerTx(local, async (tx) => {
+    await tx.execute(sql`
+      INSERT INTO age_verification_requests (user_id, status, due_at)
+      VALUES (${memberId}::uuid, 'open', now() + interval '7 days')
+      ON CONFLICT DO NOTHING`);
+  });
+};
+
 /** `--standing restricted|suspended`: see the header; a suspension also signs out and hides. */
 export const seedStanding = async (local: LocalConnections, memberId: string, kind: Standing) => {
   await withOwnerTx(local, async (tx) => {
