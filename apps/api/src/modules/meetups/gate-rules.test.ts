@@ -320,11 +320,10 @@ describe("MOD-13's API gate: rules 1–30", () => {
     );
   });
 
-  test('the gate is not claimed while anything waits: today GAP-MOD13-03 and GAP-MOD13-06', () => {
-    // When rule 11's coarse location is built and the notices are worded and seeded, these go
-    // and the list is empty: the gate can then be claimed (plan §8).
+  test('the gate is not claimed while anything waits: today GAP-MOD13-06', () => {
+    // Rule 11's coarse location is built (P-1431). When the notices are worded and seeded, these
+    // go and the list is empty: the gate can then be claimed (plan §8).
     expect(GATE_WAITS).toEqual([
-      'rule 11: GAP-MOD13-03',
       'rule 26: GAP-MOD13-06',
       "the meet-up notices' wording approved: GAP-MOD13-06: the owner's wording for the meet-up notices (the invite-expired notice, the EV6 prompt, the members' notice of an admin cancel), then MOD-11 seeds their codes (TRX-059)",
       'seeded templates verified against a migrated database: GAP-MOD13-06: once the meet-up notice templates are seeded, a test checks them on a migrated database (none does today: P-1425 survey)',
