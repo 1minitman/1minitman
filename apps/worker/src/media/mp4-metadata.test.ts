@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { createFile, MP4BoxBuffer } from 'mp4box';
-import { MAX_INPUT_BYTES, MAX_MOOV_BYTES, stripMp4Metadata } from './mp4-metadata';
+import {
+  MAX_INPUT_BYTES,
+  MAX_MOOV_BYTES,
+  stripByMime,
+  stripHeifMetadata,
+  stripMp4Metadata,
+} from './mp4-metadata';
 import {
   cc,
   text,
@@ -23,6 +29,10 @@ import {
   m4a,
   zeros,
   audio,
+  heic,
+  HEIC_IMAGE,
+  heicExif,
+  heicXmp,
 } from './mp4-test-fixtures';
 
 // P-1481 (TRX-1256, GAP-MOD04-47): the container metadata strip against synthetic files built here
@@ -63,6 +73,9 @@ const walk = (bytes: Uint8Array, from = 0, to = bytes.length, prefix = ''): Walk
     if (size === 1) {
       size = view.getUint32(at + 8) * 2 ** 32 + view.getUint32(at + 12);
       header = 16;
+    } else if (size === 0 && prefix === '') {
+      // To the end of the file: the top level only.
+      size = to - at;
     }
     if (size < header || at + size > to) throw new Error(`${prefix}${type} does not fit`);
     const path = `${prefix}${type}`;
@@ -340,6 +353,196 @@ describe('stripMp4Metadata (P-1481)', () => {
         fast: true,
       });
       expect(stripMp4Metadata(new Uint8Array(MAX_INPUT_BYTES + 1))).toBeNull();
+    });
+  });
+});
+
+describe('stripHeifMetadata (P-1482, GAP-MOD04-58)', () => {
+  /** Every item mp4box finds, and the primary one. */
+  const items = (bytes: Uint8Array) => {
+    const errors: string[] = [];
+    const file = createFile();
+    file.onError = (error: unknown) => errors.push(String(error));
+    file.appendBuffer(MP4BoxBuffer.fromArrayBuffer(bytes.slice().buffer, 0));
+    file.flush();
+    return {
+      errors,
+      primary: file.getPrimaryItem()?.id,
+      items: file.items.filter(Boolean).map((item) => ({
+        id: item.id,
+        type: item.type,
+        extents: (item.extents ?? []).map(({ offset, length }) => ({ offset, length })),
+      })),
+    };
+  };
+  const at = (bytes: Uint8Array, offset: number, length: number) =>
+    latin1(bytes.subarray(offset, offset + length));
+
+  test('Exif and XMP items are zeroed in place; the image item, its place and every box stay', () => {
+    for (const spec of [
+      {},
+      { exifIn: 'idat' as const },
+      { mdat: 'large' as const },
+      // mdat to the end of the file (size 0), read as the top level allows.
+      { mdat: 'zero' as const },
+      { xmpType: 'Application/RDF+XML; charset=utf-8' },
+    ]) {
+      const input = heic(spec);
+      const before = latin1(input);
+      expect({ spec, gps: [before.includes(IPHONE_GPS), before.includes(ANDROID_GPS)] }).toEqual({
+        spec,
+        gps: [true, true],
+      });
+      const output = stripHeifMetadata(input)!;
+      const after = latin1(output);
+      const read = items(output);
+      const image = read.items.find((item) => item.id === 1)!;
+      const exif = read.items.find((item) => item.id === 2)!;
+      const xmp = read.items.find((item) => item.id === 3)!;
+      expect({
+        spec,
+        length: output.length,
+        gone: [IPHONE_GPS, ANDROID_GPS, DEVICE, 'Exif\0\0MM', 'xmpmeta'].filter((s) =>
+          after.includes(s),
+        ),
+        // Nothing moved: the same boxes at the same places, read by an independent parser.
+        boxes: walk(output).map((b) => [b.path, b.start, b.size]),
+        read: { errors: read.errors, primary: read.primary, ids: read.items.map((i) => i.id) },
+        image: at(output, image.extents[0]!.offset, image.extents[0]!.length),
+        zeroed: [exif, xmp].map((item) =>
+          output
+            .subarray(item.extents[0]!.offset, item.extents[0]!.offset + item.extents[0]!.length)
+            .every((b) => b === 0),
+        ),
+      }).toEqual({
+        spec,
+        length: input.length,
+        gone: [],
+        boxes: walk(input).map((b) => [b.path, b.start, b.size]),
+        read: { errors: [], primary: 1, ids: [1, 2, 3] },
+        image: latin1(HEIC_IMAGE),
+        zeroed: [true, true],
+      });
+      // Only the two items' bytes changed.
+      const changed = [...input.keys()].filter((i) => input[i] !== output[i]).length;
+      expect(changed).toBeLessThanOrEqual(heicExif().length + heicXmp().length);
+    }
+  });
+
+  test('an xml box in meta and a top-level uuid lose their payloads, keep their headers', () => {
+    const xml = full('xml ', 0, 0, text(`<gps>${IPHONE_GPS}</gps>`));
+    const uuid = box('uuid', zeros(16), text(`<xmp>${ANDROID_GPS}</xmp>`));
+    const output = stripHeifMetadata(heic({ metaExtra: [xml], after: [uuid] }))!;
+    const after = latin1(output);
+    expect([
+      after.includes(IPHONE_GPS),
+      after.includes(ANDROID_GPS),
+      after.includes('xml '),
+      after.includes('uuid'),
+    ]).toEqual([false, false, true, true]);
+  });
+
+  test('stripByMime: MP4 family and HEIF are stripped; any other type is the same bytes', () => {
+    const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xd9]);
+    expect(stripByMime('image/jpeg', jpeg)).toBe(jpeg);
+    expect(latin1(stripByMime('video/quicktime', build(iphone()))!).includes(IPHONE_GPS)).toBe(
+      false,
+    );
+    expect(latin1(stripByMime('image/heic', heic())!).includes(IPHONE_GPS)).toBe(false);
+    expect(latin1(stripByMime('image/heif', heic())!).includes(IPHONE_GPS)).toBe(false);
+    // A HEIC is never read as a clip (no moov), nor a clip as a HEIC (no top-level meta items).
+    expect(stripByMime('video/mp4', heic())).toBeNull();
+    expect(stripByMime('image/heic', build(android()))).toBeNull();
+  });
+
+  describe('fail closed, in bounded time', () => {
+    const good = heic();
+    const boxes = walk(good);
+    const find = (type: string) => {
+      const start = latin1(good).indexOf(type) - 4;
+      return { start, size: new DataView(good.buffer).getUint32(start) };
+    };
+    const iloc = find('iloc');
+    const mdat = boxes.find((b) => b.type === 'mdat')!;
+    const meta = boxes.find((b) => b.type === 'meta')!;
+    // iloc v1 body: version+flags (4), sizes (2), count (2), then per item id (2), method (2),
+    // data reference (2), extent count (2), offset (4), length (4): 16 bytes.
+    const item = (n: number) => iloc.start + 8 + 4 + 2 + 2 + n * 16;
+    const patch = (...writes: [number, number, 8 | 16 | 32][]) => {
+      const copy = good.slice();
+      const view = new DataView(copy.buffer);
+      for (const [where, value, bits] of writes) {
+        if (bits === 8) view.setUint8(where, value);
+        else if (bits === 16) view.setUint16(where, value);
+        else view.setUint32(where, value);
+      }
+      return copy;
+    };
+    const exifOffset = new DataView(good.buffer).getUint32(item(1) + 8);
+    const infe = find('infe');
+
+    test('what cannot be read whole, or would overwrite structure, is null', () => {
+      const cases: Record<string, Uint8Array> = {
+        'an infe older than version 2': patch([infe.start + 8, 1, 8]),
+        'an iloc newer than version 2': patch([iloc.start + 8, 3, 8]),
+        'an iloc field of 2 bytes': patch([iloc.start + 12, 0x24, 8]),
+        'metadata placed by another item (method 2)': patch([item(1) + 3, 2, 8]),
+        'an unknown construction method': patch([item(1) + 3, 5, 8]),
+        'an extent of length 0 ("to the end of its source")': patch([item(1) + 12, 0, 32]),
+        'an extent over meta': patch([item(1) + 8, meta.start + 8, 32]),
+        "an extent over mdat's header": patch([item(1) + 8, mdat.start, 32]),
+        'an extent past the file': patch([item(1) + 8, good.length - 4, 32]),
+        'two extents that overlap': patch([item(2) + 8, exifOffset + 4, 32]),
+        'Exif in an idat that is not there': patch([item(1) + 3, 1, 8]),
+        'two metas': cat(good, full('meta', 0, 0)),
+        'no ftyp first': good.subarray(boxes[1]!.start),
+        'a meta without iloc': cat(
+          boxes[0] ? good.subarray(0, meta.start) : good,
+          full('meta', 0, 0, full('hdlr', 0, 0, be32(0), cc('pict'), zeros(12), text('\0'))),
+          good.subarray(mdat.start),
+        ),
+        'a clip, not a still': build(iphone()),
+        'a JPEG': Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46]),
+        'larger than any stored upload': new Uint8Array(MAX_INPUT_BYTES + 1),
+      };
+      for (const [name, bytes] of Object.entries(cases)) {
+        const started = performance.now();
+        const result = stripHeifMetadata(bytes);
+        const ms = performance.now() - started;
+        expect({ name, result, fast: ms < 100 }).toEqual({ name, result: null, fast: true });
+      }
+    });
+
+    test('an extent across two mdat boxes is refused', () => {
+      // The same file with mdat split in two at the Exif item: its bytes then cross a box header.
+      const payload = good.subarray(mdat.start + 8, mdat.start + mdat.size);
+      const cut = exifOffset - (mdat.start + 8) + 10;
+      const split = cat(
+        good.subarray(0, mdat.start),
+        box('mdat', payload.subarray(0, cut)),
+        box('mdat', payload.subarray(cut)),
+      );
+      expect(stripHeifMetadata(split)).toBeNull();
+    });
+
+    test('crafted item and extent counts are refused at once', () => {
+      const cases: Record<string, Uint8Array> = {
+        'an item count past its iloc': patch([iloc.start + 14, 0xffff, 16]),
+        'an extent count past its iloc': patch([item(0) + 6, 0xffff, 16]),
+        // Zero-byte extents (no offset, no length) cannot repeat: each would read nothing.
+        'zero-byte extents repeated': patch([iloc.start + 12, 0x00, 8], [item(0) + 6, 0xffff, 16]),
+        'a meta larger than any image needs': cat(
+          good.subarray(0, meta.start),
+          full('meta', 0, 0, box('free', zeros(MAX_MOOV_BYTES))),
+          good.subarray(mdat.start),
+        ),
+      };
+      for (const [name, bytes] of Object.entries(cases)) {
+        const started = performance.now();
+        const result = stripHeifMetadata(bytes);
+        const ms = performance.now() - started;
+        expect({ name, result, fast: ms < 100 }).toEqual({ name, result: null, fast: true });
+      }
     });
   });
 });
