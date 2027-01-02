@@ -18,3 +18,20 @@ variable "jurisdiction" {
   type        = string
   default     = "eu"
 }
+
+variable "quarantine_upload_enabled" {
+  description = "Whether the quarantine bucket has its one CORS rule (P-1480). Off by default: no browser can upload."
+  type        = bool
+  default     = false
+}
+
+variable "quarantine_upload_origins" {
+  description = "Browser origins allowed to PUT to the quarantine bucket through a presigned URL (P-1480, TRX-1255): the admin console's evidence upload (P-1479). Used only with quarantine_upload_enabled. Nothing else is allowed: PUT only, the two headers the presigned PUT carries, nothing exposed."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for origin in var.quarantine_upload_origins : can(regex("^https://[a-z0-9.-]+$", origin))])
+    error_message = "Each origin is https://<host>, with no path, no port and no wildcard."
+  }
+}

@@ -35,6 +35,9 @@ module "r2" {
 
   account_id  = var.cloudflare_account_id
   name_prefix = var.bucket_prefix
+  # P-1480: the staging console may upload privacy-request evidence (P-1479).
+  quarantine_upload_enabled = true
+  quarantine_upload_origins = module.pages.origins["admin"]
 }
 
 module "neon" {

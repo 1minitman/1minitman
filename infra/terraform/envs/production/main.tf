@@ -51,6 +51,9 @@ module "r2" {
 
   account_id  = var.cloudflare_account_id
   name_prefix = var.bucket_prefix
+  # P-1480: empty until launch; then the production console's origin (owner decision).
+  quarantine_upload_enabled = length(var.quarantine_upload_origins) > 0
+  quarantine_upload_origins = var.quarantine_upload_origins
 }
 
 module "neon" {

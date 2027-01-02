@@ -113,3 +113,37 @@ resource "cloudflare_r2_bucket_lifecycle" "this" {
     ]
   }
 }
+
+# P-1480 (TRX-1255), needs the owner's OK: the one CORS rule of any bucket. The admin console
+# uploads privacy-request evidence (rule 28, P-1479) with a `PUT` to the presigned URL the API
+# signs for the quarantine bucket; a browser sends that cross-origin, so R2 must answer the
+# preflight. The rule allows only that:
+#   - the quarantine bucket, and no other;
+#   - the origins given (staging: the console's custom host and pages.dev host; production:
+#     none until launch);
+#   - the method PUT, never GET, HEAD, POST or DELETE;
+#   - the request headers the presigned PUT carries: `Content-Type` and `If-None-Match` (P-1053;
+#     `Content-Length` is set by the browser and needs no allowing);
+#   - no exposed response header: the upload is checked by the API (`…/complete`), not by reading
+#     the PUT's answer.
+# The URL stays the only key: a presigned PUT is still needed, and it creates one object once.
+resource "cloudflare_r2_bucket_cors" "quarantine_upload" {
+  # A switch, not the origins' length: staging's origins are known only after the Pages
+  # projects exist.
+  count = var.quarantine_upload_enabled ? 1 : 0
+
+  account_id   = var.account_id
+  bucket_name  = cloudflare_r2_bucket.this["quarantine"].name
+  jurisdiction = var.jurisdiction
+  rules = [
+    {
+      id = "console-evidence-upload"
+      allowed = {
+        methods = ["PUT"]
+        origins = var.quarantine_upload_origins
+        headers = ["content-type", "if-none-match"]
+      }
+      max_age_seconds = 600
+    },
+  ]
+}
