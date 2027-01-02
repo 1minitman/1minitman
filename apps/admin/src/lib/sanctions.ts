@@ -189,12 +189,15 @@ export interface ReasonDraft {
   label_key: string;
   /** Empty: no member message. */
   member_message_key: string;
+  /** P-1484: empty, the app's general warning line. */
+  member_warning_key: string;
   is_permanent: boolean;
   is_active: boolean;
   sort: string;
 }
 
-export type ReasonField = 'code' | 'label_key' | 'member_message_key' | 'sort';
+export type ReasonField =
+  'code' | 'label_key' | 'member_message_key' | 'member_warning_key' | 'sort';
 export type ReasonProblemCode =
   'code_invalid' | 'not_permanent_code' | 'key_invalid' | 'sort_invalid' | 'no_change';
 export interface ReasonProblem {
@@ -207,6 +210,7 @@ export const emptyReasonDraft = (): ReasonDraft => ({
   category: 'other',
   label_key: '',
   member_message_key: '',
+  member_warning_key: '',
   is_permanent: false,
   is_active: true,
   sort: '0',
@@ -217,6 +221,7 @@ export const draftFromReason = (reason: SanctionReason): ReasonDraft => ({
   category: reason.category,
   label_key: reason.label_key,
   member_message_key: reason.member_message_key ?? '',
+  member_warning_key: reason.member_warning_key ?? '',
   is_permanent: reason.is_permanent,
   is_active: reason.is_active,
   sort: String(reason.sort),
@@ -236,6 +241,8 @@ const changedFields = (draft: ReasonDraft, stored: SanctionReason) => {
   if (draft.label_key.trim() !== stored.label_key) out.label_key = draft.label_key.trim();
   const message = draft.member_message_key.trim() === '' ? null : draft.member_message_key.trim();
   if (message !== stored.member_message_key) out.member_message_key = message;
+  const warning = draft.member_warning_key.trim() === '' ? null : draft.member_warning_key.trim();
+  if (warning !== stored.member_warning_key) out.member_warning_key = warning;
   if (draft.is_active !== stored.is_active) out.is_active = draft.is_active;
   const sort = sortOf(draft);
   if (sort !== null && sort !== stored.sort) out.sort = sort;
@@ -261,6 +268,10 @@ export const reasonDraftProblems = (
   if (message !== '' && !MESSAGE_KEY_PATTERN.test(message)) {
     problems.push({ field: 'member_message_key', code: 'key_invalid' });
   }
+  const warning = draft.member_warning_key.trim();
+  if (warning !== '' && !MESSAGE_KEY_PATTERN.test(warning)) {
+    problems.push({ field: 'member_warning_key', code: 'key_invalid' });
+  }
   if (sortOf(draft) === null) problems.push({ field: 'sort', code: 'sort_invalid' });
   if (stored && problems.length === 0 && Object.keys(changedFields(draft, stored)).length === 0) {
     problems.push({ field: 'form', code: 'no_change' });
@@ -270,11 +281,13 @@ export const reasonDraftProblems = (
 
 export const reasonCreateBody = (draft: ReasonDraft, reason: string) => {
   const message = draft.member_message_key.trim();
+  const warning = draft.member_warning_key.trim();
   return {
     code: draft.code,
     category: draft.category,
     label_key: draft.label_key.trim(),
     ...(message === '' ? {} : { member_message_key: message }),
+    ...(warning === '' ? {} : { member_warning_key: warning }),
     is_permanent: draft.is_permanent,
     sort: sortOf(draft) ?? 0,
     reason: reason.trim(),

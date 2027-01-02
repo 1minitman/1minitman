@@ -46,7 +46,7 @@ const reason = (over: Partial<SanctionReason> = {}): SanctionReason => ({
   category: 'harass',
   label_key: 'reason.sanction.harassment',
   member_message_key: null,
-  // P-1483: the read carries the warning text; A16 shows and edits it in P-1484.
+  // P-1483: the read carries the warning text; A16 shows and edits it (P-1484).
   member_warning_key: null,
   is_permanent: false,
   is_active: true,
@@ -161,6 +161,42 @@ describe('the reason code form', () => {
       { field: 'form', code: 'no_change' },
     ]);
     expect(reasonEtag(stored)).toBe('"abc123"');
+  });
+
+  it('P-1484: the warning key is checked, sent when set, and cleared as null', () => {
+    const draft = {
+      ...emptyReasonDraft(),
+      code: 'spam_links',
+      label_key: 'reason.sanction.other',
+      member_warning_key: 'Bad Key',
+    };
+    expect(reasonDraftProblems(draft)).toEqual([
+      { field: 'member_warning_key', code: 'key_invalid' },
+    ]);
+    expect(
+      reasonCreateBody({ ...draft, member_warning_key: ' sanction.warning.harassment ' }, 'why'),
+    ).toEqual({
+      code: 'spam_links',
+      category: 'other',
+      label_key: 'reason.sanction.other',
+      member_warning_key: 'sanction.warning.harassment',
+      is_permanent: false,
+      sort: 0,
+      reason: 'why',
+    });
+    const stored = reason({ member_warning_key: 'sanction.warning.harassment' });
+    expect(draftFromReason(stored).member_warning_key).toBe('sanction.warning.harassment');
+    expect(
+      reasonPatchBody({ ...draftFromReason(stored), member_warning_key: '' }, stored, 'why'),
+    ).toEqual({ member_warning_key: null, reason: 'why' });
+    const none = reason();
+    expect(
+      reasonPatchBody(
+        { ...draftFromReason(none), member_warning_key: 'sanction.warning.abuse_rule' },
+        none,
+        'why',
+      ),
+    ).toEqual({ member_warning_key: 'sanction.warning.abuse_rule', reason: 'why' });
   });
 
   it('Q3: retiring the last active reason of its category, and only that, asks first', () => {

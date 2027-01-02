@@ -169,6 +169,12 @@ function ReasonsTab({ onSent }: { onSent: (request: SentRequest) => void }) {
       cell: (row) => words(row.member_message_key, 'reasons.message', 'reasons.message_unknown'),
     },
     {
+      // P-1484 (TRX-1259): a warning's own member text (P-1483); none, the general warning line.
+      id: 'warning',
+      header: t('admin.sanctions.member_warning'),
+      cell: (row) => words(row.member_warning_key, 'reasons.warning', 'reasons.warning_unknown'),
+    },
+    {
       id: 'state',
       header: t('admin.sanctions.state'),
       cell: (row) => (

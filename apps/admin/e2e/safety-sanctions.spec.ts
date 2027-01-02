@@ -252,6 +252,17 @@ test.describe('the sanction reason codes (A16, P-0794)', () => {
     );
     await expect(row(page, 'harassment').getByTestId('reasons.label')).toContainText('Harassment');
     await expect(row(page, 'harassment').getByTestId('reasons.message')).toHaveText('None');
+    // P-1484: a warning's own text (P-1483) beside the message; none, the general warning line.
+    await expect(row(page, 'harassment').getByTestId('reasons.warning')).toContainText(
+      'We’ve sent you a warning for harassing other members.',
+    );
+    await expect(row(page, 'harassment').getByTestId('reasons.warning')).toContainText(
+      'sanction.warning.harassment',
+    );
+    await expect(row(page, 'fake_identity').getByTestId('reasons.warning_unknown')).toContainText(
+      'Not in the catalogue',
+    );
+    await expect(row(page, 'minor').getByTestId('reasons.warning')).toHaveText('None');
     await expect(row(page, 'old_rudeness').getByTestId('reasons.active')).toHaveText('Retired');
     await expect(row(page, 'old_rudeness').getByTestId('reasons.label_unknown')).toBeVisible();
     // The tab lives in the URL.
@@ -279,6 +290,18 @@ test.describe('the sanction reason codes (A16, P-0794)', () => {
     await expect(form.getByTestId('reason.message_unknown')).toContainText(
       'Members could see this key instead of words',
     );
+    await form.getByTestId('reason.member_warning_key').fill('Bad Key');
+    await form.getByTestId('reason.send').click();
+    await expect(form).toContainText('Use 3 to 100 lower-case letters, digits, _ and dots');
+    await form.getByTestId('reason.member_warning_key').fill('sanction.warning.fraud_ring');
+    await expect(form.getByTestId('reason.warning_unknown')).toContainText(
+      'Members could see this key instead of words',
+    );
+    await form.getByTestId('reason.member_warning_key').fill('sanction.warning.money_request');
+    await expect(form.getByTestId('reason.warning_unknown')).toHaveCount(0);
+    await expect(form.getByTestId('reason.warning_preview')).toContainText(
+      'We’ve sent you a warning for asking members for money.',
+    );
     await form.getByTestId('reason.category').selectOption('money');
     await form.getByTestId('reason.sort').fill('30');
     expect(console.sent(POST)).toEqual([]);
@@ -291,6 +314,7 @@ test.describe('the sanction reason codes (A16, P-0794)', () => {
         category: 'money',
         label_key: 'reason.sanction.money_request',
         member_message_key: 'sanction.fraud_ring',
+        member_warning_key: 'sanction.warning.money_request',
         is_permanent: false,
         sort: 30,
         reason: 'A new reason',
@@ -321,6 +345,27 @@ test.describe('the sanction reason codes (A16, P-0794)', () => {
     await expect(page.getByTestId('rbac.sent')).toBeVisible();
     expect(console.sent(patch('harassment'))).toEqual([
       { member_message_key: 'sanction.minor', sort: 0, reason: 'Order it first' },
+    ]);
+    expect(ifMatches(console, 'PATCH')).toEqual(['"etag-harassment"']);
+  });
+
+  test('P-1484: a change shows the stored warning key and clears it as null', async ({ page }) => {
+    const { console } = await open(page, '/safety/sanctions?tab=reasons');
+    await row(page, 'harassment').getByTestId('reasons.edit').click();
+    const form = page.getByTestId('reasons.change_panel');
+    await expect(form.getByTestId('reason.member_warning_key')).toHaveValue(
+      'sanction.warning.harassment',
+    );
+    await expect(form.getByTestId('reason.warning_preview')).toContainText(
+      'harassing other members',
+    );
+    await form.getByTestId('reason.member_warning_key').fill('');
+    await expect(form.getByTestId('reason.warning_preview')).toHaveCount(0);
+    await form.getByTestId('reason.reason').fill('Use the general line');
+    await form.getByTestId('reason.send').click();
+    await expect(page.getByTestId('rbac.sent')).toBeVisible();
+    expect(console.sent(patch('harassment'))).toEqual([
+      { member_warning_key: null, reason: 'Use the general line' },
     ]);
     expect(ifMatches(console, 'PATCH')).toEqual(['"etag-harassment"']);
   });
