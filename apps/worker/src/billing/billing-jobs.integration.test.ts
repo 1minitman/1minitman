@@ -10,7 +10,11 @@ import {
   type FailureNotifier,
   type JobFailure,
 } from '../platform/failure-notifier';
-import { billingTrialReminder, createBillingGrace, webhooksRetry } from '../jobs/billing-jobs';
+import {
+  createBillingGrace,
+  createBillingTrialReminder,
+  createWebhooksRetry,
+} from '../jobs/billing-jobs';
 import { runBillingGrace, setGraceBatchForTest } from './grace';
 import { runTrialReminders } from './trial-reminder';
 import { RETRY_BATCH, retryFailedWebhooks } from './webhooks-retry';
@@ -634,7 +638,11 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
         status: 'trialing',
         trialEnd: new Date(Date.now() + 23 * HOUR),
       });
-      await billingTrialReminder.handle({}, { database: worker, logger });
+      // This member's trial only (P-1462): another suite's trial, ending sooner, is never reminded.
+      await createBillingTrialReminder({ onlyUsers: [user] }).handle(
+        {},
+        { database: worker, logger },
+      );
       expect((await sent(user, 'N16')).map((n) => n.params.store)).toEqual(['the App Store']);
     });
 
@@ -647,7 +655,8 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
                 ${JSON.stringify([{ at: new Date(Date.now() - 3600_000).toISOString(), error: 'x' }])}::text::jsonb)
         RETURNING id::text AS id`;
       events.push(row!.id);
-      await webhooksRetry.handle({}, { database: worker, logger });
+      // This event only (P-1462): the job's pass of 100 could fill with other suites' events.
+      await createWebhooksRetry({ onlyEvents: [row!.id] }).handle({}, { database: worker, logger });
       const [after] = await owner<{ s: string }[]>`
         SELECT status AS s FROM webhook_events WHERE id = ${row!.id}::uuid`;
       expect(after!.s).toBe('received');
