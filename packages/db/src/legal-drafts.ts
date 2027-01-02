@@ -17,23 +17,23 @@ export const LEGAL_DRAFT_LOCALE = 'en';
 export const PLACEHOLDER_MARK = 'PLACEHOLDER';
 
 export interface LegalDraft {
-  kind: 'terms' | 'privacy' | 'guidelines';
+  kind: 'terms' | 'privacy' | 'guidelines' | 'biometric_notice';
   title: string;
   shortVersionMd: string;
   bodyMd: string;
 }
 
-const draft = (kind: LegalDraft['kind'], name: string): LegalDraft => ({
+const draft = (kind: LegalDraft['kind'], name: string, flow = 'sign-up'): LegalDraft => ({
   kind,
   title: `${name} (${PLACEHOLDER_MARK}, draft ${LEGAL_DRAFT_VERSION})`,
   shortVersionMd:
-    `**${PLACEHOLDER_MARK}.** This is not the 1minitman ${name}. It exists only so sign-up can ` +
+    `**${PLACEHOLDER_MARK}.** This is not the 1minitman ${name}. It exists only so ${flow} can ` +
     'be built and tested on a local or CI database.',
   bodyMd: [
     `# ${name}: ${PLACEHOLDER_MARK}`,
     '',
     `**${PLACEHOLDER_MARK}: not legal text.** This document is not the 1minitman ${name} and ` +
-      'binds no one. It is seeded on local and CI databases only, so the sign-up flow can record ' +
+      `binds no one. It is seeded on local and CI databases only, so the ${flow} flow can record ` +
       'the version a test account accepted.',
     '',
     `The real ${name} are written and reviewed with counsel, then published in the admin ` +
@@ -46,6 +46,9 @@ export const LEGAL_DRAFTS: readonly LegalDraft[] = [
   draft('terms', 'Terms of Service'),
   draft('privacy', 'Privacy Policy'),
   draft('guidelines', 'Community Guidelines'),
+  // P-1492 (TRX-1267; GAP-MOD06-40): B3's notice, so a face check can be built and tested; the
+  // real notice is the owner's and counsel's (GAP-MOD06-39).
+  draft('biometric_notice', 'Biometric Notice', 'the face check'),
 ];
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);

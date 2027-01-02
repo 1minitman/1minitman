@@ -543,6 +543,77 @@ describe('consents', () => {
     expect(h.state.consents).toEqual([]);
   });
 
+  describe('P-1492 (TRX-1267; GAP-MOD06-40): biometric consent on B3 or B5', () => {
+    const NOTICE = '0190a5a0-0000-7000-8000-0000000d00b1';
+    const OLD_NOTICE = '0190a5a0-0000-7000-8000-0000000d00b0';
+    const docs = [
+      ...DOCS,
+      doc({ id: NOTICE, kind: 'biometric_notice', version: '1.0' }),
+      doc({ id: OLD_NOTICE, kind: 'biometric_notice', version: '0.9' }),
+    ];
+    const current = { ...CURRENT, 'biometric_notice/en': NOTICE };
+    const active = () => harness({ account: { status: 'active' }, docs, current });
+    const biometric = (over: Record<string, unknown> = {}) =>
+      consent({ kind: 'biometric', documentId: NOTICE, screenCode: 'B5', ...over });
+
+    test("the notice in effect, named by id with no version (mobile's B5 call), is recorded", async () => {
+      const h = active();
+      expect(await h.setup.recordConsent(CALLER, biometric())).toEqual({
+        id: '0190a5a0-0000-7000-8000-0000000c0001',
+        kind: 'biometric',
+        version: '1.0',
+      });
+      await h.setup.recordConsent(CALLER, biometric({ screenCode: 'B3', version: '1.0' }));
+      expect(
+        h.state.consents.map((c) => [c.kind, c.action, c.documentId, c.version, c.screenCode]),
+      ).toEqual([
+        ['biometric', 'granted', NOTICE, '1.0', 'B5'],
+        ['biometric', 'granted', NOTICE, '1.0', 'B3'],
+      ]);
+      // Never a sign-up step.
+      expect(h.state.steps).toEqual([]);
+    });
+
+    test('only the notice in effect, on B3 or B5, granted, once sign-up is done; nothing recorded otherwise', async () => {
+      const h = active();
+      const code = async (over: Record<string, unknown>) => {
+        const problem = await problemOf(h.setup.recordConsent(CALLER, biometric(over)));
+        return problem.code === 'validation'
+          ? `${fieldOf(problem).path}:${fieldOf(problem).code}`
+          : problem.code;
+      };
+      expect({
+        stale: await code({ documentId: OLD_NOTICE }),
+        versionShown: await code({ version: '0.9' }),
+        privacy: await code({ documentId: '0190a5a0-0000-7000-8000-0000000d0011' }),
+        none: await code({ documentId: null }),
+        screen: await code({ screenCode: 'C5' }),
+        withdrawn: await code({ action: 'withdrawn' }),
+      }).toEqual({
+        stale: 'version_not_current',
+        versionShown: 'version_not_current',
+        privacy: 'document_id:not_allowed',
+        none: 'document_id:required',
+        screen: 'screen_code:not_allowed',
+        withdrawn: 'action:not_allowed',
+      });
+      const signingUp = harness({ account: { status: 'onboarding', step: 10 }, docs, current });
+      expect((await problemOf(signingUp.setup.recordConsent(CALLER, biometric()))).code).toBe(
+        'illegal_state',
+      );
+      // With no notice in effect, none can be agreed to.
+      const noNotice = harness({ account: { status: 'active' }, docs, current: CURRENT });
+      expect((await problemOf(noNotice.setup.recordConsent(CALLER, biometric()))).code).toBe(
+        'version_not_current',
+      );
+      expect([
+        ...h.state.consents,
+        ...signingUp.state.consents,
+        ...noNotice.state.consents,
+      ]).toEqual([]);
+    });
+  });
+
   test('age_18 takes the Terms version and location the Privacy one, in the member locale', async () => {
     const h = harness({ account: { locale: 'fr' } });
     const age = await h.setup.recordConsent(CALLER, consent({ kind: 'age_18', documentId: null }));
