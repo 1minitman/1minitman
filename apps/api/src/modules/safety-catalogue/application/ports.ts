@@ -37,6 +37,7 @@ export interface ReasonChange {
   is_permanent: boolean;
   is_active: boolean;
   sort: number;
+  member_warning_key: string | null;
 }
 
 export interface FieldRefusal {

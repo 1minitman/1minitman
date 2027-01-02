@@ -634,6 +634,11 @@ export const AdminSanctionReasonSchema = z
     is_permanent: z.boolean(),
     is_active: z.boolean(),
     sort: z.number().int(),
+    /**
+     * P-1483 (TRX-1258; GAP-MOD09-103): the text a warning under this reason shows the member
+     * (account status `warnings[]`); null: the app's general warning line.
+     */
+    member_warning_key: z.string().nullable(),
     /** The `If-Match` value of a change (a hash of the row's fields; GAP-MOD09-73). */
     etag: z.string(),
     /**
@@ -654,6 +659,7 @@ export const AdminSanctionReasonCreateSchema = z
     category: z.enum(SANCTION_CATEGORIES),
     label_key: MemberMessageKeySchema,
     member_message_key: MemberMessageKeySchema.optional(),
+    member_warning_key: MemberMessageKeySchema.optional(),
     is_permanent: z.boolean().default(false),
     sort: z.number().int().min(0).max(32_767).default(0),
     reason: AdminReasonSchema,
@@ -664,6 +670,7 @@ export const AdminSanctionReasonPatchSchema = z
     category: z.enum(SANCTION_CATEGORIES).optional(),
     label_key: MemberMessageKeySchema.optional(),
     member_message_key: MemberMessageKeySchema.nullable().optional(),
+    member_warning_key: MemberMessageKeySchema.nullable().optional(),
     is_active: z.boolean().optional(),
     sort: z.number().int().min(0).max(32_767).optional(),
     reason: AdminReasonSchema,

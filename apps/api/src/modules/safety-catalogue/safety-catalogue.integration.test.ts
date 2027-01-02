@@ -169,7 +169,7 @@ describe.skipIf(!url)('A17 reason codes and A14 safety macros on PostgreSQL', ()
     (
       await database.db.execute<Json>(sql`
         SELECT code, category, label_key, member_message_key, is_permanent, is_active,
-               sort::int AS sort
+               sort::int AS sort, member_warning_key
           FROM decision_reasons WHERE domain = 'sanction' AND code = ${code}`)
     )[0];
   const listed = async (who: Who = lead) => {
@@ -247,6 +247,8 @@ describe.skipIf(!url)('A17 reason codes and A14 safety macros on PostgreSQL', ()
       is_permanent: false,
       is_active: true,
       sort: 900,
+      // P-1483: none asked for, none set.
+      member_warning_key: null,
     });
     const again = await call(lead, 'POST', '/sanctions/reasons', newReason(code));
     expect(again.status).toBe(409);
@@ -279,7 +281,16 @@ describe.skipIf(!url)('A17 reason codes and A14 safety macros on PostgreSQL', ()
     );
     expect(message.status).toBe(422);
     expect(JSON.stringify(await json(message))).toContain('member_message_key');
-    for (const code of [plain, `${prefix}_label`, `${prefix}_message`]) {
+    // P-1483: the warning text too.
+    const warning = await call(
+      lead,
+      'POST',
+      '/sanctions/reasons',
+      newReason(`${prefix}_warning`, { member_warning_key: 'sanction.no_such_key' }),
+    );
+    expect(warning.status).toBe(422);
+    expect(JSON.stringify(await json(warning))).toContain('member_warning_key');
+    for (const code of [plain, `${prefix}_label`, `${prefix}_message`, `${prefix}_warning`]) {
       expect(await pendingFor(code)).toBe(0);
     }
     const permanent = `permanent_${prefix}`;
@@ -405,6 +416,51 @@ describe.skipIf(!url)('A17 reason codes and A14 safety macros on PostgreSQL', ()
     );
     expect(back.status).toBe(422);
     expect(JSON.stringify(await json(back))).toContain('reason_code');
+  });
+
+  test('P-1483 (GAP-MOD09-103): a reason sets, changes and clears its warning text through approval; catalogue keys only', async () => {
+    const code = `${prefix}_warn`;
+    const asked = await call(
+      lead,
+      'POST',
+      '/sanctions/reasons',
+      newReason(code, { member_warning_key: 'sanction.minor' }),
+    );
+    expect(asked.status).toBe(202);
+    const created = (await json(asked)).approval_id as string;
+    expect((await access.approvals.approve(actor(second), created, null)).ok).toBe(true);
+    expect(await reasonOf(code)).toMatchObject({ member_warning_key: 'sanction.minor' });
+    const listedRow = (await listed()).find((item) => item.code === code)!;
+    expect(listedRow.member_warning_key).toBe('sanction.minor');
+    const path = `/sanctions/reasons/${code}`;
+    // The tag covers it: clearing it changes the tag once approved.
+    const before = await etagOf(code);
+    const cleared = await call(lead, 'PATCH', path, { member_warning_key: null, reason }, before);
+    expect(cleared.status).toBe(202);
+    const clearedId = (await json(cleared)).approval_id as string;
+    expect((await access.approvals.approve(actor(second), clearedId, null)).ok).toBe(true);
+    expect(await reasonOf(code)).toMatchObject({ member_warning_key: null });
+    expect(await etagOf(code)).not.toBe(before);
+    // A key outside the catalogue is refused, nothing filed.
+    const unknown = await call(
+      lead,
+      'PATCH',
+      path,
+      { member_warning_key: 'sanction.warning.no_such_key', reason },
+      await etagOf(code),
+    );
+    expect(unknown.status).toBe(422);
+    expect(JSON.stringify(await json(unknown))).toContain('member_warning_key');
+    // A seeded reason keeps its warning key when another field moves.
+    const seeded = await call(
+      lead,
+      'PATCH',
+      '/sanctions/reasons/harassment',
+      { sort: 3, reason },
+      await etagOf('harassment'),
+    );
+    expect(seeded.status).toBe(202);
+    expect((await reasonOf('harassment'))!.member_warning_key).toBe('sanction.warning.harassment');
   });
 
   test('GAP-MOD09-74: a stored key no longer in the catalogue does not block other edits', async () => {

@@ -45,6 +45,7 @@ export interface AccountStanding {
     id: string;
     created_at: string;
     message_key: string | null;
+    member_warning_key: string | null;
     appeal: AppealRow | null;
     can_appeal: boolean;
     appeal_until: string;

@@ -22,6 +22,7 @@ const row: ReasonRow = {
   is_permanent: false,
   is_active: true,
   sort: 3,
+  member_warning_key: 'sanction.warning.harassment',
 };
 
 describe('GAP-MOD09-73: the reason ETag', () => {
@@ -34,9 +35,12 @@ describe('GAP-MOD09-73: the reason ETag', () => {
       'is_permanent',
       'is_active',
       'sort',
+      // P-1483: appended, never reordered.
+      'member_warning_key',
     ]);
     // Pinned: a changed order or hash turns every stored tag stale.
-    expect(reasonEtag(row)).toBe('0a5abfef3a3a7c42f968ff5e0ec62ef4');
+    // P-1483 re-pinned: the row gained member_warning_key (was 0a5abfef3a3a7c42f968ff5e0ec62ef4).
+    expect(reasonEtag(row)).toBe('6357603a9f4718e1a2f1bc2d27ed37f5');
     expect(reasonEtag({ ...row })).toBe(reasonEtag(row));
   });
 
@@ -49,6 +53,7 @@ describe('GAP-MOD09-73: the reason ETag', () => {
       { is_permanent: true },
       { is_active: false },
       { sort: 4 },
+      { member_warning_key: null },
     ];
     const tags = new Set(changed.map((change) => reasonEtag({ ...row, ...change })));
     expect(tags.size).toBe(changed.length);

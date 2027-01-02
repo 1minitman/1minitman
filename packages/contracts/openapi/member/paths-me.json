@@ -12351,6 +12351,12 @@
                     "null"
                   ]
                 },
+                "member_warning_key": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "appeal": {
                   "type": [
                     "object",

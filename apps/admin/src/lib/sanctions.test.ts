@@ -46,6 +46,8 @@ const reason = (over: Partial<SanctionReason> = {}): SanctionReason => ({
   category: 'harass',
   label_key: 'reason.sanction.harassment',
   member_message_key: null,
+  // P-1483: the read carries the warning text; A16 shows and edits it in P-1484.
+  member_warning_key: null,
   is_permanent: false,
   is_active: true,
   sort: 10,
