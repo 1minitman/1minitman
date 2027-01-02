@@ -6,6 +6,7 @@ import type {
   PrivacyConsents,
   PrivacyRetention,
 } from '../lib/privacy-reads';
+import type { PrivacyRequest } from '../lib/privacy-requests';
 import { call } from '../lib/problem';
 
 // A36's read tabs (P-1450, TRX-1225): `privacy.requests`, each read asks for a fresh step-up when
@@ -63,4 +64,27 @@ export const biometricsQuery = () =>
     queryFn: async () =>
       (await call(api.GET('/admin/v1/privacy/biometrics', {} as never))) as PrivacyBiometrics,
     retry: false,
+  });
+
+export const REQUESTS_PAGE_SIZE = 25;
+
+export interface RequestsPage {
+  items: PrivacyRequest[];
+  next_cursor: string | null;
+  prev_cursor: string | null;
+  has_more: boolean;
+}
+
+/** P-1451 (TRX-1226): the privacy request register. */
+export const requestsQuery = (query: Record<string, string>) =>
+  queryOptions({
+    queryKey: ['privacy', 'requests', 'list', query],
+    queryFn: async () =>
+      (await call(
+        api.GET('/admin/v1/privacy/requests', {
+          params: { query: { limit: REQUESTS_PAGE_SIZE, ...query } },
+        } as never),
+      )) as RequestsPage,
+    retry: false,
+    placeholderData: keepPreviousData,
   });

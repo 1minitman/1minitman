@@ -767,6 +767,8 @@ describe.skipIf(!url || !ownerUrl)('the admin broadcast API on PostgreSQL', () =
       fanOutNext: (
         tx: unknown,
         skip?: readonly string[],
+        batch?: number,
+        onlyIds?: readonly string[],
       ) => Promise<{ id: string; kind: string; done?: boolean } | null>;
     };
     const worker = createDatabase({ url: workerUrl!, surface: 'worker', appEnv: 'local', max: 1 });
@@ -793,7 +795,7 @@ describe.skipIf(!url || !ownerUrl)('the admin broadcast API on PostgreSQL', () =
         expect(await access.approvals.approve(actor(decider), approvalId, null)).toMatchObject({
           ok: true,
         });
-        // Due now, and before any other broadcast, so the fan-out takes this one first.
+        // Due now.
         await withAdminTx(database, (tx) =>
           tx.execute(sql`UPDATE broadcast_campaigns SET scheduled_for = '2000-01-01T00:00:00Z'
                           WHERE id = ${id}::uuid AND status = 'scheduled'`),
@@ -804,8 +806,9 @@ describe.skipIf(!url || !ownerUrl)('the admin broadcast API on PostgreSQL', () =
                  WHERE id = ${id}::uuid`,
           )) as unknown as { done: boolean }[];
           if (state?.done) break;
-          const batch = await withWorkerTx(worker, (tx) => fanOutNext(tx));
-          // Another suite's broadcast is never touched here: this one is the oldest due.
+          // This broadcast alone (`onlyIds`, P-1461): the worker suite's broadcasts are due from
+          // the same instant, so the oldest-first claim could take one of theirs.
+          const batch = await withWorkerTx(worker, (tx) => fanOutNext(tx, [], undefined, [id]));
           if (batch) expect(batch.id).toBe(id);
         }
         const written = (await database.db.execute(
