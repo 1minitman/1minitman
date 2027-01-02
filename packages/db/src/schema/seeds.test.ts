@@ -211,7 +211,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   // admin.abuse_rule_test from 0107 (GAP-MOD09-62) and the four billing policies from 0113
   // (GAP-MOD10-09, owner 14 Dec 2026), and group_messages.user from 0134 (GAP-MOD12-04, TRX-315).
   // share.read, trusted_contacts.add and safety.help from 0141 (GAP-MOD13-07).
-  test('rate_limit_policies: the 56 policies', async () => {
+  test('rate_limit_policies: the 57 policies', async () => {
     // Seeded policies only: the API's rate-limit tests add `test.` policies while this suite runs.
     // 0193 (P-0610, TRX-395) adds the two `public.unsubscribe.*` policies; 0233 (P-0802, TRX-577)
     // adds `privacy.request`; 0301 (P-1032, TRX-808) adds `member.location`; 0304 (P-1038, TRX-814)
@@ -219,7 +219,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // and the reset start's six; 0308 (P-1050, TRX-826) the three counted without a row and the
     // per-address sign-in pause; 0311 (P-1055, TRX-831) `media.complete`; 0321 (P-1051, TRX-827) the
     // code checks per address, call starts, story partner mails and six per-form caps; 0379 (P-1423,
-    // TRX-1198) `admin.test_send` (56).
+    // TRX-1198) `admin.test_send`; 0381 (P-1446, TRX-1221) `verify_phone.confirm.account` (57).
     const seeded = admin.db
       .select({ key: rateLimitPolicies.key })
       .from(rateLimitPolicies)
@@ -279,6 +279,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'support.messages',
       'trusted_contacts.add',
       'verify_phone.account',
+      'verify_phone.confirm.account',
       'verify_phone.ip',
       'webhooks.inbound',
     ]);
@@ -290,7 +291,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       .from(rateLimitPolicies)
       .where(sql`${rateLimitPolicies.failClosed}`);
     // 0321 (P-1051, TRX-827) adds call starts, story partner mails and the per-form caps of the
-    // forms that mail the address typed in them; 0379 (P-1423) an admin's test sends.
+    // forms that mail the address typed in them; 0379 (P-1423) an admin's test sends; 0381 (P-1446)
+    // B2's per-member cap.
     expect(await keysOf(closed)).toEqual([
       'admin.test_send',
       'calls.user',
@@ -309,6 +311,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'sms.global',
       'stories.partner_mail',
       'verify_phone.account',
+      'verify_phone.confirm.account',
       'verify_phone.ip',
     ]);
     const login = await admin.db
