@@ -8,6 +8,8 @@ export interface SiteLink {
   path: string;
   module: string;
   ready: boolean;
+  /** False for a page the service worker does not keep, so W38 does not list it as saved. */
+  offline?: boolean;
 }
 
 export const HEADER_LINKS: SiteLink[] = [
@@ -29,6 +31,14 @@ export const FOOTER_LINKS: SiteLink[] = [
   { label: 'Terms', path: '/terms', module: 'W35', ready: false },
   { label: 'Privacy', path: '/privacy', module: 'W35', ready: false },
   { label: 'Community Guidelines', path: '/guidelines', module: 'W35', ready: false },
+  // P-1478 (GAP-MOD16-72): the store-required account deletion page. Needs the network (its form).
+  {
+    label: 'Delete your account',
+    path: '/delete-account',
+    module: 'MOD-16',
+    ready: true,
+    offline: false,
+  },
 ];
 
 /** Looked up by pages that link to a module only once it is built (W38, W39). */

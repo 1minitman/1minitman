@@ -1,0 +1,174 @@
+---
+import { createTranslator, type Locale } from '@1minitman/i18n';
+import { PUBLIC_API_URL } from 'astro:env/client';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { DELETION_FORM, DELETION_SOURCE_PAGE } from '../lib/delete-request';
+
+// P-1478 (TRX-1253; GAP-MOD16-72): the web page where deleting a 1minitman account can be asked
+// for, as Google Play requires beside the in-app path (MOD-19 §7.6, MOD-19-OPS-06). It names the
+// app and its developer, gives the in-app steps, and offers a form that opens an erasure request
+// for the DPO. The page says plainly that the requester's identity is confirmed before anything is
+// deleted. Copy: placeholders (GAP-MOD16-70). The steps read without JavaScript; the form needs it
+// (the API takes JSON only), so it is built hidden and shown by the script.
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+const t = createTranslator(locale);
+const field =
+  'mt-2 block min-h-12 w-full rounded-sm border border-border bg-bg px-3 py-2 text-body text-fg';
+---
+
+<BaseLayout
+  locale={locale}
+  path={DELETION_SOURCE_PAGE}
+  title={t('site.deleteAccount.metaTitle')}
+  description={t('site.deleteAccount.intro')}
+>
+  <section class="mx-auto max-w-(--container-page) px-4 py-16 md:px-6 md:py-24">
+    <div class="max-w-[640px]">
+      <h1 class="text-h1">{t('site.deleteAccount.title')}</h1>
+      <p class="mt-4 text-fg-2" data-testid="deleteAccount.intro">{t('site.deleteAccount.intro')}</p>
+
+      <h2 class="mt-12 text-h3 font-extrabold">{t('site.deleteAccount.appTitle')}</h2>
+      <ol class="mt-4 list-decimal space-y-2 pl-6" data-testid="deleteAccount.steps">
+        <li>{t('site.deleteAccount.appStep1')}</li>
+        <li>{t('site.deleteAccount.appStep2')}</li>
+        <li>{t('site.deleteAccount.appStep3')}</li>
+      </ol>
+      <p class="mt-4 text-fg-2">{t('site.deleteAccount.grace')}</p>
+      <p class="mt-4 text-fg-2" data-testid="deleteAccount.subscription">
+        {t('site.deleteAccount.subscription')}
+      </p>
+
+      <h2 class="mt-12 text-h3 font-extrabold">{t('site.deleteAccount.deletedTitle')}</h2>
+      <p class="mt-4 text-fg-2">{t('site.deleteAccount.deletedBody')}</p>
+
+      <h2 class="mt-12 text-h3 font-extrabold">{t('site.deleteAccount.webTitle')}</h2>
+      <p class="mt-4 text-fg-2">{t('site.deleteAccount.webBody')}</p>
+      <p class="mt-4 font-semibold" data-testid="deleteAccount.identity">
+        {t('site.deleteAccount.identity')}
+      </p>
+
+      <noscript>
+        <p class="mt-6 text-fg-2" data-testid="deleteAccount.noScript">{t('site.deleteAccount.noScript')}</p>
+      </noscript>
+
+      <form
+        hidden
+        novalidate
+        class="mt-6"
+        data-form={DELETION_FORM}
+        data-deletion-form
+        data-testid="deleteAccount.form"
+        data-api-url={PUBLIC_API_URL}
+        data-locale={locale}
+        data-default-message={t('site.deleteAccount.defaultMessage')}
+        data-copy-sending={t('site.deleteAccount.sending')}
+        data-copy-sent={t('site.deleteAccount.sent')}
+        data-copy-check={t('site.deleteAccount.check')}
+        data-copy-busy={t('site.deleteAccount.busy')}
+        data-copy-paused={t('site.deleteAccount.paused')}
+        data-copy-failed={t('site.deleteAccount.failed')}
+      >
+        <label class="block font-semibold" for="deletion-name">{t('site.deleteAccount.nameLabel')}</label>
+        <input
+          id="deletion-name"
+          name="name"
+          class={field}
+          autocomplete="name"
+          maxlength="120"
+          required
+          data-testid="deleteAccount.name"
+        />
+
+        <label class="mt-6 block font-semibold" for="deletion-email">{t('site.deleteAccount.emailLabel')}</label>
+        <p id="deletion-email-hint" class="mt-1 text-body-sm text-fg-2">{t('site.deleteAccount.emailHint')}</p>
+        <input
+          id="deletion-email"
+          name="email"
+          type="email"
+          class={field}
+          autocomplete="email"
+          maxlength="254"
+          required
+          aria-describedby="deletion-email-hint"
+          data-testid="deleteAccount.email"
+        />
+
+        <label class="mt-6 block font-semibold" for="deletion-note">{t('site.deleteAccount.noteLabel')}</label>
+        <textarea id="deletion-note" name="note" rows="4" class={field} maxlength="5000" data-testid="deleteAccount.note"
+        ></textarea>
+
+        <!-- The honeypot: hidden from people and from assistive technology, left empty by them. -->
+        <div class="sr-only" aria-hidden="true">
+          <label for="deletion-website">{t('site.deleteAccount.honeypotLabel')}</label>
+          <input id="deletion-website" name="website" tabindex="-1" autocomplete="off" />
+        </div>
+
+        <button
+          type="submit"
+          class="mt-8 inline-flex min-h-12 w-full items-center justify-center rounded-sm bg-inverse-bg px-5 py-3 text-center font-bold text-inverse-fg md:w-auto"
+          data-testid="deleteAccount.submit"
+        >
+          {t('site.deleteAccount.submit')}
+        </button>
+        <p class="mt-4" role="status" aria-live="polite" data-deletion-status data-testid="deleteAccount.status"></p>
+      </form>
+    </div>
+  </section>
+</BaseLayout>
+
+<script>
+  import { sendDeletionRequest } from '../lib/delete-request';
+
+  const form = document.querySelector<HTMLFormElement>('[data-deletion-form]');
+  if (form) {
+    form.hidden = false;
+    const status = form.querySelector<HTMLElement>('[data-deletion-status]')!;
+    const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    const value = (name: string) =>
+      (form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | null)?.value ?? '';
+    const copy = form.dataset;
+    const say = (text: string | undefined) => {
+      status.textContent = text ?? '';
+    };
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!form.reportValidity()) return;
+      submit.disabled = true;
+      say(copy.copySending);
+      const outcome = await sendDeletionRequest(
+        { name: value('name'), email: value('email'), note: value('note'), honeypot: value('website') },
+        {
+          fetch: window.fetch.bind(window),
+          apiUrl: copy.apiUrl ?? '',
+          locale: copy.locale ?? 'en',
+          defaultMessage: copy.defaultMessage ?? '',
+          newKey: () => crypto.randomUUID(),
+          now: () => Date.now(),
+          wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        },
+      );
+      if (outcome === 'sent') {
+        // The same reply whatever the API did with it; the fields are cleared and stay closed.
+        form.reset();
+        for (const control of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')) {
+          control.disabled = true;
+        }
+        say(copy.copySent);
+        return;
+      }
+      submit.disabled = false;
+      say(
+        {
+          check: copy.copyCheck,
+          busy: copy.copyBusy,
+          paused: copy.copyPaused,
+          failed: copy.copyFailed,
+        }[outcome],
+      );
+    });
+  }
+</script>

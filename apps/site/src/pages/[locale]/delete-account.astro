@@ -1,0 +1,14 @@
+---
+import type { Locale } from '@1minitman/i18n';
+import { PUBLIC_API_URL } from 'astro:env/client';
+import DeleteAccountPage from '../../components/DeleteAccountPage.astro';
+import { buildLocales, localeParams } from '../../lib/build-locales';
+
+// P-1478 (GAP-MOD16-72): /pcm/delete-account and /fr/delete-account, for each locale the config
+// enables. English is served from /delete-account.
+export const getStaticPaths = async () => localeParams(await buildLocales(PUBLIC_API_URL));
+
+const locale = Astro.params.locale as Locale;
+---
+
+<DeleteAccountPage locale={locale} />

@@ -66,11 +66,13 @@ test.describe('focus order', () => {
         // Only links that lead somewhere are built (lib/navigation.ts), so these are all the
         // stops there are until the pages behind the header and footer links exist. The header's
         // language switcher shows from 1024 px; the footer's always (W04). A closed list adds none.
+        // The footer's one ready link is the account deletion page (P-1478).
         expect(await tabStops(page)).toEqual([
           '#main',
           'header.brand.home',
           ...(width >= 1024 ? ['header.language.button'] : []),
           'header.theme',
+          `${path}delete-account`,
           'footer.language.button',
         ]);
         await expect(page.getByTestId('header.brand.home')).toHaveAttribute('href', path);
@@ -83,12 +85,13 @@ test.describe('focus order', () => {
     await page.goto('/');
     await tabStops(page);
     const back: string[] = [];
-    for (let presses = 0; presses < 5; presses += 1) {
+    for (let presses = 0; presses < 6; presses += 1) {
       await page.keyboard.press('Shift+Tab');
       back.push(await focused(page));
     }
     expect(back).toEqual([
       'footer.language.button',
+      '/delete-account',
       'header.theme',
       'header.language.button',
       'header.brand.home',
@@ -158,7 +161,10 @@ test.describe('header on a phone', () => {
     await expect(page.locator('header button')).toHaveCount(1);
     await expect(page.locator('header button')).toHaveAttribute('data-testid', 'header.theme');
     await expect(page.locator('header [aria-expanded], header [aria-haspopup]')).toHaveCount(0);
-    await expect(page.locator('footer nav')).toHaveCount(0);
+    // The footer's navigation holds only its ready link, the account deletion page (P-1478).
+    await expect(page.locator('footer nav')).toHaveCount(1);
+    await expect(page.locator('footer nav a')).toHaveCount(1);
+    await expect(page.locator('footer nav a')).toHaveAttribute('href', '/delete-account');
     await context.close();
   });
 
