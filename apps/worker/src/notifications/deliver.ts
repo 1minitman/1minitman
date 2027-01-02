@@ -377,6 +377,38 @@ const suppression = async (tx: Tx, row: Row, address: string) => {
   return found.reason === 'unsubscribe_marketing' && !row.is_marketing ? null : found.reason;
 };
 
+/** P-1487 (TRX-1262): a marketing row whose member's newest marketing consent is not a grant. */
+export const MARKETING_CONSENT_WITHDRAWN = 'consent_withdrawn';
+
+/**
+ * P-1487 (TRX-1262; MOD-11 rule 6): why a member's marketing row may not go out, or null. On every
+ * channel, the member's newest marketing `consent_records` row must be a grant, as the broadcast
+ * fan-out reads it (`broadcast-audience.ts`), so a withdrawal after the fan-out still stops the
+ * send. An e-mail row also stops on its address's suppression (an unsubscribe link puts the
+ * address on the list as `unsubscribe_marketing`) or its switch turned off, the reasons
+ * `deliverEmail` gives, so it never waits past an unsubscribe either.
+ */
+const marketingStop = async (
+  tx: Tx,
+  deps: DeliveryDeps,
+  row: Row & { user_id: string },
+): Promise<string | null> => {
+  const consent = await one<{ action: string }>(
+    tx,
+    sql`SELECT action::text AS action FROM consent_records
+         WHERE user_id = ${row.user_id} AND kind = 'marketing'
+         ORDER BY created_at DESC, id DESC LIMIT 1`,
+  );
+  if (consent?.action !== 'granted') return MARKETING_CONSENT_WITHDRAWN;
+  if (row.channel !== 'email') return null;
+  const address = await addressOf(tx, deps, row);
+  // An address that cannot be read is settled where it is sent, as for any e-mail.
+  if (!address.ok) return null;
+  const suppressed = await suppression(tx, row, address.value);
+  if (suppressed !== null) return `suppressed:${suppressed}`;
+  return (await wanted(tx, row)) ? null : 'preference_off';
+};
+
 /** The reason a waitlist e-mail ends `suppressed` once its entry left the list (P-1178). */
 export const WAITLIST_UNSUBSCRIBED = 'waitlist_unsubscribed';
 /** W01, the double opt-in: the one waitlist e-mail that never carries the unsubscribe link. */
@@ -1185,6 +1217,16 @@ export const deliverNext = async (
       return done({ kind: 'suppressed', reason: BROADCAST_CANCELLED });
     }
     content = broadcast.content;
+  }
+  // P-1487 (TRX-1262): a member's marketing row is settled `suppressed` once nothing lets it go
+  // out, before the v1 hold below, so a row fanned out while consent stood never waits to be sent
+  // after a withdrawal (or an e-mail unsubscribe) once marketing sends.
+  if (row.is_marketing && row.user_id !== null) {
+    const stop = await marketingStop(tx, deps, { ...row, user_id: row.user_id });
+    if (stop !== null) {
+      await finish(tx, row, { status: 'suppressed', error: stop });
+      return done({ kind: 'suppressed', reason: stop });
+    }
   }
   // Marketing needs a current consent and an unsubscribe link (rule 6); v1 sends no marketing.
   if (row.is_marketing) return done({ kind: 'waiting', reason: 'marketing_not_in_v1' });

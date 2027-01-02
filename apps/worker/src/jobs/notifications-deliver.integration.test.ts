@@ -25,6 +25,7 @@ import { createFieldCipher, localMasterKeySource } from '@1minitman/storage';
 import postgres from 'postgres';
 import {
   deliverOne,
+  MARKETING_CONSENT_WITHDRAWN,
   paramColumn,
   RECIPIENT_COLUMN,
   SEND_OUTCOME_UNKNOWN,
@@ -722,7 +723,7 @@ describe.skipIf(!ready)('notifications.deliver', () => {
       });
     });
 
-    test('required and transactional e-mail: no header and no token; marketing still waits (v1)', async () => {
+    test('required and transactional e-mail: no header and no token; marketing without consent never goes', async () => {
       await withOptional(async () => {
         const { emails, deps: d } = deps({ apiUrl: API });
         // Security (transactional), its e-mail required.
@@ -734,11 +735,12 @@ describe.skipIf(!ready)('notifications.deliver', () => {
         expect(emails).toHaveLength(2);
         for (const email of emails)
           expect((email as { headers?: unknown }).headers).toBeUndefined();
-        // News (marketing) is not sent by templates in v1: it waits, and no link is minted.
+        // News (marketing) to a member with no marketing consent: settled suppressed (P-1487), and
+        // no link is minted. A consented member's waits under v1 (the P-1487 tests below).
         await forMember('N94');
         expect((await deliver(d))?.outcome).toEqual({
-          kind: 'waiting',
-          reason: 'marketing_not_in_v1',
+          kind: 'suppressed',
+          reason: MARKETING_CONSENT_WITHDRAWN,
         });
         expect(await tokensOf()).toBe(0);
       });
@@ -778,6 +780,139 @@ describe.skipIf(!ready)('notifications.deliver', () => {
         expect(missing).toBe(1);
         expect(await tokensOf()).toBe(0);
       });
+    });
+  });
+
+  describe('P-1487 (TRX-1262): a marketing row goes out only while the member consents', () => {
+    // `consent_records` is append-only, so a member given consent rows here stays (synthetic,
+    // run-tagged), as in aws-face-ref's test; their notification rows go with `made`.
+    const suppressedAddresses: string[] = [];
+    afterEach(async () => {
+      if (suppressedAddresses.length > 0) {
+        await owner`DELETE FROM email_suppressions WHERE email IN ${owner(suppressedAddresses)}`;
+        suppressedAddresses.length = 0;
+      }
+    });
+
+    /** A member whose marketing consent rows are `actions`, oldest first; with their address. */
+    const marketer = async (...actions: ('granted' | 'withdrawn')[]) => {
+      const email = `marketing.${run}.${crypto.randomUUID().slice(0, 8)}@example.test`;
+      const [member] = await owner<{ id: string }[]>`
+        INSERT INTO users (email) VALUES (${email}) RETURNING id`;
+      for (const [index, action] of actions.entries()) {
+        await owner`
+          INSERT INTO consent_records (user_id, kind, action, version, screen_code, created_at)
+          VALUES (${member!.id}, 'marketing', ${action}, 'test', 'LG6',
+                  now() - make_interval(mins => ${60 - index}))`;
+      }
+      return { id: member!.id, email };
+    };
+    /** A queued row of `code` for the member on `channel`, dated 2000 (as the fan-out writes). */
+    const rowFor = async (userId: string, channel: string, code = 'N94') => {
+      const [row] = await owner<{ id: string }[]>`
+        INSERT INTO notifications (user_id, template_code, channel, locale, scheduled_for)
+        VALUES (${userId}, ${code}, ${channel}, 'en', '2000-01-01T00:00:00Z') RETURNING id`;
+      made.push(row!.id);
+      return row!.id;
+    };
+    /** Delivers each of `ids` alone; the outcome and the row's end state of each. */
+    const settleEach = async (d: DeliveryDeps, ids: string[]) => {
+      const out: Record<string, unknown>[] = [];
+      for (const id of ids) {
+        const delivered = await deliverOne(inTx, { ...d, onlyNotificationIds: [id] });
+        const row = await state(id);
+        out.push({
+          outcome: delivered?.outcome,
+          status: row.status,
+          error: row.error,
+          attempts: row.attempts,
+          sent: row.sent,
+        });
+      }
+      return out;
+    };
+
+    test('withdrawn after the fan-out: every channel is settled suppressed, nothing sent', async () => {
+      const member = await marketer('granted', 'withdrawn');
+      const { emails, deps: d } = deps();
+      const ids = [
+        await rowFor(member.id, 'email'),
+        await rowFor(member.id, 'push'),
+        await rowFor(member.id, 'in_app'),
+      ];
+      const suppressed = {
+        outcome: { kind: 'suppressed', reason: MARKETING_CONSENT_WITHDRAWN },
+        status: 'suppressed',
+        error: MARKETING_CONSENT_WITHDRAWN,
+        attempts: 0,
+        sent: false,
+      };
+      expect(await settleEach(d, ids)).toEqual([suppressed, suppressed, suppressed]);
+      expect(emails).toHaveLength(0);
+      const [inbox] = await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM inbox_items WHERE user_id = ${member.id}`;
+      expect(inbox!.n).toBe(0);
+    });
+
+    test('never consented is the same; a re-grant after a withdrawal waits under v1, untouched', async () => {
+      const never = await marketer();
+      const again = await marketer('granted', 'withdrawn', 'granted');
+      const { deps: d } = deps();
+      const [none, regranted] = await settleEach(d, [
+        await rowFor(never.id, 'push'),
+        await rowFor(again.id, 'push'),
+      ]);
+      expect(none).toMatchObject({ status: 'suppressed', error: MARKETING_CONSENT_WITHDRAWN });
+      expect(regranted).toEqual({
+        outcome: { kind: 'waiting', reason: 'marketing_not_in_v1' },
+        status: 'queued',
+        error: null,
+        attempts: 0,
+        sent: false,
+      });
+    });
+
+    test('an e-mail unsubscribe (link) stops the marketing e-mail, consent or not; push still waits', async () => {
+      // The link switches the category's e-mail off and lists the address (suppress_marketing_email).
+      const linked = await marketer('granted');
+      await owner`
+        INSERT INTO email_suppressions (email, reason) VALUES (${linked.email}, 'unsubscribe_marketing')`;
+      suppressedAddresses.push(linked.email);
+      // News e-mail is off by default; a member who turned it on and later off again, with no
+      // suppression entry: preference_off, as deliverEmail gives it. One who keeps it on waits.
+      const switched = await marketer('granted');
+      const kept = await marketer('granted');
+      const emailSwitch = (userId: string, enabled: boolean) => owner`
+        INSERT INTO notification_preferences (user_id, category_key, channel, enabled)
+        VALUES (${userId}, 'news', 'email', ${enabled})
+        ON CONFLICT (user_id, category_key, channel) DO UPDATE SET enabled = EXCLUDED.enabled`;
+      await emailSwitch(switched.id, true);
+      await emailSwitch(switched.id, false);
+      await emailSwitch(kept.id, true);
+      const { emails, deps: d } = deps();
+      const results = await settleEach(d, [
+        await rowFor(linked.id, 'email'),
+        await rowFor(linked.id, 'push'),
+        await rowFor(switched.id, 'email'),
+        await rowFor(kept.id, 'email'),
+      ]);
+      expect(results.map((r) => [r.status, r.error])).toEqual([
+        ['suppressed', 'suppressed:unsubscribe_marketing'],
+        ['queued', null],
+        ['suppressed', 'preference_off'],
+        // The positive control: consent, no suppression, e-mail on: held by v1 only.
+        ['queued', null],
+      ]);
+      expect(emails).toHaveLength(0);
+    });
+
+    test("a member's other mail is not marketing: a withdrawal does not touch it", async () => {
+      const member = await marketer('granted', 'withdrawn');
+      const { emails, deps: d } = deps();
+      // N99: likes, e-mail required.
+      const [row] = await settleEach(d, [await rowFor(member.id, 'email', 'N99')]);
+      expect(row).toMatchObject({ outcome: { kind: 'sent' }, status: 'sent' });
+      expect(emails).toHaveLength(1);
     });
   });
 
