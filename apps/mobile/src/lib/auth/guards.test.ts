@@ -60,7 +60,6 @@ describe('routeFor', () => {
   it.each<Destination>([
     { area: 'onboarding', step: 1 },
     { area: 'onboarding', step: 2 },
-    { area: 'deletion_pending', screen: 'AS5' },
   ])('has no route yet for %o', (destination) => {
     expect(routeFor(destination)).toBeNull();
   });
@@ -72,5 +71,14 @@ describe('routeFor', () => {
         '/suspended',
       );
     }
+  });
+
+  it('sends a member whose deletion is set to AS5 before home (P-1433, rule 17)', () => {
+    expect(routeFor({ area: 'deletion_pending', screen: 'AS5' })).toBe('/deletion-pending');
+    expect(
+      routeFor(
+        destinationFor({ id: 'x', status: 'deletion_pending', onboarding_step: 10 } as never),
+      ),
+    ).toBe('/deletion-pending');
   });
 });

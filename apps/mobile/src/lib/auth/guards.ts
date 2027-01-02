@@ -43,6 +43,8 @@ const ROUTES: Partial<Record<Exclude<Destination['area'], 'onboarding'>, string>
   home: '/specs',
   // H6 (MOD-05-MOB-01, P-0715; GAP-MOD03-91).
   account_status: '/suspended',
+  // AS5 (MOD-16-MOB-03, P-1433).
+  deletion_pending: '/deletion-pending',
 };
 
 /**
@@ -63,9 +65,9 @@ const ONBOARDING_ROUTES: Partial<Record<number, string>> = {
 };
 
 /**
- * The route a destination opens, or null while its screens are not built yet (AS5, MOD-16); the
- * entry route keeps today's first screen for those until they exist. H6 is built (P-0715,
- * GAP-MOD03-91).
+ * The route a destination opens, or null while its screens are not built yet; the entry route
+ * keeps today's first screen for those until they exist. H6 is built (P-0715, GAP-MOD03-91) and
+ * AS5 (P-1433).
  */
 export const routeFor = (
   destination: Destination,

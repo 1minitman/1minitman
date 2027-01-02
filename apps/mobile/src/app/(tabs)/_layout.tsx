@@ -96,6 +96,8 @@ export default function TabsLayout() {
   if (member?.status === 'suspended' || member?.status === 'banned') {
     return <Redirect href="/suspended" />;
   }
+  // A deletion set while signed in (or read again) has AS5 only (P-1433, rule 17).
+  if (member?.status === 'deletion_pending') return <Redirect href="/deletion-pending" />;
 
   // The member socket (P-0810) lives with the signed-in tabs: the screens pushed over them keep it.
   return (

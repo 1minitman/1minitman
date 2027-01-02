@@ -17,6 +17,8 @@ import { lapseCalls } from '@/lib/lapse';
 import { settingsCalls, type Me, type MemberSettings, type SignInMethod } from '@/lib/settings';
 import { upgradeCalls, type UpgradeView } from '@/lib/upgrade';
 import { useNetworkStore } from '@/lib/network';
+import { standingCalls } from '@/lib/standing';
+import { STANDING } from '@/lib/standing.test-support';
 
 // MOD-03-MOB-08b: D17 against a stand-in API and router, in the catalogue's words (board M-D17).
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
@@ -37,6 +39,10 @@ jest.mock('@/lib/profile', () => ({
 jest.mock('@/lib/lapse', () => ({
   ...jest.requireActual('@/lib/lapse'),
   lapseCalls: { view: jest.fn(), save: jest.fn() },
+}));
+jest.mock('@/lib/standing', () => ({
+  ...jest.requireActual('@/lib/standing'),
+  standingCalls: { read: jest.fn(), appeal: jest.fn() },
 }));
 jest.mock('@/lib/settings', () => ({
   ...jest.requireActual('@/lib/settings'),
@@ -135,6 +141,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   calls.me.mockResolvedValue(ME);
+  jest
+    .mocked(standingCalls.read)
+    .mockResolvedValue(STANDING({ status: 'active', restriction: null, actions: ['sign_out'] }));
   entitlements.mockResolvedValue(held('free'));
   // An unverified member: the Gold flow is refused, so GD3's row stays hidden.
   goldFlow.mockRejectedValue(refusal('entitlement'));
@@ -607,5 +616,24 @@ describe("D17's Safety briefing row (GD3, P-0915)", () => {
     await act(async () => answer(held('gold')));
     expect(await screen.findByTestId('settings.safetyBriefing')).toBeOnTheScreen();
     expect(goldFlow).not.toHaveBeenCalled();
+  });
+});
+
+describe('D17 Delete account (P-1433)', () => {
+  it('is hidden while the account status does not list delete', async () => {
+    await open();
+    await waitFor(() => expect(standingCalls.read).toHaveBeenCalled());
+    expect(screen.queryByTestId('settings.deleteAccount')).toBeNull();
+  });
+
+  it('shows when delete is listed and opens AS2', async () => {
+    jest
+      .mocked(standingCalls.read)
+      .mockResolvedValue(
+        STANDING({ status: 'active', restriction: null, actions: ['sign_out', 'delete'] }),
+      );
+    await open();
+    await fireEvent.press(await screen.findByTestId('settings.deleteAccount'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/account/delete');
   });
 });

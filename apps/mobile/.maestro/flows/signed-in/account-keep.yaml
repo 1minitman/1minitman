@@ -1,0 +1,25 @@
+# P-1433 (MOD-16-MOB-03): AS5. Signed in again while the deletion is set, the member is on AS5
+# before home (rule 17): the days left, then Keep my account, and the app goes on to D1.
+appId: ${APP_ID}
+name: AS5 · keep the account
+tags:
+  - signed-in
+  - account
+---
+- extendedWaitUntil:
+    visible:
+      id: 'screen.AS5'
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: 'as5.daysLeft'
+    timeout: 15000
+- assertVisible:
+    id: 'as5.continue'
+- takeScreenshot: as5-pending
+- tapOn:
+    id: 'as5.keep'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 30000

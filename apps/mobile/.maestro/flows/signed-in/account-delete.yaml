@@ -1,0 +1,88 @@
+# P-1433 (MOD-16-MOB-03): AS2–AS4. From D1, D17 Settings › Delete account; AS2 with a reason;
+# AS3 with the account's password and the typed word; AS4 says when, and Close leaves the app
+# signed out on the welcome screen. The runner signs in again to reach AS5 (account-keep.yaml).
+appId: ${APP_ID}
+name: AS2–AS4 · delete the account
+tags:
+  - signed-in
+  - account
+---
+# As a11y-tabs: the app starts again on the session the link left, and a new member's coach tips
+# are skipped.
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen\.D1|coach\.skip'
+    timeout: 90000
+- runFlow:
+    when:
+      visible:
+        id: 'coach.skip'
+    commands:
+      - tapOn: 'Skip tips'
+- assertVisible:
+    id: 'screen.D1'
+- tapOn:
+    id: 'tabs.profile'
+- tapOn:
+    id: 'me.settings'
+- extendedWaitUntil:
+    visible:
+      id: 'settings.plan'
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: 'settings.deleteAccount'
+    direction: DOWN
+- tapOn:
+    id: 'settings.deleteAccount'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.AS2'
+    timeout: 15000
+- tapOn:
+    id: 'as2.reason.break'
+- scrollUntilVisible:
+    element:
+      id: 'as2.continue'
+    direction: DOWN
+- extendedWaitUntil:
+    visible:
+      id: 'as2.continue'
+      enabled: true
+    timeout: 15000
+- tapOn:
+    id: 'as2.continue'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.AS3'
+    timeout: 15000
+- tapOn:
+    id: 'as3.secret'
+- inputText: ${PASSWORD}
+- runFlow: ../onboarding/dismiss-save-password.yaml
+- tapOn:
+    id: 'as3.type'
+- inputText: 'DELETE'
+# The keyboard covers the button: it is closed, then the button is scrolled to and tapped.
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: 'as3.confirm'
+    direction: DOWN
+- tapOn:
+    id: 'as3.confirm'
+- runFlow: ../onboarding/dismiss-save-password.yaml
+- extendedWaitUntil:
+    visible:
+      id: 'screen.AS4'
+    timeout: 20000
+- assertVisible:
+    id: 'as4.date'
+- takeScreenshot: as4-scheduled
+- tapOn:
+    id: 'as4.close'
+- extendedWaitUntil:
+    visible:
+      id: 'welcome.cta.signIn'
+    timeout: 30000
