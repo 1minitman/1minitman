@@ -11,8 +11,9 @@ interface Props {
 }
 const { locale } = Astro.props;
 const t = createTranslator(locale);
-// The pages kept for offline use: the legal pages, once they are built.
-const saved = FOOTER_LINKS.filter((link) => link.ready);
+// The pages kept for offline use: the legal pages, once they are built (not the account deletion
+// page, which needs the network).
+const saved = FOOTER_LINKS.filter((link) => link.ready && link.offline !== false);
 ---
 
 <BaseLayout

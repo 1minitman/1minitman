@@ -37,6 +37,11 @@ const TEXT_BOXES = [
   ['../pages/404.astro', 'data-testid="notFound.home"', 'the 404 home button'],
   ['OfflinePage.astro', 'data-testid="offline.retry"', 'the offline retry button'],
   ['LanguageSuggestion.astro', 'data-suggestion-dismiss', 'the suggestion dismiss button'],
+  [
+    'DeleteAccountPage.astro',
+    'data-testid="deleteAccount.submit"',
+    'the delete-account send button',
+  ],
 ];
 
 test('no shell box that holds text has a fixed width or height (STD-17 §10.1 rule 2)', () => {
