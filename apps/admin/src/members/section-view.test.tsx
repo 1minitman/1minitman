@@ -62,3 +62,56 @@ describe('SectionView: data-requests deletions', () => {
     expect(screen.getByText('executed')).toBeInTheDocument();
   });
 });
+
+// P-1464 (TRX-1239): the legal holds covering the member, worded as A36 words them.
+describe('SectionView: data-requests legal holds', () => {
+  const hold = (n: number, scope_kind: string, status: string): Row => ({
+    id: `0191a2b3-c4d5-7e6f-8a9b-10d00000000${n}`,
+    public_ref: `LH-00${n}`,
+    scope_kind,
+    status,
+    placed_at: '2026-12-01T10:00:00.000Z',
+    review_at: '2027-04-01T00:00:00.000Z',
+    released_at: null,
+  });
+
+  it('shows what each hold covers and its state as badges, and every field the API sent', () => {
+    render(
+      <SectionView
+        tab="data-requests"
+        section="legal_holds"
+        page={{
+          items: [hold(1, 'user', 'pending_approval'), hold(2, 'report', 'live')],
+          next_cursor: null,
+        }}
+        reveal={() => null}
+        canReveal={false}
+      />,
+    );
+    expect(screen.getAllByTestId('member360.hold-scope').map((cell) => cell.textContent)).toEqual([
+      'Member',
+      'Report',
+    ]);
+    const states = screen.getAllByTestId('member360.hold-status');
+    expect(states.map((state) => state.dataset.status)).toEqual(['pending_approval', 'live']);
+    expect(states[0]).toHaveTextContent('Waiting for approval');
+    expect(states[1]).toHaveTextContent('Live');
+    const first = screen.getAllByTestId('member360.row')[0]!;
+    expect(within(first).getByText('LH-001')).toBeInTheDocument();
+    expect(within(first).getByText('review at')).toBeInTheDocument();
+  });
+
+  it('another section of the tab keeps its words as sent', () => {
+    render(
+      <SectionView
+        tab="data-requests"
+        section="privacy_requests"
+        page={{ items: [{ id: 'x', status: 'live', scope_kind: 'user' }], next_cursor: null }}
+        reveal={() => null}
+        canReveal={false}
+      />,
+    );
+    expect(screen.queryByTestId('member360.hold-status')).toBeNull();
+    expect(screen.queryByTestId('member360.hold-scope')).toBeNull();
+  });
+});

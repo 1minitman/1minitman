@@ -139,7 +139,7 @@ export const MEMBER_360_SECTIONS = {
   ],
   notifications: ['preferences', 'push_tokens', 'settings', 'log', 'inbox', 'email_suppressions'],
   support: ['tickets', 'feedback', 'help_votes'],
-  'data-requests': ['exports', 'deletions', 'privacy_requests'],
+  'data-requests': ['exports', 'deletions', 'privacy_requests', 'legal_holds'],
   timeline: ['items'],
 } as const satisfies Record<Member360Tab, readonly [string, ...string[]]>;
 export type Member360Section<T extends Member360Tab = Member360Tab> =
@@ -1643,6 +1643,23 @@ export const Member360DataRequestsTabSchema = tabSchema('data-requests', {
         })
         .strict()
         .nullable(),
+    })
+    .strict(),
+  /**
+   * P-1464 (TRX-1239): the legal holds covering the member (a hold on them, on a report they made
+   * or are reported in, or on a conversation they take part in), newest first. Only for a holder
+   * of `privacy.legal_holds` in a scope covering the member: without it the section is left out
+   * (not a 403). Never the hold's reason, reference or requester: the whole hold is on A36.
+   */
+  legal_holds: z
+    .object({
+      id: Uuid,
+      public_ref: z.string(),
+      scope_kind: z.enum(['user', 'report', 'conversation']),
+      status: z.enum(['pending_approval', 'live', 'rejected', 'released']),
+      placed_at: At,
+      review_at: At,
+      released_at: AtOrNull,
     })
     .strict(),
 }).openapi('Member360DataRequestsTab');

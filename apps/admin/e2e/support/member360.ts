@@ -400,3 +400,37 @@ export const answerNoDataRequests = (console: FakeConsole) => {
     },
   }));
 };
+
+/**
+ * P-1464 (TRX-1239): the data-requests tab as a holder of `privacy.legal_holds` reads it, with the
+ * holds covering the member: a released one on a conversation they are in, a live one on a report,
+ * one on the member waiting for approval. Without the permission the API leaves the section out.
+ */
+export const HOLD_REFS = ['LH-012', 'LH-011', 'LH-010'] as const;
+export const answerLegalHoldsSection = (console: FakeConsole) => {
+  const hold = (n: number, scope_kind: string, status: string, released: boolean) => ({
+    id: `0191a2b3-c4d5-7e6f-8a9b-10d00000000${n}`,
+    public_ref: HOLD_REFS[n - 1],
+    scope_kind,
+    status,
+    placed_at: at,
+    review_at: '2027-04-01T00:00:00.000Z',
+    released_at: released ? at : null,
+  });
+  console.answer(`GET /admin/v1/members/${M360}/data-requests`, () => ({
+    status: 200,
+    json: {
+      tab: 'data-requests',
+      sections: {
+        exports: page([]),
+        deletions: page([]),
+        privacy_requests: page([]),
+        legal_holds: page([
+          hold(1, 'conversation', 'released', true),
+          hold(2, 'report', 'live', false),
+          hold(3, 'user', 'pending_approval', false),
+        ]),
+      },
+    },
+  }));
+};

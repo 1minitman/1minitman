@@ -755,7 +755,12 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
         issues: [],
       });
       expect(body.tab).toBe(tab);
-      expect(Object.keys(body.sections).sort()).toEqual([...MEMBER_360_SECTIONS[tab]].sort());
+      // P-1464 (TRX-1239): the legal holds section is left out without `privacy.legal_holds`,
+      // which this admin does not hold (member-360-privacy.integration.test.ts reads it).
+      expect(Object.keys(body.sections).sort()).toEqual(
+        MEMBER_360_SECTIONS[tab].filter((name) => name !== 'legal_holds').sort(),
+      );
+      expect(body.sections).not.toHaveProperty('legal_holds');
       for (const [name, section] of Object.entries(body.sections)) {
         expect({ tab, name, seeded: section.items.length > 0 }).toEqual({
           tab,

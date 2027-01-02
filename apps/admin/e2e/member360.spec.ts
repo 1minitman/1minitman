@@ -3,6 +3,7 @@ import { answerApprovals } from './support/approvals';
 import { WIDTHS, violations } from './support/axe';
 import { fakeConsoleApi, forwardClock, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
+import { answerLegalHolds } from './support/legal-holds';
 import {
   EMAIL,
   GONE,
@@ -12,6 +13,8 @@ import {
   answerDataRequests,
   answerMember360,
   answerNoDataRequests,
+  answerLegalHoldsSection,
+  HOLD_REFS,
 } from './support/member360';
 import { MEMBER_ADA, answerMembers } from './support/members';
 import { answerRbac } from './support/rbac';
@@ -200,6 +203,37 @@ test.describe('member 360', () => {
       await expect(page.getByTestId(`member360.section-${section}`)).toContainText('Nothing in');
     }
     await expect(page.getByTestId('member360.deletion-state')).toHaveCount(0);
+    // P-1464: without privacy.legal_holds the API leaves the holds out, and so does the page.
+    await expect(page.getByTestId('member360.section-legal_holds')).toHaveCount(0);
+    await expect(page.getByTestId('member360.legal_holds_link')).toHaveCount(0);
+  });
+
+  test('legal holds covering the member: ref, what it covers, state, review date, and the A36 link (P-1464 (TRX-1239))', async ({
+    page,
+  }) => {
+    const console = await open(page, `/members/${M360}`, {
+      permissions: [...READER, 'privacy.legal_holds'],
+    });
+    answerLegalHoldsSection(console);
+    answerLegalHolds(console);
+    await page.getByTestId('member360.tab-data-requests').click();
+    const section = page.getByTestId('member360.section-legal_holds');
+    const rows = section.getByTestId('member360.row');
+    await expect(rows).toHaveCount(3);
+    for (const [n, ref] of HOLD_REFS.entries()) await expect(rows.nth(n)).toContainText(ref);
+    await expect(section.getByTestId('member360.hold-scope')).toHaveText([
+      'Conversation',
+      'Report',
+      'Member',
+    ]);
+    const states = section.getByTestId('member360.hold-status');
+    await expect(states.nth(0)).toHaveAttribute('data-status', 'released');
+    await expect(states).toHaveText(['Released', 'Live', 'Waiting for approval']);
+    await expect(rows.nth(1)).toContainText('review at');
+    expect(await violations(page)).toEqual([]);
+    await page.getByTestId('member360.legal_holds_link').click();
+    await expect(page).toHaveURL(/\/members\/privacy$/);
+    expect(page.url()).not.toContain(M360);
   });
 
   test('without users.pii.read there is no Reveal button', async ({ page }) => {

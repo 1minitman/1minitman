@@ -8266,6 +8266,24 @@ export interface components {
                     }[];
                     next_cursor: string | null;
                 };
+                legal_holds?: {
+                    items: {
+                        /** Format: uuid */
+                        id: string;
+                        public_ref: string;
+                        /** @enum {string} */
+                        scope_kind: "user" | "report" | "conversation";
+                        /** @enum {string} */
+                        status: "pending_approval" | "live" | "rejected" | "released";
+                        /** Format: date-time */
+                        placed_at: string;
+                        /** Format: date-time */
+                        review_at: string;
+                        /** Format: date-time */
+                        released_at: string | null;
+                    }[];
+                    next_cursor: string | null;
+                };
             };
         };
         Member360TimelineTab: {

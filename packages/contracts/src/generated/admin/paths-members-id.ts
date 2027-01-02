@@ -3409,7 +3409,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    section?: "exports" | "deletions" | "privacy_requests";
+                    section?: "exports" | "deletions" | "privacy_requests" | "legal_holds";
                     cursor?: string;
                 };
                 header?: never;

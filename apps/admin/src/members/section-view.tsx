@@ -3,6 +3,12 @@ import type { ReactNode } from 'react';
 import { deletionView } from '../lib/deletion-state';
 import { t } from '../lib/i18n';
 import {
+  holdBadge,
+  scopeLabel,
+  type LegalHoldScope,
+  type LegalHoldStatus,
+} from '../lib/legal-holds';
+import {
   cellOf,
   revealTargetOf,
   shownFields,
@@ -172,6 +178,38 @@ export function SectionView({
                           <StatusBadge tone={view.tone} form={view.form}>
                             {view.label}
                           </StatusBadge>
+                        </span>
+                      );
+                    } else if (
+                      tab === 'data-requests' &&
+                      section === 'legal_holds' &&
+                      field === 'status' &&
+                      typeof value === 'string'
+                    ) {
+                      // P-1464: the hold's state as A36 words it.
+                      const badge = holdBadge({
+                        status: value as LegalHoldStatus,
+                        approval_expired: false,
+                      });
+                      shown = (
+                        <span data-testid="member360.hold-status" data-status={value}>
+                          <StatusBadge
+                            {...(badge.tone ? { tone: badge.tone } : {})}
+                            {...(badge.form ? { form: badge.form } : {})}
+                          >
+                            {badge.label}
+                          </StatusBadge>
+                        </span>
+                      );
+                    } else if (
+                      tab === 'data-requests' &&
+                      section === 'legal_holds' &&
+                      field === 'scope_kind' &&
+                      typeof value === 'string'
+                    ) {
+                      shown = (
+                        <span data-testid="member360.hold-scope">
+                          {scopeLabel(value as LegalHoldScope)}
                         </span>
                       );
                     } else if (
