@@ -333,3 +333,117 @@ export const m4a = (): FileSpec => ({
     ),
   ],
 });
+
+// ---- HEIC stills (P-1482, GAP-MOD04-58) ---------------------------------------------------------
+
+/** The image item's coded bytes (a stand-in: no decoder reads them in these tests). */
+export const HEIC_IMAGE = text('HEVC-CODED-IMAGE-ITEM-0123456789');
+/** An Exif item as phones write it: the TIFF header offset, then "Exif" with GPS and the device. */
+export const heicExif = () => cat(be32(6), text('Exif\0\0MM\0*'), text(IPHONE_GPS), text(DEVICE));
+export const heicXmp = () =>
+  text(
+    `<x:xmpmeta xmlns:x="adobe:ns:meta/"><exif:GPSLatitude>${ANDROID_GPS}</exif:GPSLatitude></x:xmpmeta>`,
+  );
+
+export interface HeicSpec {
+  /** The XMP item's content type. */
+  xmpType?: string;
+  /** Where the Exif item's bytes are: in mdat (method 0) or in meta's idat (method 1). */
+  exifIn?: 'mdat' | 'idat';
+  /** mdat's header: 32-bit, 64-bit largesize, or size 0 (to the end of the file). */
+  mdat?: 'plain' | 'large' | 'zero';
+  /** Boxes added at the end of meta, or after mdat. */
+  metaExtra?: Uint8Array[];
+  after?: Uint8Array[];
+}
+
+const infe = (id: number, type: string, name: string, contentType?: string) =>
+  full(
+    'infe',
+    2,
+    0,
+    be16(id),
+    be16(0),
+    cc(type),
+    text(`${name}\0`),
+    // A mime item: its content type, then an empty content encoding.
+    ...(contentType === undefined ? [] : [text(`${contentType}\0`), text('\0')]),
+  );
+
+/**
+ * A HEIC still: ftyp, meta (hdlr pict, pitm, iinf, iref, iprp, iloc v1 with 4-byte offsets and
+ * lengths, idat when asked), then mdat with the image, the Exif and the XMP items. Laid out twice,
+ * as {@link build}, to place the offsets.
+ */
+export const heic = (spec: HeicSpec = {}): Uint8Array => {
+  const exif = heicExif();
+  const xmp = heicXmp();
+  const inIdat = spec.exifIn === 'idat';
+  const mdatItems = inIdat ? [HEIC_IMAGE, xmp] : [HEIC_IMAGE, exif, xmp];
+  const render = (payloadStart: number) => {
+    let at = payloadStart;
+    const place = (bytes: Uint8Array) => {
+      const offset = at;
+      at += bytes.length;
+      return offset;
+    };
+    const imageAt = place(HEIC_IMAGE);
+    const exifAt = inIdat ? 0 : place(exif);
+    const xmpAt = place(xmp);
+    const entry = (id: number, method: number, offset: number, length: number) =>
+      cat(be16(id), be16(method), be16(0), be16(1), be32(offset), be32(length));
+    const meta = full(
+      'meta',
+      0,
+      0,
+      full('hdlr', 0, 0, be32(0), cc('pict'), zeros(12), text('\0')),
+      full('pitm', 0, 0, be16(1)),
+      full(
+        'iinf',
+        0,
+        0,
+        be16(3),
+        infe(1, 'hvc1', 'image'),
+        infe(2, 'Exif', 'exif'),
+        infe(3, 'mime', 'xmp', spec.xmpType ?? 'application/rdf+xml'),
+      ),
+      full(
+        'iref',
+        0,
+        0,
+        box('cdsc', be16(2), be16(1), be16(1)),
+        box('cdsc', be16(3), be16(1), be16(1)),
+      ),
+      box(
+        'iprp',
+        box('ipco', full('ispe', 0, 0, be32(64), be32(48))),
+        full('ipma', 0, 0, be32(1), be16(1), Uint8Array.of(1), Uint8Array.of(1)),
+      ),
+      full(
+        'iloc',
+        1,
+        0,
+        Uint8Array.of(0x44, 0x00),
+        be16(3),
+        entry(1, 0, imageAt, HEIC_IMAGE.length),
+        entry(2, inIdat ? 1 : 0, exifAt, exif.length),
+        entry(3, 0, xmpAt, xmp.length),
+      ),
+      ...(inIdat ? [box('idat', exif)] : []),
+      ...(spec.metaExtra ?? []),
+    );
+    const ftyp = box('ftyp', cc('heic'), be32(0), cc('mif1'), cc('heic'));
+    const payload = cat(...mdatItems);
+    const mdat =
+      spec.mdat === 'large'
+        ? large('mdat', payload)
+        : spec.mdat === 'zero'
+          ? cat(be32(0), cc('mdat'), payload)
+          : box('mdat', payload);
+    const head = cat(ftyp, meta);
+    return { head, mdat, header: spec.mdat === 'large' ? 16 : 8 };
+  };
+  const first = render(0);
+  const second = render(first.head.length + first.header);
+  return cat(second.head, second.mdat, ...(spec.after ?? []));
+};
