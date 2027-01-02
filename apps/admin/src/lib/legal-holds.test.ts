@@ -50,6 +50,22 @@ describe('privacySearch (the URL)', () => {
     expect(privacySearch({ tab: 'requests' })).toEqual({});
   });
 
+  it('the read tabs (P-1450) keep only their own filter', () => {
+    expect(
+      privacySearch({ tab: 'exports', export_status: 'held', deletion_status: 'failed' }),
+    ).toEqual({ tab: 'exports', export_status: 'held' });
+    expect(privacySearch({ tab: 'exports', export_status: 'nope' })).toEqual({ tab: 'exports' });
+    expect(privacySearch({ tab: 'consents', consent_kind: 'biometric', status: 'live' })).toEqual({
+      tab: 'consents',
+      consent_kind: 'biometric',
+    });
+    expect(privacySearch({ tab: 'consents', consent_kind: 'nope' })).toEqual({ tab: 'consents' });
+    expect(privacySearch({ tab: 'retention', status: 'live' })).toEqual({ tab: 'retention' });
+    expect(privacySearch({ tab: 'biometrics', export_status: 'held' })).toEqual({
+      tab: 'biometrics',
+    });
+  });
+
   it('Deletions (P-1418) keeps its own status filter and drops the holds filters', () => {
     expect(
       privacySearch({

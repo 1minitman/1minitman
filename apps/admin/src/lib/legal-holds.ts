@@ -1,8 +1,12 @@
 import {
+  CONSENT_RECORD_KINDS,
+  DATA_EXPORT_STATUSES,
   DELETION_STATUSES,
   LEGAL_HOLD_SCOPES,
   LEGAL_HOLD_STATUSES,
   type AdminLegalHoldSchema,
+  type ConsentRecordKind,
+  type DataExportStatus,
   type DeletionStatus,
   type LegalHoldScope,
   type LegalHoldStatus,
@@ -26,9 +30,17 @@ export const LEGAL_HOLDS_PERMISSION = 'privacy.legal_holds';
 
 /**
  * The page's tabs, in [ADM A36]'s order; only the built ones are listed. Legal holds is the
- * default (left out of the URL); P-1418 adds Deletions.
+ * default (left out of the URL); P-1418 adds Deletions; P-1450 Exports, Consents, Retention and
+ * Biometrics.
  */
-export const PRIVACY_TABS = ['deletions', 'holds'] as const;
+export const PRIVACY_TABS = [
+  'exports',
+  'deletions',
+  'consents',
+  'retention',
+  'biometrics',
+  'holds',
+] as const;
 export type PrivacyTab = (typeof PRIVACY_TABS)[number];
 
 /**
@@ -42,6 +54,9 @@ export interface PrivacySearch {
   scope_kind?: LegalHoldScope;
   review_due?: true;
   deletion_status?: DeletionStatus;
+  /** P-1450: Exports' status and Consents' kind, each under its own key. */
+  export_status?: DataExportStatus;
+  consent_kind?: ConsentRecordKind;
 }
 
 const oneOf = <T extends string>(list: readonly T[], value: unknown): T | undefined =>
@@ -56,6 +71,15 @@ export const privacySearch = (raw: Record<string, unknown>): PrivacySearch => {
     const deletionStatus = oneOf(DELETION_STATUSES, raw.deletion_status);
     return { tab, ...(deletionStatus ? { deletion_status: deletionStatus } : {}) };
   }
+  if (tab === 'exports') {
+    const exportStatus = oneOf(DATA_EXPORT_STATUSES, raw.export_status);
+    return { tab, ...(exportStatus ? { export_status: exportStatus } : {}) };
+  }
+  if (tab === 'consents') {
+    const kind = oneOf(CONSENT_RECORD_KINDS, raw.consent_kind);
+    return { tab, ...(kind ? { consent_kind: kind } : {}) };
+  }
+  if (tab === 'retention' || tab === 'biometrics') return { tab };
   const status = oneOf(LEGAL_HOLD_STATUSES, raw.status);
   const scopeKind = oneOf(LEGAL_HOLD_SCOPES, raw.scope_kind);
   const due = raw.review_due === true || raw.review_due === 'true';

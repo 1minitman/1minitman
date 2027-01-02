@@ -11,6 +11,7 @@ import {
   answerDeletions,
   answerEraseNow,
 } from './support/privacy-deletions';
+import { answerPrivacyReads } from './support/privacy-reads';
 import { answerRbac } from './support/rbac';
 import { mockSystem } from './support/shell';
 
@@ -38,6 +39,7 @@ const open = async (
   answerLegalHolds(console);
   answerDeletions(console);
   answerEraseNow(console);
+  answerPrivacyReads(console);
   await page.goto(path);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await fontsReady(page);
@@ -87,10 +89,10 @@ test.describe('A36 deletions (P-1418)', () => {
     expect(queries(console).at(-1)).not.toContain('cursor');
   });
 
-  test('with privacy.requests only: Deletions opens by default, no holds tab, no hold read, no reference', async ({
+  test('with privacy.requests only: Deletions, no holds tab, no hold read, no reference', async ({
     page,
   }) => {
-    const console = await open(page, '/members/privacy', { permissions: REQUESTS });
+    const console = await open(page, '/members/privacy?tab=deletions', { permissions: REQUESTS });
     await expect(page.getByTestId('privacy.tab-holds')).toHaveCount(0);
     await expect(page.getByTestId('privacy.tab-deletions')).toHaveAttribute(
       'aria-selected',
@@ -121,7 +123,10 @@ test.describe('A36 deletions (P-1418)', () => {
     await open(page, '/members/privacy');
     await expect(page.getByTestId('privacy.tab-holds')).toHaveAttribute('aria-selected', 'true');
     await page.getByTestId('privacy.tab-holds').focus();
-    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Home');
+    await expect(page.getByTestId('privacy.tab-exports')).toBeFocused();
+    await expect(page).toHaveURL(/tab=exports/);
+    await page.keyboard.press('ArrowRight');
     await expect(page.getByTestId('privacy.tab-deletions')).toBeFocused();
     await expect(page).toHaveURL(/tab=deletions/);
     await expect(states(page)).toHaveCount(3);
