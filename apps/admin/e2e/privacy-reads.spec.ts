@@ -72,7 +72,7 @@ test.describe('A36 read tabs (P-1450)', () => {
     await expect(view).toContainText(CONSENT_MEMBER);
     await expect(view.getByTestId('consents.current')).toContainText('Withdrawn');
     await expect(view.getByTestId('consents.history')).toContainText('102.89.*.*');
-    await expect(page).not.toHaveURL(new RegExp(CONSENT_MEMBER));
+    expect(page.url()).not.toContain(CONSENT_MEMBER);
     await console.settled();
     expect(queries(console, '/admin/v1/privacy/consents').at(-1)).toContain(
       `user_id=${CONSENT_MEMBER}`,
