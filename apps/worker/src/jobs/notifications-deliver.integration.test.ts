@@ -291,7 +291,12 @@ describe.skipIf(!ready)('notifications.deliver', () => {
    * The job's other steps, for a run of the whole job (P-1461): no other suite's broadcast, Resend
    * event or trusted-contact message; its notifications are scoped by `onlyNotificationIds`.
    */
-  const onlyOurs = { broadcastIds: [], resendEventIds: [], trustedMessageIds: [] };
+  const onlyOurs = {
+    broadcastIds: [],
+    resendEventIds: [],
+    trustedMessageIds: [],
+    twilioStatusEventIds: [],
+  };
   const deliverAny = (d: DeliveryDeps) =>
     deliverOne(inTx, { ...d, onlyNotificationIds: [...made] });
 

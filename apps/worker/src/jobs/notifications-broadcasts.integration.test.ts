@@ -635,7 +635,12 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
     const job = createNotificationsDeliver({
       // This broadcast alone, and no other suite's notification, event or message (P-1461).
       settings: () => ({ ...deps0(), inbox: null, onlyNotificationIds: [] }),
-      only: { broadcastIds: [id], resendEventIds: [], trustedMessageIds: [] },
+      only: {
+        broadcastIds: [id],
+        resendEventIds: [],
+        trustedMessageIds: [],
+        twilioStatusEventIds: [],
+      },
       runMs: 50,
       pollMs: 1,
       now: () => (clock += 10),
@@ -655,7 +660,12 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
     const job = createNotificationsDeliver({
       // This broadcast alone, and no other suite's notification, event or message (P-1461).
       settings: () => ({ ...deps0(), inbox: null, onlyNotificationIds: [] }),
-      only: { broadcastIds: [id], resendEventIds: [], trustedMessageIds: [] },
+      only: {
+        broadcastIds: [id],
+        resendEventIds: [],
+        trustedMessageIds: [],
+        twilioStatusEventIds: [],
+      },
       runMs: 50,
       pollMs: 1,
       now: () => (clock += 10),
@@ -679,7 +689,12 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
     const job = createNotificationsDeliver({
       // This broadcast alone, and no other suite's notification, event or message (P-1461).
       settings: () => ({ ...deps0(), inbox: null, onlyNotificationIds: [] }),
-      only: { broadcastIds: [id], resendEventIds: [], trustedMessageIds: [] },
+      only: {
+        broadcastIds: [id],
+        resendEventIds: [],
+        trustedMessageIds: [],
+        twilioStatusEventIds: [],
+      },
       runMs: 50,
       pollMs: 1,
       now: () => (clock += 10),
