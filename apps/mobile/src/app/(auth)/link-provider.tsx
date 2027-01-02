@@ -1,8 +1,10 @@
 import { Button, OtpInput, Text, TextField } from '@1minitman/ui-native';
 import { useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
 import { WaitBox } from '@/components/wait-box';
@@ -121,119 +123,124 @@ export default function LinkProvider() {
 
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="linkProvider">
-      <ScrollView contentContainerClassName="grow px-4 pb-4" keyboardShouldPersistTaps="handled">
-        <AuthHeader onBack={() => router.back()} />
-        <View className="mt-5 gap-2">
-          <Text variant="h1" accessibilityRole="header">
-            {fillMessage(t('auth.link.title'), { provider: name })}
-          </Text>
-          <Text muted testID="linkProvider.body">
-            {fillMessage(t('auth.link.body'), { email: link.emailHint })}
-          </Text>
-        </View>
-
-        {withPassword ? (
-          <View className="mt-7 gap-2">
-            <TextField
-              label={t('auth.link.password')}
-              value={password}
-              onChangeText={(value) => {
-                setPassword(value);
-                setFieldError(null);
-              }}
-              secure
-              toggle={{
-                showText: t('auth.signIn.show'),
-                hideText: t('auth.signIn.hide'),
-                showLabel: t('auth.signIn.showPassword'),
-                hideLabel: t('auth.signIn.hidePassword'),
-                testID: 'linkProvider.toggle',
-              }}
-              revealed={revealed}
-              onRevealedChange={setRevealed}
-              autoComplete="current-password"
-              textContentType="password"
-              error={fieldError}
-              testID="linkProvider.password"
-            />
-            {forgot ? (
-              <Pressable
-                accessibilityRole="link"
-                testID="linkProvider.forgot"
-                className="min-h-touch justify-center"
-                onPress={() => router.push(forgot as Href)}
-              >
-                <Text variant="body-sm" className="font-title underline">
-                  {t('auth.signIn.forgot')}
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
-        {byCode ? (
-          <View className="mt-7">
-            <OtpInput
-              value={code}
-              onChangeText={setCode}
-              editable={!busy}
-              accessibilityLabel={t('auth.resetCode.label')}
-              // The keyboard opens on arrival, as on E2 (P-0996): the code can be typed, or the OS's
-              // one-time-code suggestion taken, without first tapping the boxes.
-              autoFocus
-              testID="linkProvider.code"
-            />
-          </View>
-        ) : null}
-        {canCode && !byCode ? (
-          <Pressable
-            accessibilityRole="button"
-            className="mt-2 min-h-11 justify-center self-start"
-            testID="linkProvider.emailCode"
-            disabled={wait.waiting}
-            accessibilityState={{ disabled: wait.waiting }}
-            onPress={() => void sendCode()}
-          >
-            <Text variant="body-sm" className="font-title underline">
-              {t('auth.link.emailCode')}
+      <KeyboardSafe>
+        <KeyboardScrollView
+          contentContainerClassName="grow px-4 pb-4"
+          keyboardShouldPersistTaps="handled"
+        >
+          <AuthHeader onBack={() => router.back()} />
+          <View className="mt-5 gap-2">
+            <Text variant="h1" accessibilityRole="header">
+              {fillMessage(t('auth.link.title'), { provider: name })}
             </Text>
-          </Pressable>
-        ) : null}
-
-        <View className="mt-2 rounded bg-surface p-3">
-          <Text variant="body-sm" muted>
-            {fillMessage(t('auth.link.note'), { provider: name })}
-          </Text>
-        </View>
-        {failure ? (
-          <View className="mt-4">
-            {countdown && wait.waiting ? (
-              <WaitBox
-                message={failure}
-                secondsLeft={wait.secondsLeft}
-                testID="linkProvider.wait"
-              />
-            ) : (
-              <ErrorText testID="linkProvider.error">{failure}</ErrorText>
-            )}
+            <Text muted testID="linkProvider.body">
+              {fillMessage(t('auth.link.body'), { email: link.emailHint })}
+            </Text>
           </View>
-        ) : null}
 
-        <View className="flex-1" />
-        <View className="mt-6 gap-2">
-          <Button
-            label={t('auth.link.submit')}
-            testID="linkProvider.confirm"
-            disabled={busy || wait.waiting || (byCode && !isCompleteCode(code))}
-            onPress={() => void confirm()}
-          />
-          <Button
-            label={t('auth.link.notNow')}
-            variant="ghost"
-            testID="linkProvider.notNow"
-            onPress={() => router.back()}
-          />
-        </View>
-      </ScrollView>
+          {withPassword ? (
+            <View className="mt-7 gap-2">
+              <TextField
+                label={t('auth.link.password')}
+                value={password}
+                onChangeText={(value) => {
+                  setPassword(value);
+                  setFieldError(null);
+                }}
+                secure
+                toggle={{
+                  showText: t('auth.signIn.show'),
+                  hideText: t('auth.signIn.hide'),
+                  showLabel: t('auth.signIn.showPassword'),
+                  hideLabel: t('auth.signIn.hidePassword'),
+                  testID: 'linkProvider.toggle',
+                }}
+                revealed={revealed}
+                onRevealedChange={setRevealed}
+                autoComplete="current-password"
+                textContentType="password"
+                error={fieldError}
+                testID="linkProvider.password"
+              />
+              {forgot ? (
+                <Pressable
+                  accessibilityRole="link"
+                  testID="linkProvider.forgot"
+                  className="min-h-touch justify-center"
+                  onPress={() => router.push(forgot as Href)}
+                >
+                  <Text variant="body-sm" className="font-title underline">
+                    {t('auth.signIn.forgot')}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+          {byCode ? (
+            <View className="mt-7">
+              <OtpInput
+                value={code}
+                onChangeText={setCode}
+                editable={!busy}
+                accessibilityLabel={t('auth.resetCode.label')}
+                // The keyboard opens on arrival, as on E2 (P-0996): the code can be typed, or the OS's
+                // one-time-code suggestion taken, without first tapping the boxes.
+                autoFocus
+                testID="linkProvider.code"
+              />
+            </View>
+          ) : null}
+          {canCode && !byCode ? (
+            <Pressable
+              accessibilityRole="button"
+              className="mt-2 min-h-11 justify-center self-start"
+              testID="linkProvider.emailCode"
+              disabled={wait.waiting}
+              accessibilityState={{ disabled: wait.waiting }}
+              onPress={() => void sendCode()}
+            >
+              <Text variant="body-sm" className="font-title underline">
+                {t('auth.link.emailCode')}
+              </Text>
+            </Pressable>
+          ) : null}
+
+          <View className="mt-2 rounded bg-surface p-3">
+            <Text variant="body-sm" muted>
+              {fillMessage(t('auth.link.note'), { provider: name })}
+            </Text>
+          </View>
+          {failure ? (
+            <View className="mt-4">
+              {countdown && wait.waiting ? (
+                <WaitBox
+                  message={failure}
+                  secondsLeft={wait.secondsLeft}
+                  testID="linkProvider.wait"
+                />
+              ) : (
+                <ErrorText testID="linkProvider.error">{failure}</ErrorText>
+              )}
+            </View>
+          ) : null}
+
+          <View className="flex-1" />
+          <View className="mt-6 gap-2">
+            <Button
+              label={t('auth.link.submit')}
+              testID="linkProvider.confirm"
+              disabled={busy || wait.waiting || (byCode && !isCompleteCode(code))}
+              onPress={() => void confirm()}
+            />
+            <Button
+              label={t('auth.link.notNow')}
+              variant="ghost"
+              testID="linkProvider.notNow"
+              onPress={() => router.back()}
+            />
+          </View>
+        </KeyboardScrollView>
+      </KeyboardSafe>
     </SafeAreaView>
   );
 }

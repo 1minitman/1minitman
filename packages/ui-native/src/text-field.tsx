@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ComponentRef, type Ref } from 'react';
 import { Pressable, TextInput, View, type TextInputProps } from 'react-native';
 import { Text } from './text';
 import { useThemeColor } from './theme';
@@ -38,6 +38,8 @@ export interface TextFieldProps extends Omit<
   onRevealedChange?: (revealed: boolean) => void;
   /** Copied from the design's data-testid; the error is `${testID}.error`, the hint `.hint`. */
   testID: string;
+  /** The input itself, so a form can move focus to it (P-1447: "next" on the field before). */
+  ref?: Ref<ComponentRef<typeof TextInput>>;
 }
 
 /**

@@ -1,8 +1,10 @@
 import { Button, OtpInput, Text } from '@1minitman/ui-native';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { AuthIcon } from '@/components/auth/auth-icon';
 import { ErrorText, useAnnounceChange } from '@/components/feedback';
@@ -96,96 +98,105 @@ export default function ResetCode() {
 
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="resetCode">
-      <ScrollView contentContainerClassName="grow px-4 pb-4" keyboardShouldPersistTaps="handled">
-        <AuthHeader onBack={() => router.back()} />
-        <AuthIcon name="mail" />
-        <View className="mt-5 gap-2">
-          <Text variant="h1" accessibilityRole="header">
-            {t('auth.resetCode.title')}
-          </Text>
-          <Text muted testID="resetCode.sent">
-            {before}
-            <Text className="font-title text-fg">{email}</Text>
-            {after}
-          </Text>
-        </View>
+      <KeyboardSafe>
+        <KeyboardScrollView
+          contentContainerClassName="grow px-4 pb-4"
+          keyboardShouldPersistTaps="handled"
+        >
+          <AuthHeader onBack={() => router.back()} />
+          <AuthIcon name="mail" />
+          <View className="mt-5 gap-2">
+            <Text variant="h1" accessibilityRole="header">
+              {t('auth.resetCode.title')}
+            </Text>
+            <Text muted testID="resetCode.sent">
+              {before}
+              <Text className="font-title text-fg">{email}</Text>
+              {after}
+            </Text>
+          </View>
 
-        <View className="mt-7">
-          <OtpInput
-            value={code}
-            onChangeText={(value) => {
-              setCode(value);
-              setError(null);
-            }}
-            error={message !== null}
-            editable={!busy}
-            accessibilityLabel={t('auth.resetCode.label')}
-            // The keyboard opens on arrival, as on E2 (P-0996): the code can be typed, or the OS's
-            // one-time-code suggestion taken, without first tapping the boxes.
-            autoFocus
-            testID="resetCode.input"
-          />
-        </View>
-        {message ? (
-          <View className="mt-3">
-            {pause.waiting && error?.reason === 'locked' ? (
-              <WaitBox message={message} secondsLeft={pause.secondsLeft} testID="resetCode.wait" />
+          <View className="mt-7">
+            <OtpInput
+              value={code}
+              onChangeText={(value) => {
+                setCode(value);
+                setError(null);
+              }}
+              error={message !== null}
+              editable={!busy}
+              accessibilityLabel={t('auth.resetCode.label')}
+              // The keyboard opens on arrival, as on E2 (P-0996): the code can be typed, or the OS's
+              // one-time-code suggestion taken, without first tapping the boxes.
+              autoFocus
+              testID="resetCode.input"
+            />
+          </View>
+          {message ? (
+            <View className="mt-3">
+              {pause.waiting && error?.reason === 'locked' ? (
+                <WaitBox
+                  message={message}
+                  secondsLeft={pause.secondsLeft}
+                  testID="resetCode.wait"
+                />
+              ) : (
+                <ErrorText testID="resetCode.error">{message}</ErrorText>
+              )}
+            </View>
+          ) : null}
+
+          <View className="mt-5 min-h-11 flex-row items-center justify-between">
+            {waitMs > 0 ? (
+              <Text className="text-fg-3" testID="resetCode.resendIn">
+                {fillMessage(t('auth.enterCode.resendIn'), { time: clock(waitMs) })}
+              </Text>
             ) : (
-              <ErrorText testID="resetCode.error">{message}</ErrorText>
+              <Text
+                accessibilityRole="button"
+                className="font-title underline"
+                testID="resetCode.resend"
+                onPress={() => void resend()}
+              >
+                {t('auth.enterCode.resend')}
+              </Text>
+            )}
+            <Text
+              variant="body-sm"
+              accessibilityRole="link"
+              className="font-title underline"
+              testID="resetCode.changeEmail"
+              onPress={() => router.back()}
+            >
+              {t('auth.resetCode.changeEmail')}
+            </Text>
+          </View>
+
+          <View className="mt-2 gap-1 rounded bg-surface p-3">
+            <Text variant="body-sm" className="font-title">
+              {t('auth.resetCode.cantFind.title')}
+            </Text>
+            <Text variant="body-sm" muted>
+              {t('auth.resetCode.cantFind.body')}
+            </Text>
+          </View>
+
+          <View className="flex-1" />
+          <View className="mt-6 gap-2">
+            <Button
+              label={t('auth.resetCode.continue')}
+              testID="resetCode.submit"
+              disabled={busy || pause.waiting || !isCompleteCode(code)}
+              onPress={() => void verify()}
+            />
+            {isCompleteCode(code) ? null : (
+              <Text variant="caption" className="text-center text-fg-3">
+                {t('auth.enterCode.incomplete')}
+              </Text>
             )}
           </View>
-        ) : null}
-
-        <View className="mt-5 min-h-11 flex-row items-center justify-between">
-          {waitMs > 0 ? (
-            <Text className="text-fg-3" testID="resetCode.resendIn">
-              {fillMessage(t('auth.enterCode.resendIn'), { time: clock(waitMs) })}
-            </Text>
-          ) : (
-            <Text
-              accessibilityRole="button"
-              className="font-title underline"
-              testID="resetCode.resend"
-              onPress={() => void resend()}
-            >
-              {t('auth.enterCode.resend')}
-            </Text>
-          )}
-          <Text
-            variant="body-sm"
-            accessibilityRole="link"
-            className="font-title underline"
-            testID="resetCode.changeEmail"
-            onPress={() => router.back()}
-          >
-            {t('auth.resetCode.changeEmail')}
-          </Text>
-        </View>
-
-        <View className="mt-2 gap-1 rounded bg-surface p-3">
-          <Text variant="body-sm" className="font-title">
-            {t('auth.resetCode.cantFind.title')}
-          </Text>
-          <Text variant="body-sm" muted>
-            {t('auth.resetCode.cantFind.body')}
-          </Text>
-        </View>
-
-        <View className="flex-1" />
-        <View className="mt-6 gap-2">
-          <Button
-            label={t('auth.resetCode.continue')}
-            testID="resetCode.submit"
-            disabled={busy || pause.waiting || !isCompleteCode(code)}
-            onPress={() => void verify()}
-          />
-          {isCompleteCode(code) ? null : (
-            <Text variant="caption" className="text-center text-fg-3">
-              {t('auth.enterCode.incomplete')}
-            </Text>
-          )}
-        </View>
-      </ScrollView>
+        </KeyboardScrollView>
+      </KeyboardSafe>
     </SafeAreaView>
   );
 }

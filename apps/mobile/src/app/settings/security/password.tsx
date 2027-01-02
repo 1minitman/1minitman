@@ -1,9 +1,11 @@
 import { Button, Text, TextField } from '@1minitman/ui-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter, type Href } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, ScrollView, Switch, View } from 'react-native';
+import { useState, useRef, type ComponentRef } from 'react';
+import { Pressable, Switch, View, type TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
 import { newPasswordRefusal } from '@/lib/auth/recovery';
@@ -44,6 +46,8 @@ export default function ChangePassword() {
   const wait = useRetryWait();
   const [countdown, setCountdown] = useState(false);
 
+  // P-1447: Return moves from one field to the next, then saves.
+  const newField = useRef<ComponentRef<typeof TextInput>>(null);
   const save = async () => {
     if (busy || wait.waiting) return;
     setFailure(null);
@@ -90,113 +94,124 @@ export default function ChangePassword() {
 
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="changePassword">
-      <ScrollView contentContainerClassName="grow px-4 pb-4" keyboardShouldPersistTaps="handled">
-        <AuthHeader onBack={() => router.back()} title={t('changePassword.title')} />
+      <KeyboardSafe>
+        <KeyboardScrollView
+          contentContainerClassName="grow px-4 pb-4"
+          keyboardShouldPersistTaps="handled"
+        >
+          <AuthHeader onBack={() => router.back()} title={t('changePassword.title')} />
 
-        <View className="mt-4 gap-1.5">
-          <TextField
-            label={t('changePassword.current')}
-            value={current}
-            onChangeText={(value) => {
-              setCurrent(value);
-              setCurrentError(null);
-            }}
-            secure
-            revealed={revealed}
-            autoComplete="current-password"
-            textContentType="password"
-            maxLength={1024}
-            error={currentError}
-            testID="changePassword.current"
-          />
-          {forgot ? (
-            <Pressable
-              accessibilityRole="link"
-              testID="changePassword.forgot"
-              className="min-h-touch justify-center"
-              onPress={() => router.push(forgot as Href)}
-            >
-              <Text variant="body-sm" className="font-title text-fg-2 underline">
-                {t('changePassword.forgot')}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-
-        <View className="mt-4 gap-2">
-          <TextField
-            label={t('changePassword.new')}
-            value={next}
-            onChangeText={(value) => {
-              setNext(value);
-              setNextError(null);
-              setSaved(false);
-            }}
-            secure
-            toggle={toggle}
-            revealed={revealed}
-            onRevealedChange={setRevealed}
-            autoComplete="new-password"
-            textContentType="newPassword"
-            maxLength={1024}
-            error={nextError}
-            testID="changePassword.new"
-          />
-          <View className="gap-1" testID="changePassword.rules">
-            {minimum.rule ? (
-              <Text variant="body-sm" muted testID="changePassword.ruleLength">
-                {minimum.rule}
-              </Text>
+          <View className="mt-4 gap-1.5">
+            <TextField
+              label={t('changePassword.current')}
+              value={current}
+              onChangeText={(value) => {
+                setCurrent(value);
+                setCurrentError(null);
+              }}
+              secure
+              revealed={revealed}
+              autoComplete="current-password"
+              textContentType="password"
+              maxLength={1024}
+              error={currentError}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => newField.current?.focus()}
+              testID="changePassword.current"
+            />
+            {forgot ? (
+              <Pressable
+                accessibilityRole="link"
+                testID="changePassword.forgot"
+                className="min-h-touch justify-center"
+                onPress={() => router.push(forgot as Href)}
+              >
+                <Text variant="body-sm" className="font-title text-fg-2 underline">
+                  {t('changePassword.forgot')}
+                </Text>
+              </Pressable>
             ) : null}
-            <Text variant="body-sm" muted>
-              {t('auth.newPassword.ruleBreached')}
+          </View>
+
+          <View className="mt-4 gap-2">
+            <TextField
+              label={t('changePassword.new')}
+              value={next}
+              onChangeText={(value) => {
+                setNext(value);
+                setNextError(null);
+                setSaved(false);
+              }}
+              secure
+              toggle={toggle}
+              revealed={revealed}
+              onRevealedChange={setRevealed}
+              autoComplete="new-password"
+              textContentType="newPassword"
+              maxLength={1024}
+              error={nextError}
+              ref={newField}
+              returnKeyType="done"
+              onSubmitEditing={() => void save()}
+              testID="changePassword.new"
+            />
+            <View className="gap-1" testID="changePassword.rules">
+              {minimum.rule ? (
+                <Text variant="body-sm" muted testID="changePassword.ruleLength">
+                  {minimum.rule}
+                </Text>
+              ) : null}
+              <Text variant="body-sm" muted>
+                {t('auth.newPassword.ruleBreached')}
+              </Text>
+            </View>
+          </View>
+
+          <View className="mt-4 min-h-11 flex-row items-center gap-3">
+            <Switch
+              value={signOutOthers}
+              onValueChange={setSignOutOthers}
+              accessibilityLabel={t('changePassword.signOutOthers')}
+              testID="changePassword.signOutOthers"
+            />
+            <Text variant="body-sm" className="flex-1 font-title">
+              {t('changePassword.signOutOthers')}
             </Text>
           </View>
-        </View>
 
-        <View className="mt-4 min-h-11 flex-row items-center gap-3">
-          <Switch
-            value={signOutOthers}
-            onValueChange={setSignOutOthers}
-            accessibilityLabel={t('changePassword.signOutOthers')}
-            testID="changePassword.signOutOthers"
+          <View className="flex-1" />
+          {saved ? (
+            <Text
+              accessibilityRole="text"
+              accessibilityLiveRegion="polite"
+              className="mb-2.5 rounded border border-border p-3 font-title text-success"
+              testID="changePassword.saved"
+            >
+              {t('changePassword.saved')}
+            </Text>
+          ) : null}
+          {failure ? (
+            <View className="mb-2.5">
+              {countdown && wait.waiting ? (
+                <WaitBox
+                  message={failure}
+                  secondsLeft={wait.secondsLeft}
+                  testID="changePassword.wait"
+                />
+              ) : (
+                <ErrorText testID="changePassword.error">{failure}</ErrorText>
+              )}
+            </View>
+          ) : null}
+          <Button
+            label={saved ? t('changePassword.savedButton') : t('changePassword.save')}
+            testID="changePassword.save"
+            disabled={busy || wait.waiting}
+            onPress={() => void save()}
           />
-          <Text variant="body-sm" className="flex-1 font-title">
-            {t('changePassword.signOutOthers')}
-          </Text>
-        </View>
-
-        <View className="flex-1" />
-        {saved ? (
-          <Text
-            accessibilityRole="text"
-            accessibilityLiveRegion="polite"
-            className="mb-2.5 rounded border border-border p-3 font-title text-success"
-            testID="changePassword.saved"
-          >
-            {t('changePassword.saved')}
-          </Text>
-        ) : null}
-        {failure ? (
-          <View className="mb-2.5">
-            {countdown && wait.waiting ? (
-              <WaitBox
-                message={failure}
-                secondsLeft={wait.secondsLeft}
-                testID="changePassword.wait"
-              />
-            ) : (
-              <ErrorText testID="changePassword.error">{failure}</ErrorText>
-            )}
-          </View>
-        ) : null}
-        <Button
-          label={saved ? t('changePassword.savedButton') : t('changePassword.save')}
-          testID="changePassword.save"
-          disabled={busy || wait.waiting}
-          onPress={() => void save()}
-        />
-      </ScrollView>
+        </KeyboardScrollView>
+      </KeyboardSafe>
     </SafeAreaView>
   );
 }

@@ -3,7 +3,9 @@ import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, Switch, View } from 'react-native';
+import { Pressable, Switch, View } from 'react-native';
+import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY, chatsCalls, rowTime } from '@/lib/chats';
@@ -164,7 +166,9 @@ export default function ChatDetailsScreen() {
           {t('chat.details.title')}
         </Text>
       </View>
-      <ScrollView contentContainerClassName="gap-6 px-4 py-4">{body}</ScrollView>
+      <KeyboardSafe>
+        <KeyboardScrollView contentContainerClassName="gap-6 px-4 py-4">{body}</KeyboardScrollView>
+      </KeyboardSafe>
     </SafeAreaView>
   );
 

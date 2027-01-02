@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
+import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { toAppError } from '@/lib/errors';
@@ -70,74 +72,85 @@ export default function Status() {
   };
 
   return (
-    <SafeAreaView edges={['bottom']} className="flex-1 bg-bg px-4 pt-4" testID="screen.D2">
-      <Text variant="h3" accessibilityRole="header">
-        {t('status.title')}
-      </Text>
-      <View accessibilityRole="radiogroup" accessibilityLabel={t('status.title')} className="mt-4">
-        {PRESENCES.map((value) => {
-          const locked = value === 'invisible' && !invisibleOn;
-          const on = value === chosen;
-          return (
-            <Pressable
-              key={value}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: on, disabled: locked }}
-              disabled={locked}
-              onPress={() => {
-                if (on) return;
-                select();
-                setPresence(value);
-              }}
-              className={`min-h-touch flex-row items-center justify-between border-b border-border py-2 ${locked ? 'opacity-60' : ''}`}
-              testID={`status.presence.${value}`}
-            >
-              <View>
-                <Text>{t(`status.presence.${value}`)}</Text>
-                {locked ? (
-                  <Text variant="caption" muted testID="status.invisible.locked">
-                    {t('status.invisible.locked')}
-                  </Text>
-                ) : null}
-              </View>
-              <View
-                className={`h-5 w-5 rounded-full border-2 border-fg ${on ? 'bg-fg' : ''}`}
-                importantForAccessibility="no"
-              />
-            </Pressable>
-          );
-        })}
-      </View>
-      <View className="mt-4 gap-1">
-        <TextField
-          label={t('status.note')}
-          value={note}
-          onChangeText={(text) => setDraft(text)}
-          placeholder={t('status.note.placeholder')}
-          hint={fillMessage(t('status.note.count'), {
-            count: noteLength(note.trim()),
-            max: STATUS_NOTE_MAX,
-          })}
-          error={
-            tooLong
-              ? fillMessage(t('error.field.too_long'), {
-                  label: t('status.note'),
-                  max: STATUS_NOTE_MAX,
-                })
-              : null
-          }
-          testID="status.note"
-        />
-      </View>
-      {error ? <ErrorText testID="status.error">{error}</ErrorText> : null}
-      <View className="mt-6">
-        <Button
-          label={t('status.save')}
-          onPress={() => void save()}
-          disabled={saving || tooLong || !me.data}
-          testID="status.save"
-        />
-      </View>
+    <SafeAreaView edges={['bottom']} className="flex-1 bg-bg" testID="screen.D2">
+      <KeyboardSafe>
+        <KeyboardScrollView
+          contentContainerClassName="px-4 pt-4"
+          keyboardShouldPersistTaps="handled"
+        >
+          <Text variant="h3" accessibilityRole="header">
+            {t('status.title')}
+          </Text>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel={t('status.title')}
+            className="mt-4"
+          >
+            {PRESENCES.map((value) => {
+              const locked = value === 'invisible' && !invisibleOn;
+              const on = value === chosen;
+              return (
+                <Pressable
+                  key={value}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: on, disabled: locked }}
+                  disabled={locked}
+                  onPress={() => {
+                    if (on) return;
+                    select();
+                    setPresence(value);
+                  }}
+                  className={`min-h-touch flex-row items-center justify-between border-b border-border py-2 ${locked ? 'opacity-60' : ''}`}
+                  testID={`status.presence.${value}`}
+                >
+                  <View>
+                    <Text>{t(`status.presence.${value}`)}</Text>
+                    {locked ? (
+                      <Text variant="caption" muted testID="status.invisible.locked">
+                        {t('status.invisible.locked')}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <View
+                    className={`h-5 w-5 rounded-full border-2 border-fg ${on ? 'bg-fg' : ''}`}
+                    importantForAccessibility="no"
+                  />
+                </Pressable>
+              );
+            })}
+          </View>
+          <View className="mt-4 gap-1">
+            <TextField
+              label={t('status.note')}
+              value={note}
+              onChangeText={(text) => setDraft(text)}
+              placeholder={t('status.note.placeholder')}
+              hint={fillMessage(t('status.note.count'), {
+                count: noteLength(note.trim()),
+                max: STATUS_NOTE_MAX,
+              })}
+              error={
+                tooLong
+                  ? fillMessage(t('error.field.too_long'), {
+                      label: t('status.note'),
+                      max: STATUS_NOTE_MAX,
+                    })
+                  : null
+              }
+              testID="status.note"
+            />
+          </View>
+          {error ? <ErrorText testID="status.error">{error}</ErrorText> : null}
+          <View className="mt-6">
+            <Button
+              label={t('status.save')}
+              onPress={() => void save()}
+              disabled={saving || tooLong || !me.data}
+              testID="status.save"
+            />
+          </View>
+        </KeyboardScrollView>
+      </KeyboardSafe>
     </SafeAreaView>
   );
 }

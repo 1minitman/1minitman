@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { Keyboard, ScrollView, Text, TextInput, type ScrollViewInstance } from 'react-native';
 import { FIELD_CLEARANCE, KeyboardScrollView, scrollTarget } from './keyboard-scroll-view';
 
@@ -80,10 +80,15 @@ describe('KeyboardScrollView', () => {
   afterEach(() => jest.restoreAllMocks());
 
   const mount = async (
-    props: { toEnd?: boolean; onLayout?: jest.Mock; onScroll?: jest.Mock } = {},
+    props: {
+      toEnd?: boolean;
+      onLayout?: jest.Mock;
+      onScroll?: jest.Mock;
+      revealRef?: { current: unknown };
+    } = {},
   ) =>
     await render(
-      <KeyboardScrollView testID="kb.scroll" {...props}>
+      <KeyboardScrollView testID="kb.scroll" {...(props as object)}>
         <Text>Body</Text>
       </KeyboardScrollView>,
     );
@@ -95,6 +100,26 @@ describe('KeyboardScrollView', () => {
     await emit('keyboardDidShow');
     expect(scrollTo).toHaveBeenCalledWith({ y: 600 + 48 + FIELD_CLEARANCE - 400, animated: true });
     expect(scrollToEnd).not.toHaveBeenCalled();
+  });
+
+  test('revealRef: the view under the field (a Save row) comes above the keyboard with it (P-1447)', async () => {
+    // The field at 600 (48 tall), its Save row at 700 (44 tall): the window's bottom reaches 744.
+    const below = {
+      measureLayout: jest.fn((_to, ok: (...n: number[]) => void) => ok(0, 700, 300, 44)),
+    };
+    await mount({ revealRef: { current: below } });
+    await frame(400);
+    focus(600);
+    await emit('keyboardDidShow');
+    expect(scrollTo).toHaveBeenCalledWith({ y: 744 + FIELD_CLEARANCE - 400, animated: true });
+  });
+
+  test('revealRef not mounted: only the field comes into view', async () => {
+    await mount({ revealRef: { current: null } });
+    await frame(400);
+    focus(600);
+    await emit('keyboardDidShow');
+    expect(scrollTo).toHaveBeenCalledWith({ y: 600 + 48 + FIELD_CLEARANCE - 400, animated: true });
   });
 
   test('Android: the frame shrinks after the keyboard event; the scroll follows the frame', async () => {
@@ -152,6 +177,15 @@ describe('KeyboardScrollView', () => {
     expect(scrollTo).not.toHaveBeenCalled();
   });
 
+  test('a button tap with the keyboard up presses it (P-1447): taps are kept by default', async () => {
+    await render(
+      <KeyboardScrollView testID="kbs">
+        <Text>body</Text>
+      </KeyboardScrollView>,
+    );
+    expect(screen.getByTestId('kbs')).toHaveProp('keyboardShouldPersistTaps', 'handled');
+  });
+
   test("the screen's own onLayout and onScroll still run", async () => {
     const onLayout = jest.fn();
     const onScroll = jest.fn();
@@ -188,4 +222,40 @@ test('every scrolling body inside KeyboardSafe is a KeyboardScrollView', () => {
   expect(readFileSync(join(SRC, 'app/intro/[matchId]/index.tsx'), 'utf8')).toMatch(
     /<KeyboardScrollView\s+toEnd\b/,
   );
+});
+
+/**
+ * P-1447 (TRX-1222): a screen that renders a text field makes room for the keyboard, so neither
+ * the field nor the button after it sits under the keyboard: `KeyboardSafe` with a
+ * `KeyboardScrollView`, or `SignUpFrame`, which has both. Seven auth and settings screens had a
+ * plain ScrollView and their main button under the iOS keyboard. A screen that does it another
+ * way is listed here by name, with why.
+ */
+const KEYBOARD_EXCEPTIONS: Record<string, string> = {
+  'app/chat/[id]/index.tsx':
+    'D9: KeyboardSafe around an inverted thread list with the composer under it (P-1249, P-1312)',
+  'app/group/[id]/index.tsx':
+    'M7: KeyboardSafe around an inverted thread list with the composer under it (P-1249, P-1312)',
+  'app/help/chat.tsx':
+    'Support chat: KeyboardSafe around an inverted thread list with the composer under it',
+  'app/(tabs)/chats.tsx':
+    'D8: the search field is pinned at the top of the tab, with no button after it',
+  'app/(tabs)/groups.tsx':
+    'Groups tab: the search field is pinned at the top of the tab, with no button after it',
+};
+
+test('every screen with a text field makes room for the keyboard, or is a named exception', () => {
+  const screens = sources(SRC).filter((path) => {
+    const name = relative(SRC, path);
+    return name.startsWith(`app${sep}`) || /-screen\.tsx$/.test(name);
+  });
+  const missing = screens
+    .filter((path) => /<(TextField|TextInput|OtpInput)\b/.test(readFileSync(path, 'utf8')))
+    .filter((path) => {
+      const text = readFileSync(path, 'utf8');
+      const safe = /<KeyboardSafe\b/.test(text) && /<KeyboardScrollView\b/.test(text);
+      return !safe && !/<SignUpFrame\b/.test(text);
+    })
+    .map((path) => relative(SRC, path).split(sep).join('/'));
+  expect(missing.sort()).toEqual(Object.keys(KEYBOARD_EXCEPTIONS).sort());
 });

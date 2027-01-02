@@ -1,8 +1,10 @@
 import { Button, Text, TextField } from '@1minitman/ui-native';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { useState, useRef, type ComponentRef } from 'react';
+import { View, type TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
 import { newPasswordRefusal, recoveryCalls, resetTokenEnded } from '@/lib/auth/recovery';
@@ -35,6 +37,8 @@ export default function NewPassword() {
   const [busy, setBusy] = useState(false);
   const label = t('auth.newPassword.label');
   const minimum = usePasswordMin(label);
+  // P-1447: Return moves from one field to the next, then saves.
+  const confirmField = useRef<ComponentRef<typeof TextInput>>(null);
 
   if (!token) return null;
   const mismatch = (confirm !== '' || tried) && confirm !== password;
@@ -94,75 +98,86 @@ export default function NewPassword() {
 
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="newPassword">
-      <ScrollView contentContainerClassName="grow px-4 pb-4" keyboardShouldPersistTaps="handled">
-        <AuthHeader onBack={() => router.back()} />
-        <View className="mt-6 gap-2">
-          <Text variant="h1" accessibilityRole="header">
-            {t('auth.newPassword.title')}
-          </Text>
-          <Text muted>{t('auth.newPassword.body')}</Text>
-        </View>
-
-        <View className="mt-7 gap-2">
-          <TextField
-            label={label}
-            value={password}
-            onChangeText={(value) => {
-              setPassword(value);
-              setPasswordError(null);
-            }}
-            secure
-            toggle={toggle}
-            revealed={revealed}
-            onRevealedChange={setRevealed}
-            autoComplete="new-password"
-            textContentType="newPassword"
-            maxLength={1024}
-            error={passwordError}
-            testID="newPassword.input"
-          />
-          <View className="gap-1" testID="newPassword.rules">
-            {minimum.rule ? (
-              <Text variant="body-sm" muted testID="newPassword.ruleLength">
-                {minimum.rule}
-              </Text>
-            ) : null}
-            <Text variant="body-sm" muted>
-              {t('auth.newPassword.ruleBreached')}
+      <KeyboardSafe>
+        <KeyboardScrollView
+          contentContainerClassName="grow px-4 pb-4"
+          keyboardShouldPersistTaps="handled"
+        >
+          <AuthHeader onBack={() => router.back()} />
+          <View className="mt-6 gap-2">
+            <Text variant="h1" accessibilityRole="header">
+              {t('auth.newPassword.title')}
             </Text>
+            <Text muted>{t('auth.newPassword.body')}</Text>
           </View>
-        </View>
 
-        <View className="mt-5">
-          <TextField
-            label={t('auth.newPassword.confirm')}
-            value={confirm}
-            onChangeText={setConfirm}
-            secure
-            revealed={revealed}
-            autoComplete="new-password"
-            textContentType="newPassword"
-            maxLength={1024}
-            error={mismatch ? t('auth.newPassword.mismatch') : null}
-            testID="newPassword.confirm"
-          />
-        </View>
-        {failure ? (
-          <View className="mt-4">
-            <ErrorText testID="newPassword.error">{failure}</ErrorText>
+          <View className="mt-7 gap-2">
+            <TextField
+              label={label}
+              value={password}
+              onChangeText={(value) => {
+                setPassword(value);
+                setPasswordError(null);
+              }}
+              secure
+              toggle={toggle}
+              revealed={revealed}
+              onRevealedChange={setRevealed}
+              autoComplete="new-password"
+              textContentType="newPassword"
+              maxLength={1024}
+              error={passwordError}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => confirmField.current?.focus()}
+              testID="newPassword.input"
+            />
+            <View className="gap-1" testID="newPassword.rules">
+              {minimum.rule ? (
+                <Text variant="body-sm" muted testID="newPassword.ruleLength">
+                  {minimum.rule}
+                </Text>
+              ) : null}
+              <Text variant="body-sm" muted>
+                {t('auth.newPassword.ruleBreached')}
+              </Text>
+            </View>
           </View>
-        ) : null}
 
-        <View className="flex-1" />
-        <View className="mt-6">
-          <Button
-            label={t('auth.newPassword.save')}
-            testID="newPassword.save"
-            disabled={busy}
-            onPress={() => void save()}
-          />
-        </View>
-      </ScrollView>
+          <View className="mt-5">
+            <TextField
+              label={t('auth.newPassword.confirm')}
+              value={confirm}
+              onChangeText={setConfirm}
+              secure
+              revealed={revealed}
+              autoComplete="new-password"
+              textContentType="newPassword"
+              maxLength={1024}
+              error={mismatch ? t('auth.newPassword.mismatch') : null}
+              ref={confirmField}
+              returnKeyType="done"
+              onSubmitEditing={() => void save()}
+              testID="newPassword.confirm"
+            />
+          </View>
+          {failure ? (
+            <View className="mt-4">
+              <ErrorText testID="newPassword.error">{failure}</ErrorText>
+            </View>
+          ) : null}
+
+          <View className="flex-1" />
+          <View className="mt-6">
+            <Button
+              label={t('auth.newPassword.save')}
+              testID="newPassword.save"
+              disabled={busy}
+              onPress={() => void save()}
+            />
+          </View>
+        </KeyboardScrollView>
+      </KeyboardSafe>
     </SafeAreaView>
   );
 }

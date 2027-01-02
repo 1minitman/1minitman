@@ -2,7 +2,7 @@ import type { MessageKey } from '@1minitman/i18n';
 import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
@@ -66,6 +66,8 @@ export default function Prompts() {
   // P-1012 (X2): the refusal itself, so a 422 on the answer shows on its field.
   const [refused, setRefused] = useState<AppError | null>(null);
   const sending = useRef(false);
+  // P-1447: the editor's Save row comes above the keyboard with the answer field.
+  const actions = useRef<ComponentRef<typeof View>>(null);
   // The server's own limit for voice prompts (intro.voice_max_seconds), at most 20 s (P-0800).
   const capMs = voiceCapMs(useConfig('intro.voice_max_seconds', z.number(), 20));
   const voiceOffered = (catalogue.data ?? []).some((prompt) => prompt.allows_voice);
@@ -270,7 +272,7 @@ export default function Prompts() {
           testID="pm8.text"
         />
       )}
-      <View className="flex-row gap-2">
+      <View ref={actions} className="flex-row gap-2">
         {state.mode === 'text' ? (
           <Button
             label={t('pm8.save')}
@@ -297,7 +299,7 @@ export default function Prompts() {
       </View>
       <KeyboardSafe>
         {/* P-1326 (TRX-1100): the answer field sits low; on iOS it stayed under the keyboard. */}
-        <KeyboardScrollView contentContainerClassName="gap-5 px-4 pb-8">
+        <KeyboardScrollView contentContainerClassName="gap-5 px-4 pb-8" revealRef={actions}>
           {!online ? (
             <Text muted testID="pm8.offline">
               {t('pm8.offline')}

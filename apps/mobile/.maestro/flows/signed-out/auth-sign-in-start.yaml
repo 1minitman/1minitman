@@ -28,11 +28,10 @@ tags:
 - tapOn:
     id: 'signIn.email'
 - inputText: ${EMAIL}
-- tapOn:
-    id: 'signIn.password'
+# P-1447: Return moves to the password, and Return there signs in.
+- pressKey: Enter
 - inputText: ${PASSWORD}
-- tapOn:
-    id: 'signIn.submit'
+- pressKey: Enter
 - waitForAnimationToEnd:
     timeout: 5000
 - runFlow: ../onboarding/dismiss-save-password.yaml

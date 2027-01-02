@@ -1,8 +1,10 @@
 import { Button, OtpInput, Text } from '@1minitman/ui-native';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { KeyboardSafe } from '@/components/keyboard-safe';
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText, useAnnounceChange } from '@/components/feedback';
 import { recoveryCalls } from '@/lib/auth/recovery';
@@ -167,93 +169,98 @@ export default function VerifyCode() {
 
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="verifyCode">
-      <ScrollView contentContainerClassName="grow px-4 pb-4" keyboardShouldPersistTaps="handled">
-        <AuthHeader onBack={() => router.back()} />
-        <View className="mt-6 gap-2">
-          <Text variant="h1" accessibilityRole="header">
-            {t('auth.enterCode.title')}
-          </Text>
-          <Text muted testID="verifyCode.sent">
-            {sentLine}
-          </Text>
-        </View>
-
-        <View className="mt-8">
-          <OtpInput
-            value={code}
-            onChangeText={(value) => {
-              setCode(value);
-              setError(null);
-            }}
-            error={message !== null}
-            editable={!busy}
-            accessibilityLabel={t('auth.enterCode.label')}
-            // The keyboard opens on arrival, as on E2 (P-0996): the code can be typed, or the OS's
-            // one-time-code suggestion taken, without first tapping the boxes.
-            autoFocus
-            testID="verifyCode.input"
-          />
-        </View>
-        {message ? (
-          <View className="mt-3">
-            <ErrorText testID="verifyCode.error">{message}</ErrorText>
-          </View>
-        ) : null}
-
-        <View className="mt-5 min-h-11 flex-row items-center justify-between">
-          {waitMs > 0 ? (
-            <Text className="text-fg-3" testID="verifyCode.resendIn">
-              {fillMessage(t('auth.enterCode.resendIn'), { time: clock(waitMs) })}
+      <KeyboardSafe>
+        <KeyboardScrollView
+          contentContainerClassName="grow px-4 pb-4"
+          keyboardShouldPersistTaps="handled"
+        >
+          <AuthHeader onBack={() => router.back()} />
+          <View className="mt-6 gap-2">
+            <Text variant="h1" accessibilityRole="header">
+              {t('auth.enterCode.title')}
             </Text>
-          ) : (
-            <Text
-              accessibilityRole="button"
-              className="font-title underline"
-              testID="verifyCode.resend"
-              onPress={() => void send(channel)}
-            >
-              {t('auth.enterCode.resend')}
-            </Text>
-          )}
-          {phone ? null : (
-            <Text
-              variant="body-sm"
-              accessibilityRole="link"
-              className="font-title underline"
-              testID="verifyCode.changeMethod"
-              onPress={() => router.back()}
-            >
-              {t('auth.enterCode.useAnother')}
-            </Text>
-          )}
-        </View>
-
-        {offersAlternatives ? (
-          <View className="mt-2 gap-1 rounded bg-surface p-3" testID="verifyCode.noText">
-            <Text variant="body-sm" className="font-title">
-              {t('auth.enterCode.noText.title')}
-            </Text>
-            <Text variant="body-sm" muted>
-              {alternatives}
+            <Text muted testID="verifyCode.sent">
+              {sentLine}
             </Text>
           </View>
-        ) : null}
 
-        <View className="flex-1" />
-        <View className="mt-6 gap-2">
-          <Button
-            label={t('auth.enterCode.verify')}
-            testID="verifyCode.submit"
-            disabled={busy || !isCompleteCode(code)}
-            onPress={() => void verify()}
-          />
-          {isCompleteCode(code) ? null : (
-            <Text variant="caption" className="text-center text-fg-3">
-              {t('auth.enterCode.incomplete')}
-            </Text>
-          )}
-        </View>
-      </ScrollView>
+          <View className="mt-8">
+            <OtpInput
+              value={code}
+              onChangeText={(value) => {
+                setCode(value);
+                setError(null);
+              }}
+              error={message !== null}
+              editable={!busy}
+              accessibilityLabel={t('auth.enterCode.label')}
+              // The keyboard opens on arrival, as on E2 (P-0996): the code can be typed, or the OS's
+              // one-time-code suggestion taken, without first tapping the boxes.
+              autoFocus
+              testID="verifyCode.input"
+            />
+          </View>
+          {message ? (
+            <View className="mt-3">
+              <ErrorText testID="verifyCode.error">{message}</ErrorText>
+            </View>
+          ) : null}
+
+          <View className="mt-5 min-h-11 flex-row items-center justify-between">
+            {waitMs > 0 ? (
+              <Text className="text-fg-3" testID="verifyCode.resendIn">
+                {fillMessage(t('auth.enterCode.resendIn'), { time: clock(waitMs) })}
+              </Text>
+            ) : (
+              <Text
+                accessibilityRole="button"
+                className="font-title underline"
+                testID="verifyCode.resend"
+                onPress={() => void send(channel)}
+              >
+                {t('auth.enterCode.resend')}
+              </Text>
+            )}
+            {phone ? null : (
+              <Text
+                variant="body-sm"
+                accessibilityRole="link"
+                className="font-title underline"
+                testID="verifyCode.changeMethod"
+                onPress={() => router.back()}
+              >
+                {t('auth.enterCode.useAnother')}
+              </Text>
+            )}
+          </View>
+
+          {offersAlternatives ? (
+            <View className="mt-2 gap-1 rounded bg-surface p-3" testID="verifyCode.noText">
+              <Text variant="body-sm" className="font-title">
+                {t('auth.enterCode.noText.title')}
+              </Text>
+              <Text variant="body-sm" muted>
+                {alternatives}
+              </Text>
+            </View>
+          ) : null}
+
+          <View className="flex-1" />
+          <View className="mt-6 gap-2">
+            <Button
+              label={t('auth.enterCode.verify')}
+              testID="verifyCode.submit"
+              disabled={busy || !isCompleteCode(code)}
+              onPress={() => void verify()}
+            />
+            {isCompleteCode(code) ? null : (
+              <Text variant="caption" className="text-center text-fg-3">
+                {t('auth.enterCode.incomplete')}
+              </Text>
+            )}
+          </View>
+        </KeyboardScrollView>
+      </KeyboardSafe>
     </SafeAreaView>
   );
 }

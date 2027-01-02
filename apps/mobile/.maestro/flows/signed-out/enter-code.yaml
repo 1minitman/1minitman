@@ -1,0 +1,14 @@
+# P-1447 (TRX-1222): the six digits of ${OTP}, one inputText each. The code field is one hidden
+# input under six boxes; six characters sent in one burst reached it as one on Android (a
+# signup run kept only the first). A paste or an autofill is one change and lands whole, but
+# Maestro 2.8's pasteText types its own copied text like inputText, so the digits go one by one,
+# as a person types them.
+appId: ${APP_ID}
+name: Enter the e-mailed code
+---
+- inputText: ${OTP.charAt(0)}
+- inputText: ${OTP.charAt(1)}
+- inputText: ${OTP.charAt(2)}
+- inputText: ${OTP.charAt(3)}
+- inputText: ${OTP.charAt(4)}
+- inputText: ${OTP.charAt(5)}

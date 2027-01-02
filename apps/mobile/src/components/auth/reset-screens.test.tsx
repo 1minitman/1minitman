@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AccessibilityInfo, TextInput } from 'react-native';
 import ResetCode from '@/app/(auth)/reset/code';
 import ResetDone from '@/app/(auth)/reset/done';
 import ResetStart from '@/app/(auth)/reset/index';
@@ -100,6 +100,17 @@ describe('R1 reset your password', () => {
     await fireEvent.press(screen.getByTestId('reset.sendCode'));
     expect(calls.startReset).toHaveBeenCalledWith('ada@example.test');
     expect(useSignInStore.getState().recovery.started).toEqual(started);
+    expect(mockRouter.push).toHaveBeenCalledWith('/reset/code');
+  });
+
+  it('Return in the e-mail field sends the code, as Send code does (P-1447)', async () => {
+    calls.startReset.mockResolvedValue({ resend_at: iso(60_000), expires_at: iso(600_000) });
+    useSignInStore.getState().setEmail('ada@example.test');
+    await render(<ResetStart />);
+    const field = screen.getByTestId('reset.email');
+    expect(field).toHaveProp('returnKeyType', 'send');
+    await fireEvent(field, 'submitEditing');
+    expect(calls.startReset).toHaveBeenCalledWith('ada@example.test');
     expect(mockRouter.push).toHaveBeenCalledWith('/reset/code');
   });
 
@@ -223,6 +234,23 @@ describe('R3 create a new password', () => {
     await fireEvent.changeText(screen.getByTestId('newPassword.confirm'), confirm);
     await fireEvent.press(screen.getByTestId('newPassword.save'));
   };
+
+  it('Return moves to the confirmation, then saves (P-1447)', async () => {
+    calls.completeReset.mockResolvedValue(PAIR);
+    const focus = jest.spyOn(TextInput.prototype, 'focus');
+    await open();
+    const first = screen.getByTestId('newPassword.input');
+    expect(first).toHaveProp('returnKeyType', 'next');
+    await fireEvent.changeText(first, 'Jollof&Rice24');
+    await fireEvent(first, 'submitEditing');
+    expect(focus).toHaveBeenCalled();
+    expect(calls.completeReset).not.toHaveBeenCalled();
+    const confirm = screen.getByTestId('newPassword.confirm');
+    await fireEvent.changeText(confirm, 'Jollof&Rice24');
+    await fireEvent(confirm, 'submitEditing');
+    await waitFor(() => expect(calls.completeReset).toHaveBeenCalled());
+    focus.mockRestore();
+  });
 
   it('saves, signs this phone in and opens R4; no sign-out switch, rule or meter', async () => {
     calls.completeReset.mockResolvedValue(PAIR);

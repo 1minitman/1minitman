@@ -11,7 +11,7 @@ tags:
       id: 'resetCode'
     timeout: 15000
 # The code field is focused on arrival (autoFocus, as on E2), so the code is typed straight in.
-- inputText: ${OTP}
+- runFlow: enter-code.yaml
 - repeat:
     times: 3
     while:
@@ -35,17 +35,11 @@ tags:
 - tapOn:
     id: 'newPassword.input'
 - inputText: ${NEW_PASSWORD}
-- tapOn:
-    id: 'newPassword.confirm'
+# P-1447: Return moves to the confirmation, and Return there saves, as a person does, with no tap
+# on a field or a button the keyboard may cover (a tap meant for Save typed into the field).
+- pressKey: Enter
 - inputText: ${NEW_PASSWORD}
-# Android's keyboard covers Save: closed there (hideKeyboard is reliable on Android only).
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - hideKeyboard
-- tapOn:
-    id: 'newPassword.save'
+- pressKey: Enter
 - waitForAnimationToEnd:
     timeout: 5000
 - runFlow: ../onboarding/dismiss-save-password.yaml
