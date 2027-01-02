@@ -9,6 +9,7 @@ import {
   type Outcome,
 } from '../notifications/deliver';
 import { processResendEvents } from '../notifications/resend-events';
+import { processTwilioStatusEvents } from '../notifications/twilio-status-events';
 import { checkReceipts, type ReceiptCounts } from '../notifications/receipts';
 import {
   trustedRetryOf,
@@ -57,6 +58,8 @@ export interface DeliverJobDeps {
   };
   /** Tests only: the Resend event step (P-0828), to prove a failure there stops no mail. */
   resendEvents?: typeof processResendEvents;
+  /** Tests only: the Twilio status step (P-1490), to prove a failure there stops no send. */
+  twilioStatusEvents?: typeof processTwilioStatusEvents;
   /**
    * Tests only (P-1461): the rows each step may claim, so a test never takes a row another suite
    * left due on a shared database. Set only by test code, never from settings; a step left out
@@ -66,6 +69,7 @@ export interface DeliverJobDeps {
     broadcastIds?: readonly string[];
     resendEventIds?: readonly string[];
     trustedMessageIds?: readonly string[];
+    twilioStatusEventIds?: readonly string[];
   };
   /**
    * P-1367: the member channel for `trusted_contact.updated`, opened for the run. Absent (tests),
@@ -197,6 +201,25 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
         logger.warn('resend events not applied', {
           error: error instanceof Error ? error.name : 'unknown',
         });
+      }
+      // P-1490 (GAP-MOD18-12): Twilio status callbacks become the one-time codes' delivery
+      // outcomes. Isolated like the Resend step: a failure is logged by kind and the run still sends.
+      // A test that names no status events (`only`, an empty list) skips the step and its clock.
+      const statusScope = deps.only?.twilioStatusEventIds;
+      if (!statusScope || statusScope.length > 0) {
+        try {
+          const statuses = await (deps.twilioStatusEvents ?? processTwilioStatusEvents)(
+            run,
+            () => Boolean(signal?.aborted) || now() >= end,
+            deps.only?.twilioStatusEventIds,
+          );
+          if (Object.keys(statuses).length > 0)
+            logger.info('twilio status events applied', statuses);
+        } catch (error) {
+          logger.warn('twilio status events not applied', {
+            error: error instanceof Error ? error.name : 'unknown',
+          });
+        }
       }
       try {
         await fanOut();

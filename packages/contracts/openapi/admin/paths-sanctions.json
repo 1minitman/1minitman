@@ -935,6 +935,12 @@
           "sort": {
             "type": "integer"
           },
+          "member_warning_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "etag": {
             "type": "string"
           },
@@ -954,6 +960,7 @@
           "is_permanent",
           "is_active",
           "sort",
+          "member_warning_key",
           "etag",
           "pending_approval_id"
         ]
@@ -986,6 +993,10 @@
             "pattern": "^[a-z][a-z0-9_.]{2,99}$"
           },
           "member_message_key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.]{2,99}$"
+          },
+          "member_warning_key": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9_.]{2,99}$"
           },
@@ -1037,6 +1048,13 @@
             "pattern": "^[a-z][a-z0-9_.]{2,99}$"
           },
           "member_message_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-z][a-z0-9_.]{2,99}$"
+          },
+          "member_warning_key": {
             "type": [
               "string",
               "null"

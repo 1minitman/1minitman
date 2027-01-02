@@ -2361,6 +2361,7 @@ export interface components {
                 /** Format: date-time */
                 created_at: string;
                 message_key: string | null;
+                member_warning_key?: string | null;
                 appeal: {
                     public_ref: string;
                     /** @enum {string} */

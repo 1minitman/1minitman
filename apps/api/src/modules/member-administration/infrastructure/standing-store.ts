@@ -24,7 +24,9 @@ const RESTRICTION_FROM = sql`
   LEFT JOIN decision_reasons d ON d.domain = 'sanction' AND d.code = r.reason_code`;
 
 /** The member's `warn` actions with no later action reversing them (`reverses_action_id`). */
-const WARNING_COLUMNS = sql`a.id::text AS id, a.created_at, d.member_message_key AS message_key`;
+// P-1483 (TRX-1258; GAP-MOD09-103): and the reason's own warning text, beside its member text.
+const WARNING_COLUMNS = sql`a.id::text AS id, a.created_at, d.member_message_key AS message_key,
+  d.member_warning_key`;
 const WARNING_FROM = sql`
   moderation_actions a
   LEFT JOIN decision_reasons d ON d.domain = 'sanction' AND d.code = a.reason_code`;
@@ -36,6 +38,7 @@ const toWarning = (row: Record<string, unknown>): WarningRow => ({
   id: row.id as string,
   created_at: iso(row.created_at)!,
   message_key: (row.message_key as string | null) ?? null,
+  member_warning_key: (row.member_warning_key as string | null) ?? null,
 });
 
 const toRestriction = (row: Record<string, unknown>): RestrictionRow => ({

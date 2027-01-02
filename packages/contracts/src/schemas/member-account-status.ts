@@ -55,6 +55,12 @@ export const AccountStandingSchema = z
         created_at: z.iso.datetime(),
         /** The member-facing text's i18n key (the reason's `member_message_key`). */
         message_key: z.string().nullable(),
+        /**
+         * P-1483 (TRX-1258; GAP-MOD09-103): the reason's own warning text (`member_warning_key`),
+         * which reads as a warning rather than a limit; null when the reason has none (the app
+         * then shows its general warning line). Optional for responses from before it.
+         */
+        member_warning_key: z.string().nullable().optional(),
         appeal: z.object({ public_ref: z.string(), status: z.enum(APPEAL_STATUSES) }).nullable(),
         can_appeal: z.boolean(),
         appeal_until: z.iso.datetime(),

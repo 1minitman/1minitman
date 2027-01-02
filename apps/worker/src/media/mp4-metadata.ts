@@ -459,3 +459,222 @@ const strip = (input: Uint8Array): Uint8Array => {
   }
   return output;
 };
+
+// ---- HEIC and HEIF stills (P-1482, TRX-1257, GAP-MOD04-58) ---------------------------------------
+//
+// A HEIC photo is the same box format, but its top-level `meta` is the image itself (the items,
+// where their bytes are, their properties), so nothing there is dropped. Its Exif and XMP are
+// items: an `infe` of type `Exif`, or of type `mime` with an XMP content type, whose bytes `iloc`
+// places in `mdat` (construction method 0) or in `idat` (method 1). Those bytes are overwritten
+// with zeros where they are, the same length, so no box, size or offset moves and the image items
+// are untouched; an `xml ` box in `meta` and a top-level `uuid` box keep their headers and lose
+// their payloads. Fail closed: no single `meta`, no `iinf` or `iloc`, an `infe` older than version
+// 2 (no item type), an `iloc` newer than version 2 or with a field size other than 0, 4 or 8,
+// metadata placed by another item (method 2), an extent of length 0 (which means "to the end of
+// its source"; refused rather than guessed), an extent outside one `mdat` payload or the `idat`
+// payload (so a box header or the image's own structure is never overwritten), or two extents
+// that share bytes, gives null. Bounded as above: the input and `meta` have ceilings, and every item and extent
+// count is checked against the bytes of `iloc` before it is looped over.
+
+export const HEIF_MIMES: ReadonlySet<string> = new Set(['image/heic', 'image/heif']);
+
+const XMP_CONTENT = /rdf\+xml|xmp/iu;
+
+/** A box's payload must hold `length` more bytes at `at`. */
+const need = (at: number, length: number, end: number) => {
+  if (at + length > end) throw new Unreadable('a field past its box');
+};
+
+const u16 = (bytes: Uint8Array, at: number): number => {
+  if (at + 2 > bytes.length) throw new Unreadable('u16 past the end');
+  return (bytes[at]! << 8) | bytes[at + 1]!;
+};
+
+/** A big-endian unsigned integer of 0, 4 or 8 bytes (iloc's field sizes). */
+const sized = (bytes: Uint8Array, at: number, size: number): number =>
+  size === 0 ? 0 : size === 4 ? u32(bytes, at) : u64(bytes, at);
+
+/** The null-terminated string at `at`, and where the next field starts. */
+const cstring = (bytes: Uint8Array, at: number, end: number): [string, number] => {
+  const stop = bytes.subarray(at, end).indexOf(0);
+  if (stop < 0) throw new Unreadable('a string past its box');
+  return [String.fromCharCode(...bytes.subarray(at, at + Math.min(stop, 256))), at + stop + 1];
+};
+
+/** The ids of the Exif and XMP items in `iinf`. */
+const metadataItems = (bytes: Uint8Array, iinf: Box): Set<number> => {
+  const body = iinf.start + iinf.header;
+  const end = iinf.start + iinf.size;
+  need(body, 4, end);
+  const version = bytes[body]!;
+  const first = body + 4 + (version === 0 ? 2 : 4);
+  need(body + 4, first - body - 4, end);
+  const ids = new Set<number>();
+  for (const infe of children(bytes, first, end)) {
+    if (infe.type !== 'infe') continue;
+    const at = infe.start + infe.header;
+    const infeEnd = infe.start + infe.size;
+    need(at, 4, infeEnd);
+    const infeVersion = bytes[at]!;
+    if (infeVersion < 2) throw new Unreadable('an infe without an item type');
+    const wide = infeVersion >= 3;
+    const typeAt = at + 4 + (wide ? 4 : 2) + 2;
+    need(at + 4, typeAt + 4 - at - 4, infeEnd);
+    const id = wide ? u32(bytes, at + 4) : u16(bytes, at + 4);
+    const itemType = fourcc(bytes, typeAt);
+    if (itemType === 'Exif') ids.add(id);
+    if (itemType === 'mime') {
+      const [, afterName] = cstring(bytes, typeAt + 4, infeEnd);
+      const [contentType] = cstring(bytes, afterName, infeEnd);
+      if (XMP_CONTENT.test(contentType)) ids.add(id);
+    }
+  }
+  return ids;
+};
+
+/** Each metadata item's byte ranges in the file, from `iloc` (versions 0 to 2). */
+const itemRanges = (
+  bytes: Uint8Array,
+  iloc: Box,
+  items: Set<number>,
+  places: { mdats: Box[]; idat: Box | undefined },
+): [number, number][] => {
+  const end = iloc.start + iloc.size;
+  let at = iloc.start + iloc.header;
+  need(at, 6, end);
+  const version = bytes[at]!;
+  if (version > 2) throw new Unreadable('an iloc newer than version 2');
+  at += 4;
+  const offsetSize = bytes[at]! >> 4;
+  const lengthSize = bytes[at]! & 0x0f;
+  const baseSize = bytes[at + 1]! >> 4;
+  const indexSize = version >= 1 ? bytes[at + 1]! & 0x0f : 0;
+  for (const size of [offsetSize, lengthSize, baseSize, indexSize]) {
+    if (size !== 0 && size !== 4 && size !== 8) throw new Unreadable('an iloc field size');
+  }
+  at += 2;
+  const idSize = version < 2 ? 2 : 4;
+  need(at, idSize, end);
+  const count = version < 2 ? u16(bytes, at) : u32(bytes, at);
+  at += idSize;
+  // The fewest bytes an item takes: its id, method (v1+), data reference, base and extent count.
+  const itemBytes = idSize + (version >= 1 ? 2 : 0) + 2 + baseSize + 2;
+  if (count * itemBytes > end - at) throw new Unreadable('an item count past its iloc');
+  const extentBytes = indexSize + offsetSize + lengthSize;
+  const ranges: [number, number][] = [];
+  for (let i = 0; i < count; i += 1) {
+    need(at, itemBytes, end);
+    const id = version < 2 ? u16(bytes, at) : u32(bytes, at);
+    at += idSize;
+    const method = version >= 1 ? bytes[at + 1]! & 0x0f : 0;
+    if (version >= 1) at += 2;
+    at += 2; // data_reference_index
+    const base = sized(bytes, at, baseSize);
+    at += baseSize;
+    const extents = u16(bytes, at);
+    at += 2;
+    // Every extent is read from iloc's bytes: never more than fit, and never a loop that reads none.
+    if (extents * extentBytes > end - at || (extentBytes === 0 && extents > 1)) {
+      throw new Unreadable('an extent count past its iloc');
+    }
+    for (let e = 0; e < extents; e += 1) {
+      at += indexSize;
+      const offset = sized(bytes, at, offsetSize);
+      at += offsetSize;
+      const length = sized(bytes, at, lengthSize);
+      at += lengthSize;
+      if (!items.has(id)) continue;
+      if (method === 2) throw new Unreadable('metadata placed by another item');
+      // Length 0 is "to the end of the source": refused rather than guessed.
+      if (length === 0) throw new Unreadable('metadata to the end of its source');
+      let from: number;
+      let within: Box[];
+      if (method === 1) {
+        if (!places.idat) throw new Unreadable('metadata in an idat that is not there');
+        from = places.idat.start + places.idat.header + base + offset;
+        within = [places.idat];
+      } else if (method === 0) {
+        from = base + offset;
+        within = places.mdats;
+      } else {
+        throw new Unreadable('an unknown construction method');
+      }
+      // Only sample data is overwritten, never a box header or the image's own structure.
+      const inside = within.some(
+        (box) => from >= box.start + box.header && from + length <= box.start + box.size,
+      );
+      if (!inside) throw new Unreadable('metadata outside its data box');
+      ranges.push([from, from + length]);
+    }
+  }
+  return ranges;
+};
+
+/**
+ * A HEIC or HEIF still with its Exif and XMP bytes zeroed in place, or null when it cannot be read
+ * whole. The caller refuses an upload this answers null for.
+ */
+export const stripHeifMetadata = (input: Uint8Array): Uint8Array | null => {
+  try {
+    return stripHeif(input);
+  } catch (error) {
+    if (error instanceof Unreadable) return null;
+    throw error;
+  }
+};
+
+const stripHeif = (input: Uint8Array): Uint8Array => {
+  if (input.length > MAX_INPUT_BYTES) throw new Unreadable('larger than any stored upload');
+  const top = children(input, 0, input.length, true);
+  if (top[0]?.type !== 'ftyp') throw new Unreadable('no ftyp first');
+  const metas = top.filter((box) => box.type === 'meta');
+  if (metas.length !== 1) throw new Unreadable('not exactly one meta');
+  const meta = metas[0]!;
+  if (meta.size > MAX_MOOV_BYTES) throw new Unreadable('a meta larger than any image needs');
+  // meta is a full box: its children start after the version and flags.
+  const inside = children(input, meta.start + meta.header + 4, meta.start + meta.size);
+  const one = (type: string) => {
+    const found = inside.filter((box) => box.type === type);
+    if (found.length > 1) throw new Unreadable(`two ${type}`);
+    return found[0];
+  };
+  const iinf = one('iinf');
+  const iloc = one('iloc');
+  if (!iinf || !iloc) throw new Unreadable('a meta without iinf or iloc');
+  const places = { mdats: top.filter((box) => box.type === 'mdat'), idat: one('idat') };
+  const output = Uint8Array.from(input);
+  // Items do not share bytes: sorted, each must end before the next starts, so the bytes zeroed
+  // are never more than the file.
+  const ranges = itemRanges(input, iloc, metadataItems(input, iinf), places).sort(
+    (a, b) => a[0] - b[0],
+  );
+  for (const [i, [from, to]] of ranges.entries()) {
+    if (i > 0 && from < ranges[i - 1]![1]) throw new Unreadable('metadata extents that overlap');
+    output.fill(0, from, to);
+  }
+  for (const xml of inside.filter((box) => box.type === 'xml ')) {
+    output.fill(
+      0,
+      Math.min(xml.start + xml.header + 4, xml.start + xml.size),
+      xml.start + xml.size,
+    );
+  }
+  for (const uuid of top.filter((box) => box.type === 'uuid')) {
+    output.fill(
+      0,
+      Math.min(uuid.start + uuid.header + 16, uuid.start + uuid.size),
+      uuid.start + uuid.size,
+    );
+  }
+  return output;
+};
+
+/**
+ * The rendition without its metadata when its type carries it in boxes (MP4, QuickTime, M4A,
+ * HEIC, HEIF), the same bytes for any other type, or null when it cannot be read whole.
+ */
+export const stripByMime = (mime: string, bytes: Uint8Array): Uint8Array | null => {
+  if (CONTAINER_MIMES.has(mime)) return stripMp4Metadata(bytes);
+  if (HEIF_MIMES.has(mime)) return stripHeifMetadata(bytes);
+  return bytes;
+};

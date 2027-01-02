@@ -396,6 +396,8 @@ export const decisionReasons = pgTable(
     isPermanent: boolean('is_permanent').notNull().default(false),
     isActive: boolean('is_active').notNull().default(true),
     sort: smallint().notNull().default(0),
+    /** 0386 (P-1483, TRX-1258): the text a warning under this reason shows the member. */
+    memberWarningKey: text('member_warning_key'),
   },
   (t) => [primaryKey({ columns: [t.domain, t.code] })],
 );

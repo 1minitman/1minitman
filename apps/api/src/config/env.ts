@@ -270,7 +270,9 @@ const EnvSchema = z
       .refine((v) => v === '' || URL.canParse(v), { message: 'must be a URL' }),
     /**
      * The API's public origin as vendors call it (MOD-13-API-07, P-0586): Twilio signs the full
-     * URL of `/webhooks/twilio-sms`, so the check rebuilds it from this. Empty: that route is off.
+     * URL of `/webhooks/twilio-sms` and `/webhooks/twilio-status` (P-1490), so the check rebuilds it
+     * from this, and the API's Twilio sender names the latter as `StatusCallback`. Empty: both
+     * routes are off and no callback is asked for.
      */
     PUBLIC_API_URL: z
       .string()

@@ -8,5 +8,14 @@
   "sanction.harassment": "Your account is limited for harassing other members. You can appeal from your account.",
   "sanction.inappropriate_photos": "Your account is limited for inappropriate photos. You can appeal from your account.",
   "sanction.money_request": "Your account is limited for asking members for money. You can appeal from your account.",
-  "sanction.offline_behaviour": "Your account is limited after a report about a meet-up. You can appeal from your account."
+  "sanction.offline_behaviour": "Your account is limited after a report about a meet-up. You can appeal from your account.",
+  "sanction.warning.abuse_rule": "We’ve sent you a warning for breaking our community rules. Your account isn’t limited. You can appeal from your account.",
+  "sanction.warning.ban_evasion": "We’ve sent you a warning because this account may be linked to one that was banned. Your account isn’t limited. You can appeal from your account.",
+  "sanction.warning.chargeback": "We’ve sent you a warning after a payment was disputed. Your account isn’t limited. You can appeal from your account.",
+  "sanction.warning.contact_details": "We’ve sent you a warning for sharing contact details. Your account isn’t limited. You can appeal from your account.",
+  "sanction.warning.fake_identity": "We’ve sent you a warning because we couldn’t confirm it’s you. Your account isn’t limited. You can appeal from your account.",
+  "sanction.warning.harassment": "We’ve sent you a warning for harassing other members. Your account isn’t limited. You can appeal from your account.",
+  "sanction.warning.inappropriate_photos": "We’ve sent you a warning for inappropriate photos. Your account isn’t limited. You can appeal from your account.",
+  "sanction.warning.money_request": "We’ve sent you a warning for asking members for money. Your account isn’t limited. You can appeal from your account.",
+  "sanction.warning.offline_behaviour": "We’ve sent you a warning after a report about a meet-up. Your account isn’t limited. You can appeal from your account."
 }

@@ -215,6 +215,7 @@ import {
   registerAnnouncementExecutors,
   registerBroadcastExecutors,
   registerTemplateExecutors,
+  registerTwilioStatusWebhook,
 } from './modules/notifications';
 import { createLegalRepository, registerLegalExecutors } from './modules/legal-documents';
 import {
@@ -791,6 +792,8 @@ registerBillingWebhooks({ env, webhooks, logger });
 // otherwise 503 like every unconfigured vendor (P-1038), so nothing unsigned is ever taken. The
 // worker applies the stored replies.
 registerTwilioSmsWebhook({ env, webhooks, logger });
+// P-1490 (GAP-MOD18-12): Twilio's status callbacks for the codes it sends; 503 until configured.
+registerTwilioStatusWebhook({ env, webhooks, logger });
 
 // Admin access (MOD-01): the session cookie and pipeline (API-01, API-03) and sign-in (API-04).
 // Console export links (GAP-MOD01-05 (d)): signed in the `exports` bucket when storage is set.

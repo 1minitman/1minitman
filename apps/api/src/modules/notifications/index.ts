@@ -18,6 +18,14 @@ export {
   RESEND_TIMESTAMP_TOLERANCE_SECONDS,
 } from './infrastructure/resend-webhook';
 export { createTermiiWebhookVendor } from './infrastructure/termii-webhook';
+// P-1490 (GAP-MOD18-12): Twilio's status callbacks.
+export {
+  createTwilioStatusWebhookVendor,
+  registerTwilioStatusWebhook,
+  TWILIO_FINAL_STATUSES,
+  TWILIO_STATUS_WEBHOOK_PATH,
+  twilioStatusCallbackUrl,
+} from './infrastructure/twilio-status-webhook';
 // MOD-11-API-06: the A26 logs and e-mail suppressions.
 export { mountLogAdminRoutes, type LogAdminDeps } from './http/log-admin-routes';
 export { createDeliveryLogs, logWindow, type DeliveryLogs } from './infrastructure/delivery-logs';

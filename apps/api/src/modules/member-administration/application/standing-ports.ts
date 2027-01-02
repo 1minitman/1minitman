@@ -66,6 +66,8 @@ export interface WarningRow {
   id: string;
   created_at: string;
   message_key: string | null;
+  /** P-1483 (TRX-1258): the reason's own warning text (`member_warning_key`), when it has one. */
+  member_warning_key: string | null;
 }
 
 export interface StandingStore {
