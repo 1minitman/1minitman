@@ -21,6 +21,11 @@ export interface TwilioConfig {
   /** `TWILIO_AUTH_TOKEN`: the basic-auth password. Never logged. */
   authToken: string;
   sender: TwilioSender;
+  /**
+   * `StatusCallback` (P-1490, GAP-MOD18-12): the API's `/webhooks/twilio-status`, where Twilio
+   * reports whether each message was delivered. Absent: no callback is asked for.
+   */
+  statusCallbackUrl?: string;
   /** Tests only: where the REST API is. */
   baseUrl?: string;
   /** The timeout of one call, or a reader of `vendors.default.timeout_ms` (P-1005). */
@@ -56,6 +61,14 @@ const checkConfig = (config: TwilioConfig) => {
   } else if (!E164.test(config.sender.fromNumber)) {
     throw new Error('TWILIO_FROM_NUMBER must be in E.164 form');
   }
+  if (config.statusCallbackUrl !== undefined) {
+    const protocol = URL.canParse(config.statusCallbackUrl)
+      ? new URL(config.statusCallbackUrl).protocol
+      : '';
+    if (protocol !== 'https:' && protocol !== 'http:') {
+      throw new Error('the Twilio status callback must be an http(s) URL');
+    }
+  }
 };
 
 /** `SmsSender` on Twilio's `POST /2010-04-01/Accounts/{AccountSid}/Messages.json`. */
@@ -67,6 +80,8 @@ export const createTwilioSmsSender = (config: TwilioConfig): SmsSender => {
     'messagingServiceSid' in config.sender
       ? { MessagingServiceSid: config.sender.messagingServiceSid }
       : { From: config.sender.fromNumber };
+  const callback: Record<string, string> =
+    config.statusCallbackUrl === undefined ? {} : { StatusCallback: config.statusCallbackUrl };
   return {
     provider: TWILIO_PROVIDER,
     send: async (message, options = {}) => {
@@ -75,7 +90,7 @@ export const createTwilioSmsSender = (config: TwilioConfig): SmsSender => {
         provider: TWILIO_PROVIDER,
         url,
         headers: { authorization },
-        body: { To: message.to, Body: message.body, ...from },
+        body: { To: message.to, Body: message.body, ...from, ...callback },
         timeoutMs: await sendTimeoutOf(config.timeoutMs),
         signal: options.signal,
         fetch: config.fetch,

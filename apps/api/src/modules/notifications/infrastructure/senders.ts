@@ -13,6 +13,7 @@ import {
   type EmailSender,
   type SmsSender,
 } from '@1minitman/messaging';
+import { twilioStatusCallbackUrl } from './twilio-status-webhook';
 
 /** The settings of the two senders, as `.env.example` names them. */
 export interface SenderEnv {
@@ -29,7 +30,18 @@ export interface SenderEnv {
   TWILIO_MESSAGING_SERVICE_SID: string;
   /** A plain number for Twilio's default or trial sender; never in production. */
   TWILIO_FROM_NUMBER: string;
+  /** The API's public origin: with it, each Twilio send asks for a status callback (P-1490). */
+  PUBLIC_API_URL?: string;
 }
+
+/**
+ * P-1490 (GAP-MOD18-12): the `StatusCallback` a Twilio send asks for, the API's
+ * `/webhooks/twilio-status`; none without a public URL.
+ */
+export const twilioStatusCallbackOf = (env: Pick<SenderEnv, 'PUBLIC_API_URL'>) =>
+  env.PUBLIC_API_URL && URL.canParse(env.PUBLIC_API_URL)
+    ? { statusCallbackUrl: twilioStatusCallbackUrl(env.PUBLIC_API_URL) }
+    : {};
 
 const missing = (settings: Record<string, string>) =>
   Object.entries(settings)
@@ -130,6 +142,7 @@ const smsSenderFromEnv = (
         accountSid: env.TWILIO_ACCOUNT_SID,
         authToken: env.TWILIO_AUTH_TOKEN,
         sender: service.length > 0 ? { messagingServiceSid: service } : { fromNumber: number },
+        ...twilioStatusCallbackOf(env),
         ...timeout,
       });
     }

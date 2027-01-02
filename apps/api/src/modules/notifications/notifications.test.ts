@@ -18,6 +18,7 @@ import {
   createTestNotifications,
   type NotificationsEnv,
 } from './index';
+import { twilioStatusCallbackOf } from './infrastructure/senders';
 
 // Synthetic secrets, made for this file: they sign nothing real.
 const RESEND_KEY = Buffer.from('resend-webhook-test-key-000000000');
@@ -353,6 +354,21 @@ describe('createNotifications()', () => {
         smsFor({ APP_ENV: 'production', ...twilio, TWILIO_MESSAGING_SERVICE_SID: SERVICE })
           .provider,
       ).toBe('twilio');
+    });
+
+    test('P-1490: with the public URL a Twilio send asks for a status callback there; without it, none', () => {
+      expect(twilioStatusCallbackOf({ PUBLIC_API_URL: 'https://api.example.test/' })).toEqual({
+        statusCallbackUrl: 'https://api.example.test/webhooks/twilio-status',
+      });
+      for (const PUBLIC_API_URL of [undefined, '', 'not a url']) {
+        expect(twilioStatusCallbackOf({ PUBLIC_API_URL })).toEqual({});
+      }
+      const sms = smsFor({
+        ...twilio,
+        TWILIO_MESSAGING_SERVICE_SID: SERVICE,
+        PUBLIC_API_URL: 'https://api.example.test',
+      });
+      expect(sms.provider).toBe('twilio');
     });
 
     test('outside production a plain number (default or trial sender) will do', () => {

@@ -1,7 +1,8 @@
-import { createHmac } from 'node:crypto';
 import type { Logger } from '../../../platform/logger';
 import {
   constantTimeEqual,
+  twilioFormOf as formOf,
+  twilioSignature,
   unconfiguredVendor,
   type WebhookIntake,
   type WebhookVendor,
@@ -39,16 +40,8 @@ export const classifyReply = (body: string): TrustedReply => {
 const E164 = /^\+[1-9][0-9]{6,14}$/;
 const MESSAGE_SID = /^(SM|MM)[0-9a-f]{32}$/;
 
-const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-
-/** Twilio's signature of a form post: the URL, then each field sorted by name as name + value. */
-export const twilioSignature = (authToken: string, url: string, form: URLSearchParams): string => {
-  const fields = [...form.entries()].sort(([a, x], [b, y]) => byCode(a, b) || byCode(x, y));
-  const data = fields.reduce((acc, [name, value]) => acc + name + value, url);
-  return createHmac('sha1', authToken).update(Buffer.from(data, 'utf8')).digest('base64');
-};
-
-const formOf = (rawBody: Uint8Array) => new URLSearchParams(new TextDecoder().decode(rawBody));
+/** Twilio's signature, shared with `/webhooks/twilio-status` (P-1490): see `platform/webhooks`. */
+export { twilioSignature };
 
 export interface TwilioSmsWebhookOptions {
   /** `TWILIO_AUTH_TOKEN`. */

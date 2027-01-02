@@ -92,6 +92,21 @@ describe('Twilio SmsSender', () => {
     expect(seen[0]?.form).toEqual({ To: MESSAGE.to, Body: MESSAGE.body, From: '+15005550006' });
   });
 
+  test('P-1490: with a status callback URL each send asks Twilio to report its delivery there', async () => {
+    const { fetcher, seen } = mockFetch(accepted);
+    const callback = 'https://api.example.test/webhooks/twilio-status';
+    await sender(fetcher, { statusCallbackUrl: callback }).send(MESSAGE);
+    expect(seen[0]?.form).toEqual({
+      To: MESSAGE.to,
+      Body: MESSAGE.body,
+      MessagingServiceSid: SERVICE,
+      StatusCallback: callback,
+    });
+    for (const bad of ['not a url', 'ftp://api.example.test/x', '']) {
+      expect(() => sender(fetcher, { statusCallbackUrl: bad })).toThrow(/status callback/);
+    }
+  });
+
   test('a base URL for tests, trailing slashes trimmed', async () => {
     const { fetcher, seen } = mockFetch(accepted);
     await sender(fetcher, { baseUrl: 'http://twilio.test//' }).send(MESSAGE);

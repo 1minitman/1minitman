@@ -370,7 +370,12 @@ describe.skipIf(!databaseTestsReady)('the trusted-contact sender', () => {
     const job = createNotificationsDeliver({
       // This message alone, and no other suite's notification, broadcast or Resend event (P-1461):
       // older due messages of another suite would use up the run first.
-      only: { broadcastIds: [], resendEventIds: [], trustedMessageIds: [id] },
+      only: {
+        broadcastIds: [],
+        resendEventIds: [],
+        trustedMessageIds: [id],
+        twilioStatusEventIds: [],
+      },
       settings: () => ({
         onlyNotificationIds: [],
         sender: createRecordingSenders().email,
