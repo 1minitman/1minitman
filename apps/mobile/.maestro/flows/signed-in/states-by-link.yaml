@@ -51,6 +51,21 @@ tags:
     visible:
       id: 'bl4.cancelled'
     timeout: 15000
+# P-1436: D2's Invisible comes with Gold; the fixture member is Premium, so the lock offers "Get
+# Gold", which opens D15 with Gold picked.
+- openLink: oneminitman://status
+- extendedWaitUntil:
+    visible:
+      id: 'status.invisible.upsell'
+    timeout: 15000
+- tapOn:
+    id: 'status.invisible.upsell'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D15'
+    timeout: 15000
+- assertVisible:
+    id: 'd15.plan.gold'
 - openLink: oneminitman://upgrade/plans?plan=gold
 - extendedWaitUntil:
     visible:

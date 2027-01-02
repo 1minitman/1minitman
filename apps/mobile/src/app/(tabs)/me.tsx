@@ -15,6 +15,7 @@ import { FRESH_ME_MS, ME_KEY, SETTINGS_KEY, settingsCalls } from '@/lib/settings
 import { RING_COLOUR, TierAvatar } from '@/components/profile/tier-avatar';
 import { useFocusOnMount } from '@/lib/a11y-focus';
 import { useLoadState } from '@/lib/load-state';
+import { UpsellButton } from '@/components/upsell/upsell-button';
 
 const AVATAR = 112;
 
@@ -23,7 +24,7 @@ const AVATAR = 112;
  * name, and profile strength with what is missing, from `GET /v1/me`. The gear opens D17
  * Settings. Loading shows a skeleton, a failed read says so with a retry, and offline shows the
  * cached profile. Edit profile opens PM1 (P-0664). A paid member's plan entry opens BL1 (P-1190,
- * GAP-MOD04-45); a free member's D15 entry waits for D15 (MOD-10-MOB-01). Hidden for now:
+ * GAP-MOD04-45); a free member's entry opens D15, "See plans" (P-1436). Hidden for now:
  * "Preview as others" (no self-preview endpoint, GAP-MOD04-44). The photo is a `RemoteImage` (expo-image, P-1044), whose cache
  * the app can empty.
  */
@@ -134,7 +135,10 @@ export default function MyProfile() {
               testID="me.plan"
               onPress={() => router.push('/billing')}
             />
-          ) : null}
+          ) : (
+            // P-1436 (GAP-MOD04-45): a free member's entry to the plans (D15).
+            <UpsellButton upsell="D15" variant="ghost" testID="me.plans" />
+          )}
         </View>
 
         {profile ? (

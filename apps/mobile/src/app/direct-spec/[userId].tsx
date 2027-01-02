@@ -18,6 +18,8 @@ import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { NOTE_MAX_DEFAULT, NoteMaxSchema, perWeek, requestsCalls } from '@/lib/requests';
 import { KeyboardSafe } from '@/components/keyboard-safe';
 import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
+import { UpsellButton } from '@/components/upsell/upsell-button';
+import { planUpsell } from '@/lib/upsell';
 
 const length = (text: string) => Array.from(text.trim()).length;
 
@@ -27,7 +29,7 @@ type Stop =
   | { kind: 'quota'; used: number | null; limit: number | null }
   | { kind: 'exists' }
   | { kind: 'unavailable' }
-  | { kind: 'notGold' };
+  | { kind: 'notGold'; upsell: string | null };
 
 /**
  * D11 Direct Spec (MOD-08-MOB-06, P-0815): a note of at most `direct_spec.note_max` characters to a
@@ -37,7 +39,7 @@ type Stop =
  * sent (always "pending" to the sender, even when it landed in their Filtered list, P-0782); the
  * week's Direct Specs used (402, with its figures); already talking (409); not available (404, which
  * never says why); a refused note keeps its text and says why (422). Without Gold it says Direct
- * Specs come with Gold, with no upgrade button (D15 is not built, GAP-MOD07-37). A reply to a
+ * Specs come with Gold, with "Get Gold" to D15 (P-1436). A reply to a
  * prompt waits for the answer's id (GAP-MOD08-66, P-0840); "Opening soon" for a country not open
  * yet has no signal (GAP-MOD08-65). A note the client rule pack refuses says so as it is typed
  * and cannot be sent (GAP-MOD09-12, P-1194): contact details in their own words, anything else as
@@ -103,7 +105,7 @@ export default function DirectSpecScreen() {
         setStop({ kind: 'quota', used: error.used, limit: error.limit });
       else if (error.reason === 'conversation_exists') setStop({ kind: 'exists' });
       else if (error.reason === 'not_found') setStop({ kind: 'unavailable' });
-      else if (error.reason === 'entitlement') setStop({ kind: 'notGold' });
+      else if (error.reason === 'entitlement') setStop({ kind: 'notGold', upsell: error.upsell });
       else {
         // The same note again keeps its key; an edited note is a new Direct Spec. A 422 on the
         // note says what is wrong with it (P-1012, X2).
@@ -148,12 +150,13 @@ export default function DirectSpecScreen() {
       </Text>,
     );
 
-  const ended = (testID: string, text: string, toChats = false) =>
+  const ended = (testID: string, text: string, toChats = false, upsell: string | null = null) =>
     frame(
       <View className="gap-3">
         <Text accessibilityLiveRegion="polite" testID={testID}>
           {text}
         </Text>
+        <UpsellButton upsell={upsell} variant="primary" testID="d11.upsell" />
         {toChats ? (
           <Button
             label={t('intro.toChats')}
@@ -185,7 +188,11 @@ export default function DirectSpecScreen() {
     return ended('d11.exists', fillMessage(t('d11.exists'), { name }), true);
   }
   if (stop?.kind === 'unavailable') return ended('d11.unavailable', t('d11.unavailable'));
-  if (stop?.kind === 'notGold' || week === null) return ended('d11.notGold', t('d11.notGold'));
+  if (stop?.kind === 'notGold' || week === null) {
+    // P-1436: the refusal's upsell, or Gold's when the member's plan shows none this week.
+    const upsell = stop?.kind === 'notGold' ? stop.upsell : planUpsell('gold');
+    return ended('d11.notGold', t('d11.notGold'), false, upsell);
+  }
 
   return frame(
     <>

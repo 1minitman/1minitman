@@ -13,11 +13,12 @@ import { useIsOnline } from '@/lib/network';
 import { REQUESTS_KEY, daysLeft, requestsCalls, type InboxRequest } from '@/lib/requests';
 import { RemoteImage } from '@/components/remote-image';
 import { avatarOf } from '@/lib/photo';
+import { UpsellButton } from '@/components/upsell/upsell-button';
 
 /**
  * Accept and Decline for one request (H7 and H8). Accept opens the conversation (D9), or first shows
- * the fair-use notice; at the open-conversations limit, or without `chat.full`, it says why (D15 is
- * not built, GAP-MOD07-37). Decline asks first and closes it for both. A request already answered
+ * the fair-use notice; at the open-conversations limit, or without `chat.full`, it says why, with
+ * the refusal's upsell to D15 (P-1436). Decline asks first and closes it for both. A request already answered
  * (409 `not_pending`) or gone (404, P-1013 M15) reads the lists again. Never queued: offline both
  * are off. Each answer carries one `Idempotency-Key` (P-1168), kept when the member tries again, so
  * an answer that landed while its reply was lost comes back as it was, not as `not_pending`.
@@ -27,7 +28,9 @@ export const useAnswerRequest = () => {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
-  const [failed, setFailed] = useState<{ id: string; text: string } | null>(null);
+  const [failed, setFailed] = useState<{ id: string; text: string; upsell: string | null } | null>(
+    null,
+  );
   const [notice, setNotice] = useState<{ id: string; conversationId: string } | null>(null);
   const keyed = useKeyedAction();
 
@@ -49,6 +52,8 @@ export const useAnswerRequest = () => {
       setFailed({
         id: request.id,
         text: error.reason === 'not_pending' ? t('requests.answered') : errorText(t, error),
+        // P-1436: at the limit or without `chat.full`, the refusal names its upsell.
+        upsell: error.upsell,
       });
     } finally {
       setBusy(null);
@@ -165,7 +170,10 @@ export const RequestCard = ({
         </View>
       )}
       {answer.failed?.id === request.id ? (
-        <ErrorText testID={`requests.failed.${request.id}`}>{answer.failed.text}</ErrorText>
+        <>
+          <ErrorText testID={`requests.failed.${request.id}`}>{answer.failed.text}</ErrorText>
+          <UpsellButton upsell={answer.failed.upsell} testID={`requests.upsell.${request.id}`} />
+        </>
       ) : null}
     </View>
   );

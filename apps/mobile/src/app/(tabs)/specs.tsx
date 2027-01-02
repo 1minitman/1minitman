@@ -34,6 +34,7 @@ import { useFocusOnMount } from '@/lib/a11y-focus';
 import { useDataSaver } from '@/lib/data-saver';
 import { prefetchPhotos } from '@/lib/image-cache';
 import { useLoadState } from '@/lib/load-state';
+import { UpsellButton } from '@/components/upsell/upsell-button';
 
 /** Fetch the next page when this many cards are left (10 are served a page, rule 13). */
 const PREFETCH_AT = 3;
@@ -52,8 +53,8 @@ type Notice = { kind: 'undo'; card: SpecCard; until: string } | { kind: 'queued'
  * reaction is kept in the outbox under its client id and sent once the connection is back
  * (exactly once: the server's replay check). States: loading, the empty deck (ES1, with the
  * filters it names), the scarcity card, International opening soon, the daily cap (AS6, by
- * role), a locked tab, an error. An upsell's target that is not built has no button; its copy
- * stays (GAP-MOD07-37). A match opens D5 (P-0677). A next page that fails is asked for again
+ * role), a locked tab, an error. The cap and a locked tab offer the refusal's upsell (D15 with its
+ * plan, P-1436); B0's has no button until B0 exists. A match opens D5 (P-0677). A next page that fails is asked for again
  * with the next reaction; with no card left it shows the error with Try again, not ES1.
  */
 export default function SpecsScreen() {
@@ -92,6 +93,8 @@ export default function SpecsScreen() {
   const [failure, setFailure] = useState<string | null>(null);
   // The cap applies to the page it was met on: a fresh page (tomorrow, another tab) clears it.
   const [cappedOn, setCappedOn] = useState<Deck | null>(null);
+  // P-1436: the cap's refusal names its upsell (D15 Premium for a verified Free member, B0 below).
+  const [cappedUpsell, setCappedUpsell] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // P-1249: the room the deck body has, and the reaction bar's height (both measured).
   const [deckRoom, setDeckRoom] = useState<number | null>(null);
@@ -193,8 +196,10 @@ export default function SpecsScreen() {
       }
     } catch (thrown) {
       const error = toAppError(thrown);
-      if (error.reason === 'quota_exhausted') setCappedOn(base);
-      else {
+      if (error.reason === 'quota_exhausted') {
+        setCappedOn(base);
+        setCappedUpsell(error.upsell);
+      } else {
         // P-1013 (TRX-789) M14: a person who is gone (404) or blocked (403 `blocked`) can never be
         // reacted to; their card leaves the deck so it is not stuck on it.
         if (error.status === 404 || error.reason === 'blocked') {
@@ -247,7 +252,12 @@ export default function SpecsScreen() {
         <View className="gap-2" testID="deck.capped">
           <Text variant="h3">{t('deck.capped.title')}</Text>
           <Text muted>{t('deck.capped.body')}</Text>
-          {/* The plan's upsell CTAs (B0, D15) wait for those screens (GAP-MOD07-37); D7 is built. */}
+          {/* P-1436: the refusal's upsell (D15 with its plan; none for B0 until it exists). */}
+          <UpsellButton
+            upsell={error?.reason === 'quota_exhausted' ? error.upsell : cappedUpsell}
+            variant="primary"
+            testID="deck.capped.upsell"
+          />
           <Button
             label={t('deck.capped.likes')}
             variant="secondary"
@@ -261,6 +271,7 @@ export default function SpecsScreen() {
       return (
         <View className="gap-2" testID="deck.locked">
           <Text variant="h3">{t(`deck.locked.${tab}`)}</Text>
+          <UpsellButton upsell={error.upsell} testID="deck.locked.upsell" />
         </View>
       );
     }

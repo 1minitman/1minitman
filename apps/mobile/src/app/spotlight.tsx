@@ -12,12 +12,13 @@ import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { SPOTLIGHT_KEY, spotlightCalls, turnState, type SpotlightView } from '@/lib/spotlight';
 import { useFlag } from '@/stores/flags';
+import { UpsellButton } from '@/components/upsell/upsell-button';
 
 /**
  * MF6 Spotlight (MOD-07-MOB-09, P-0910), from ES2 while `spotlight.enabled` is on. Live now, with
  * the turn's views, likes and somewhats; the next turn scheduled (no time: the owner has not set
  * when turns run, GAP-MOD07-05, GAP-MOD07-29); or none planned yet. Free and Black Badge see that
- * Spotlight comes with Premium and Gold, with no button while D15 is not built (GAP-MOD07-37).
+ * Spotlight comes with Premium and Gold: the refusal's upsell opens D15 (P-1436); B0's has none yet.
  * "Don't put me in Spotlight" saves at once (`PUT /v1/me/spotlight`) and goes back on a failure.
  */
 export default function Spotlight() {
@@ -59,9 +60,16 @@ export default function Spotlight() {
     }
     if (view.isPending) return <Skeleton className="h-24 w-full rounded" />;
     if (view.error) {
-      const reason = toAppError(view.error).reason;
+      const refusal = toAppError(view.error);
+      const reason = refusal.reason;
       if (reason === 'entitlement') {
-        return <Text testID="mf6.upsell">{t('spotlight.paidOnly')}</Text>;
+        return (
+          <View className="gap-3">
+            <Text testID="mf6.upsell">{t('spotlight.paidOnly')}</Text>
+            {/* P-1436: the refusal's upsell (Premium for a verified Free member; B0 none yet). */}
+            <UpsellButton upsell={refusal.upsell} testID="mf6.upsell.button" />
+          </View>
+        );
       }
       return (
         <View className="gap-2">

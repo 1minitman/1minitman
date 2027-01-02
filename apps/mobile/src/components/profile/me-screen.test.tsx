@@ -167,11 +167,13 @@ describe('D14 My profile', () => {
     expect(mockRouter.push).toHaveBeenLastCalledWith('/billing');
   });
 
-  it('P-1190: a free member has no BL1 entry (D15 is not built)', async () => {
+  it('a free member has no BL1 entry; "See plans" opens D15 (P-1190, P-1436)', async () => {
     calls.me.mockResolvedValue({ ...ME, role: 'BASIC', plan: 'free', is_verified: false });
     await withQueries();
     await screen.findByText('Basic');
     expect(screen.queryByTestId('me.plan')).toBeNull();
+    await fireEvent.press(screen.getByTestId('me.plans'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/upgrade/plans');
   });
 
   it('the gear opens Settings while the profile is still loading', async () => {
