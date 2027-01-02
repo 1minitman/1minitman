@@ -1,0 +1,18 @@
+{
+  "ageCheck.title": "Confirm your age",
+  "ageCheck.why": "We need to check that you're 18 or older. Send a clear photo of an ID that shows your date of birth.",
+  "ageCheck.due": "Please send it by {date}.",
+  "ageCheck.handling": "We use your ID only to check your age, then delete it under our retention rules.",
+  "ageCheck.camera": "Take a photo",
+  "ageCheck.library": "Choose a photo",
+  "ageCheck.sending": "Sending your ID…",
+  "ageCheck.sent": "We're checking your ID. We'll let you know.",
+  "ageCheck.passed": "Your age is confirmed. Thank you.",
+  "ageCheck.failed": "We couldn't confirm your age from that ID. Contact us from Help.",
+  "ageCheck.expired": "This age check has closed. Contact us from Help.",
+  "ageCheck.unavailable": "Sending an ID isn't available right now. Try again later.",
+  "ageCheck.notReady": "Your photo is still being processed. Try again in a moment.",
+  "ageCheck.row": "Verify your age",
+  "ageCheck.banner": "We need to check your age. Tap to send your ID.",
+  "ageCheck.cancel": "Cancel"
+}

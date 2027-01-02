@@ -131,6 +131,15 @@ export default function Restricted() {
                   ) : null}
                 </>
               )}
+              {data.age_check?.status === 'open' && !data.age_check.submitted_at ? (
+                // P-1438: the age check's ID, while one is asked for and none is sent.
+                <Button
+                  label={t('ageCheck.row')}
+                  variant="secondary"
+                  onPress={() => router.push('/account/age-check')}
+                  testID="as1.ageCheck"
+                />
+              ) : null}
               <View className={warningOnly ? 'mt-4' : ''}>
                 <WarningList
                   warnings={warnings}
