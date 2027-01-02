@@ -15,7 +15,13 @@ const HOSTED_URL = 'postgres://owner:secret@ep-example-123456.eu-central-1.aws.n
 
 describe('the placeholders', () => {
   test('Terms, Privacy and Guidelines, each marked placeholder in title, short version and body', () => {
-    expect(LEGAL_DRAFTS.map((doc) => doc.kind)).toEqual(['terms', 'privacy', 'guidelines']);
+    expect(LEGAL_DRAFTS.map((doc) => doc.kind)).toEqual([
+      'terms',
+      'privacy',
+      'guidelines',
+      // P-1492: B3's notice.
+      'biometric_notice',
+    ]);
     for (const doc of LEGAL_DRAFTS) {
       expect(doc.title).toContain(PLACEHOLDER_MARK);
       expect(doc.shortVersionMd).toContain(PLACEHOLDER_MARK);
@@ -95,11 +101,11 @@ const rolledBack = async (run: (tx: postgres.TransactionSql) => Promise<void>) =
 };
 
 describe.skipIf(!ready)('seedLegalDrafts on PostgreSQL', () => {
-  test('adds the three drafts once: English, 0.9, status draft, no counsel reference', async () => {
+  test('adds the four drafts once: English, 0.9, status draft, no counsel reference', async () => {
     await rolledBack(async (tx) => {
       await tx`DELETE FROM legal_documents WHERE version = ${LEGAL_DRAFT_VERSION} AND locale = 'en'
-               AND kind IN ('terms', 'privacy', 'guidelines')`;
-      expect(await seedLegalDrafts(tx)).toBe(3);
+               AND kind IN ('terms', 'privacy', 'guidelines', 'biometric_notice')`;
+      expect(await seedLegalDrafts(tx)).toBe(4);
       expect(await seedLegalDrafts(tx)).toBe(0);
       const rows = await tx<
         {
@@ -111,6 +117,7 @@ describe.skipIf(!ready)('seedLegalDrafts on PostgreSQL', () => {
       >`SELECT kind, status, counsel_review_ref, published_at FROM legal_documents
         WHERE version = ${LEGAL_DRAFT_VERSION} AND locale = 'en' ORDER BY kind::text`;
       expect([...rows]).toEqual([
+        { kind: 'biometric_notice', status: 'draft', counsel_review_ref: null, published_at: null },
         { kind: 'guidelines', status: 'draft', counsel_review_ref: null, published_at: null },
         { kind: 'privacy', status: 'draft', counsel_review_ref: null, published_at: null },
         { kind: 'terms', status: 'draft', counsel_review_ref: null, published_at: null },

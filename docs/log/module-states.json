@@ -151,7 +151,7 @@
     "plan": "execution/1MM-EXE-MOD-19-HARDENING-AND-LAUNCH.md",
     "state": "Not started",
     "since": "24 Nov 2026",
-    "openGaps": 5,
+    "openGaps": 4,
     "lastEntryBefore": "P-0005"
   }
 }

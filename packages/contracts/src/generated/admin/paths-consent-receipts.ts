@@ -22,6 +22,8 @@ export interface paths {
                 query?: {
                     limit?: number;
                     cursor?: string;
+                    /** @description P-1494 (TRX-1269): one receipt by its exact id, as a visitor quotes it from the `mm_consent` cookie; a page of 0 or 1 rows. The other filters still apply. */
+                    receipt_id?: string;
                     policy_version?: string;
                     gpc?: "true" | "false";
                     locale?: "en" | "pcm" | "fr";

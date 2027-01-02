@@ -171,4 +171,27 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)('consent receipts on Postg
     expect(second.items.map((x) => x.receipt_id)).toEqual([ids[0]!]);
     expect(second.next_cursor).toBeNull();
   });
+
+  test('P-1494: one receipt by its exact id, 0 or 1 rows; the other filters still apply', async () => {
+    const reads = createAdminConsentReceiptReads(admin);
+    const quoted = receipt({ policyVersion: OLDER, gpc: true, locale: 'pcm' });
+    const other = receipt({ policyVersion: OLDER, locale: 'pcm' });
+    await store().record(quoted);
+    await store().record(other);
+    type Page = { items: { receipt_id: string; gpc: boolean }[]; next_cursor: string | null };
+    const found = (await reads.list({ limit: 10, receiptId: quoted.receiptId })) as Page;
+    expect(found.items.map((x) => x.receipt_id)).toEqual([quoted.receiptId]);
+    expect(found.items[0]!.gpc).toBe(true);
+    expect(found.next_cursor).toBeNull();
+    const none = (await reads.list({ limit: 10, receiptId: crypto.randomUUID() })) as Page;
+    expect(none.items).toEqual([]);
+    expect(none.next_cursor).toBeNull();
+    // With a filter it does not meet: nothing.
+    const clash = (await reads.list({
+      limit: 10,
+      receiptId: quoted.receiptId,
+      gpc: false,
+    })) as Page;
+    expect(clash.items).toEqual([]);
+  });
 });

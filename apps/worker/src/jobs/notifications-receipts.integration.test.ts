@@ -305,7 +305,12 @@ describe.skipIf(!ready)('notifications.deliver: push receipts', () => {
       return createNotificationsDeliver({
         // No notification, broadcast, Resend event or trusted message of another suite's: the
         // queue is empty at once, so the receipts are read (P-1461).
-        only: { broadcastIds: [], resendEventIds: [], trustedMessageIds: [] },
+        only: {
+          broadcastIds: [],
+          resendEventIds: [],
+          trustedMessageIds: [],
+          twilioStatusEventIds: [],
+        },
         settings: () => {
           const recording = createRecordingSenders();
           return {
