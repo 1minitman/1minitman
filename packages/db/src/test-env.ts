@@ -119,6 +119,69 @@ export const withSharedTablesLock = async <T>(run: () => Promise<T>, url?: strin
   }
 };
 
+/**
+ * P-1469 (TRX-1244): the site queue. The worker's `queueSiteRun` adds a site-wide run only when no
+ * run is queued anywhere in `cms_publish_runs`, so a test of it reads the whole table. A test that
+ * writes queued runs, or checks its own, holds this lock `shared`: such tests run together. A test
+ * that reads or clears every queued run holds it `exclusive`: no other suite's queued run comes or
+ * goes meanwhile. It is taken outside the shared-tables lock, never inside it.
+ */
+export const SITE_QUEUE_TEST_LOCK = 4_710_002;
+
+export type SiteQueueLockMode = 'shared' | 'exclusive';
+
+/**
+ * Takes advisory lock `key` in `mode` on a connection of its own; the returned function releases
+ * it. Shared holders run together; an exclusive one waits for them and they for it.
+ */
+export const acquireAdvisoryTestLock = async (
+  key: number,
+  mode: SiteQueueLockMode,
+  url: string | undefined = process.env.WORKER_DATABASE_URL,
+): Promise<() => Promise<void>> => {
+  const { default: postgres } = await import('postgres');
+  const lock = postgres(url ?? '', { max: 1, onnotice: () => {} });
+  if (mode === 'shared') await lock`SELECT pg_advisory_lock_shared(${key})`;
+  else await lock`SELECT pg_advisory_lock(${key})`;
+  return async () => {
+    if (mode === 'shared') await lock`SELECT pg_advisory_unlock_shared(${key})`;
+    else await lock`SELECT pg_advisory_unlock(${key})`;
+    await lock.end();
+  };
+};
+
+/** Takes the site-queue lock on a connection of its own; the returned function releases it. */
+export const acquireSiteQueueLock = (mode: SiteQueueLockMode, url?: string) =>
+  acquireAdvisoryTestLock(SITE_QUEUE_TEST_LOCK, mode, url);
+
+/** Runs `run` while holding the site-queue lock in `mode`. */
+export const withSiteQueueLock = async <T>(
+  mode: SiteQueueLockMode,
+  run: () => Promise<T>,
+  url?: string,
+): Promise<T> => {
+  const release = await acquireSiteQueueLock(mode, url);
+  try {
+    return await run();
+  } finally {
+    await release();
+  }
+};
+
+/**
+ * A test body that holds the site-queue lock from set-up to its last check:
+ * `test('…', lockingSiteQueue('shared', async () => { … }), SITE_QUEUE_WAIT_MS)`. The test stays
+ * a plain `test(` with its title in the file, as the gate checks that cite tests as proofs need.
+ */
+export const lockingSiteQueue =
+  (mode: SiteQueueLockMode, body: () => Promise<unknown>, url?: string) =>
+  async (): Promise<void> => {
+    await withSiteQueueLock(mode, body, url);
+  };
+
+/** How long a test may wait for the site-queue lock (as the shared-tables lock's 120 s). */
+export const SITE_QUEUE_WAIT_MS = 120_000;
+
 // The EXPLAIN checks for hot queries (MOD-00-OPS-05) are test support too: one entry,
 // `@1minitman/db/test-support`, for everything tests import from this package.
 /**

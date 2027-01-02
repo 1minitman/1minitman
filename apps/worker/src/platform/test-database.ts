@@ -1,7 +1,13 @@
 // Connection settings for the worker's database tests (1MM-STD-01 section 3.2). Away from CI a
 // file skips itself when a URL is missing; in CI a missing URL fails the file instead, so the
 // database tests can never be skipped silently (GAP-STD01-09).
-import { TEST_JOB_PREFIX, withSharedTablesLock } from '@1minitman/db/test-support';
+import {
+  lockingSiteQueue as lockingSiteQueueAt,
+  SITE_QUEUE_WAIT_MS,
+  type SiteQueueLockMode,
+  TEST_JOB_PREFIX,
+  withSharedTablesLock,
+} from '@1minitman/db/test-support';
 const ci = !['', 'false', '0'].includes(process.env.CI?.trim().toLowerCase() ?? '');
 
 export const workerUrl = process.env.WORKER_DATABASE_URL;
@@ -62,3 +68,13 @@ export const locked = <T>(run: () => Promise<T>): Promise<T> =>
 export const locking = (body: () => Promise<unknown>) => async (): Promise<void> => {
   await locked(body);
 };
+
+/**
+ * P-1469 (TRX-1244): a test body that holds the site-queue lock, `shared` for a test that writes or
+ * checks queued publish runs of its own, `exclusive` for one that reads or clears every queued run:
+ * `test('…', lockingSiteQueue('shared', async () => { … }), SITE_QUEUE_WAIT_MS)`. Taken outside
+ * the shared-tables lock (`locked`), never inside it.
+ */
+export const lockingSiteQueue = (mode: SiteQueueLockMode, body: () => Promise<unknown>) =>
+  lockingSiteQueueAt(mode, body, workerUrl);
+export { SITE_QUEUE_WAIT_MS };

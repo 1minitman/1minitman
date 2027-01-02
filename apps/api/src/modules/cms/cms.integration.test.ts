@@ -8,7 +8,12 @@ import {
   adminUserRoles,
   adminUsers,
 } from '@1minitman/db/schema';
-import { withRemoteConfigForTest, withSharedTablesLock } from '@1minitman/db/test-support';
+import {
+  withRemoteConfigForTest,
+  withSharedTablesLock,
+  lockingSiteQueue,
+  SITE_QUEUE_WAIT_MS,
+} from '@1minitman/db/test-support';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
@@ -215,41 +220,48 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
     return json(res);
   };
 
-  test('rules 1 and 2: draft → review → approved → published; a later edit is a new draft and the snapshot keeps serving', async () => {
-    const published = await publishedPage();
-    expect(published).toMatchObject({ status: 'published', version: 2 });
-    const live = String(published.live_revision_id);
-    const [snapshot] = await database.db.execute<{ data: Json }>(sql`
+  test(
+    'rules 1 and 2: draft → review → approved → published; a later edit is a new draft and the snapshot keeps serving',
+    lockingSiteQueue('shared', async () => {
+      const published = await publishedPage();
+      expect(published).toMatchObject({ status: 'published', version: 2 });
+      const live = String(published.live_revision_id);
+      const [snapshot] = await database.db.execute<{ data: Json }>(sql`
       SELECT data FROM content_revisions WHERE id = ${live}::uuid`);
-    expect(snapshot!.data).toMatchObject({ title: 'Synthetic page', sections: [{ position: 0 }] });
+      expect(snapshot!.data).toMatchObject({
+        title: 'Synthetic page',
+        sections: [{ position: 0 }],
+      });
 
-    const edited = await json(
-      await call(
-        editor,
-        'PATCH',
-        `/cms/pages/${String(published.id)}`,
-        { title: 'Newer draft', reason },
-        String(published.etag),
-      ),
-    );
-    expect(edited).toMatchObject({
-      status: 'draft',
-      version: 3,
-      title: 'Newer draft',
-      live_revision_id: live,
-    });
-    const [still] = await database.db.execute<{ data: Json }>(sql`
+      const edited = await json(
+        await call(
+          editor,
+          'PATCH',
+          `/cms/pages/${String(published.id)}`,
+          { title: 'Newer draft', reason },
+          String(published.etag),
+        ),
+      );
+      expect(edited).toMatchObject({
+        status: 'draft',
+        version: 3,
+        title: 'Newer draft',
+        live_revision_id: live,
+      });
+      const [still] = await database.db.execute<{ data: Json }>(sql`
       SELECT data FROM content_revisions WHERE id = ${live}::uuid`);
-    expect(still!.data.title).toBe('Synthetic page');
-    expect(await auditOf(String(published.id))).toEqual([
-      'cms.page.create',
-      'cms.page.update',
-      'cms.page.submit',
-      'cms.page.approve',
-      'cms.page.publish',
-      'cms.page.update',
-    ]);
-  });
+      expect(still!.data.title).toBe('Synthetic page');
+      expect(await auditOf(String(published.id))).toEqual([
+        'cms.page.create',
+        'cms.page.update',
+        'cms.page.submit',
+        'cms.page.approve',
+        'cms.page.publish',
+        'cms.page.update',
+      ]);
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 
   test('rule 2: the approver is not the last editor; a step the workflow refuses is 409; early or stale is refused', async () => {
     let page = await newPage();
@@ -281,75 +293,90 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
     ]);
   });
 
-  test('P-0853 (TRX-627): a publish and an unpublish each queue a site.publish run in their own transaction; a refused step, an approval and a schedule queue none', async () => {
-    const runsOf = async (id: string) =>
-      (
-        await database.db.execute<{ status: string; trigger: string; version: number; by: string }>(
-          sql`SELECT status, trigger, version, started_by::text AS by FROM cms_publish_runs
+  test(
+    'P-0853 (TRX-627): a publish and an unpublish each queue a site.publish run in their own transaction; a refused step, an approval and a schedule queue none',
+    lockingSiteQueue('shared', async () => {
+      const runsOf = async (id: string) =>
+        (
+          await database.db.execute<{
+            status: string;
+            trigger: string;
+            version: number;
+            by: string;
+          }>(
+            sql`SELECT status, trigger, version, started_by::text AS by FROM cms_publish_runs
                WHERE entity_type = 'site_pages' AND entity_id = ${id} ORDER BY queued_at, id`,
-        )
-      ).map((row) => ({ ...row }));
-    const published = await publishedPage();
-    const id = String(published.id);
-    expect(await runsOf(id)).toEqual([
-      { status: 'queued', trigger: 'publish', version: 2, by: reviewer.adminId },
-    ]);
-    const off = await step(reviewer, published, 'unpublish');
-    expect(off.status).toBe(200);
-    expect((await runsOf(id)).map((r) => [r.trigger, r.version])).toEqual([
-      ['publish', 2],
-      ['unpublish', 2],
-    ]);
-    // Approved, scheduled, then published too early (409): nothing is queued.
-    let page = await newPage();
-    page = (await json(await putSections(editor, page, [{ inline_content: header }]))).page as Json;
-    page = await json(await step(editor, page, 'submit'));
-    page = await json(await step(reviewer, page, 'approve'));
-    const scheduled = await json(
-      await step(reviewer, page, 'schedule', 'pages', {
-        publish_at: new Date(Date.now() + 86_400_000).toISOString(),
-      }),
-    );
-    expect((await step(reviewer, scheduled, 'publish')).status).toBe(409);
-    expect(await runsOf(String(page.id))).toEqual([]);
-  });
+          )
+        ).map((row) => ({ ...row }));
+      const published = await publishedPage();
+      const id = String(published.id);
+      expect(await runsOf(id)).toEqual([
+        { status: 'queued', trigger: 'publish', version: 2, by: reviewer.adminId },
+      ]);
+      const off = await step(reviewer, published, 'unpublish');
+      expect(off.status).toBe(200);
+      expect((await runsOf(id)).map((r) => [r.trigger, r.version])).toEqual([
+        ['publish', 2],
+        ['unpublish', 2],
+      ]);
+      // Approved, scheduled, then published too early (409): nothing is queued.
+      let page = await newPage();
+      page = (await json(await putSections(editor, page, [{ inline_content: header }])))
+        .page as Json;
+      page = await json(await step(editor, page, 'submit'));
+      page = await json(await step(reviewer, page, 'approve'));
+      const scheduled = await json(
+        await step(reviewer, page, 'schedule', 'pages', {
+          publish_at: new Date(Date.now() + 86_400_000).toISOString(),
+        }),
+      );
+      expect((await step(reviewer, scheduled, 'publish')).status).toBe(409);
+      expect(await runsOf(String(page.id))).toEqual([]);
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 
-  test('rule 3: a pcm page publishes only after a native review; an en row needs none', async () => {
-    let page = await newPage({ locale: 'pcm' });
-    page = (await json(await putSections(editor, page, [{ inline_content: header }]))).page as Json;
-    page = await json(await step(editor, page, 'submit'));
-    page = await json(await step(reviewer, page, 'approve'));
-    const refused = await step(reviewer, page, 'publish');
-    expect(refused.status).toBe(422);
-    const reviewed = await step(reviewer, page, 'native-review');
-    expect(reviewed.status).toBe(200);
-    page = await json(reviewed);
-    expect(page.native_reviewed_by).toBe(reviewer.adminId);
-    page = await json(await step(reviewer, page, 'publish'));
-    expect(page.status).toBe('published');
-    // An edit voids the review: the new text is published only after a new one.
-    page = await json(
-      await call(
-        editor,
-        'PATCH',
-        `/cms/pages/${String(page.id)}`,
-        { title: 'Changed', reason },
-        String(page.etag),
-      ),
-    );
-    expect(page).toMatchObject({
-      status: 'draft',
-      native_reviewed_by: null,
-      native_reviewed_at: null,
-    });
-    page = await json(await step(editor, page, 'submit'));
-    page = await json(await step(reviewer, page, 'approve'));
-    expect((await step(reviewer, page, 'publish')).status).toBe(422);
-    page = await json(await step(reviewer, page, 'native-review'));
-    expect((await step(reviewer, page, 'publish')).status).toBe(200);
-    const english = await newPage();
-    expect((await step(reviewer, english, 'native-review')).status).toBe(422);
-  });
+  test(
+    'rule 3: a pcm page publishes only after a native review; an en row needs none',
+    lockingSiteQueue('shared', async () => {
+      let page = await newPage({ locale: 'pcm' });
+      page = (await json(await putSections(editor, page, [{ inline_content: header }])))
+        .page as Json;
+      page = await json(await step(editor, page, 'submit'));
+      page = await json(await step(reviewer, page, 'approve'));
+      const refused = await step(reviewer, page, 'publish');
+      expect(refused.status).toBe(422);
+      const reviewed = await step(reviewer, page, 'native-review');
+      expect(reviewed.status).toBe(200);
+      page = await json(reviewed);
+      expect(page.native_reviewed_by).toBe(reviewer.adminId);
+      page = await json(await step(reviewer, page, 'publish'));
+      expect(page.status).toBe('published');
+      // An edit voids the review: the new text is published only after a new one.
+      page = await json(
+        await call(
+          editor,
+          'PATCH',
+          `/cms/pages/${String(page.id)}`,
+          { title: 'Changed', reason },
+          String(page.etag),
+        ),
+      );
+      expect(page).toMatchObject({
+        status: 'draft',
+        native_reviewed_by: null,
+        native_reviewed_at: null,
+      });
+      page = await json(await step(editor, page, 'submit'));
+      page = await json(await step(reviewer, page, 'approve'));
+      expect((await step(reviewer, page, 'publish')).status).toBe(422);
+      page = await json(await step(reviewer, page, 'native-review'));
+      expect((await step(reviewer, page, 'publish')).status).toBe(200);
+      const english = await newPage();
+      expect((await step(reviewer, english, 'native-review')).status).toBe(422);
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 
   test('rule 4: block content is checked against its schema; undefined and legacy kinds are refused', async () => {
     const create = (kind: string, content: Json) =>
@@ -493,94 +520,99 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
     ]);
   });
 
-  test('guards: a foreign revision, a restore from review, an editor approving, bad inline content, archive from published, a stale tag', async () => {
-    // Restore takes only the row's own revisions (404 otherwise), and a row in review comes back as a draft.
-    const blockA = await json(
-      await call(editor, 'POST', '/cms/blocks', {
-        key: `cms_${run}_ga`,
-        locale: 'en',
-        kind: 'page_header',
-        content: { title: 'A' },
-        reason,
-      }),
-    );
-    const blockB = await json(
-      await call(editor, 'POST', '/cms/blocks', {
-        key: `cms_${run}_gb`,
-        locale: 'en',
-        kind: 'page_header',
-        content: { title: 'B' },
-        reason,
-      }),
-    );
-    blocks.push(String(blockA.id), String(blockB.id));
-    const [revisionB] = (
-      await json(await call(editor, 'GET', `/cms/blocks/${String(blockB.id)}/revisions`))
-    ).items as Json[];
-    const foreign = await call(
-      editor,
-      'POST',
-      `/cms/blocks/${String(blockA.id)}/revisions/${String(revisionB!.id)}/restore`,
-      { reason },
-      String(blockA.etag),
-    );
-    expect(foreign.status).toBe(404);
-    const inReview = await json(await step(editor, blockA, 'submit', 'blocks'));
-    const [revisionA] = (
-      await json(await call(editor, 'GET', `/cms/blocks/${String(blockA.id)}/revisions`))
-    ).items as Json[];
-    const restored = await call(
-      editor,
-      'POST',
-      `/cms/blocks/${String(blockA.id)}/revisions/${String(revisionA!.id)}/restore`,
-      { reason },
-      String(inReview.etag),
-    );
-    expect(await json(restored)).toMatchObject({ status: 'draft' });
+  test(
+    'guards: a foreign revision, a restore from review, an editor approving, bad inline content, archive from published, a stale tag',
+    lockingSiteQueue('shared', async () => {
+      // Restore takes only the row's own revisions (404 otherwise), and a row in review comes back as a draft.
+      const blockA = await json(
+        await call(editor, 'POST', '/cms/blocks', {
+          key: `cms_${run}_ga`,
+          locale: 'en',
+          kind: 'page_header',
+          content: { title: 'A' },
+          reason,
+        }),
+      );
+      const blockB = await json(
+        await call(editor, 'POST', '/cms/blocks', {
+          key: `cms_${run}_gb`,
+          locale: 'en',
+          kind: 'page_header',
+          content: { title: 'B' },
+          reason,
+        }),
+      );
+      blocks.push(String(blockA.id), String(blockB.id));
+      const [revisionB] = (
+        await json(await call(editor, 'GET', `/cms/blocks/${String(blockB.id)}/revisions`))
+      ).items as Json[];
+      const foreign = await call(
+        editor,
+        'POST',
+        `/cms/blocks/${String(blockA.id)}/revisions/${String(revisionB!.id)}/restore`,
+        { reason },
+        String(blockA.etag),
+      );
+      expect(foreign.status).toBe(404);
+      const inReview = await json(await step(editor, blockA, 'submit', 'blocks'));
+      const [revisionA] = (
+        await json(await call(editor, 'GET', `/cms/blocks/${String(blockA.id)}/revisions`))
+      ).items as Json[];
+      const restored = await call(
+        editor,
+        'POST',
+        `/cms/blocks/${String(blockA.id)}/revisions/${String(revisionA!.id)}/restore`,
+        { reason },
+        String(inReview.etag),
+      );
+      expect(await json(restored)).toMatchObject({ status: 'draft' });
 
-    // The approver cannot be the last editor, whoever that is.
-    let page = await newPage();
-    page = (await json(await putSections(editor, page, [{ inline_content: header }]))).page as Json;
-    const before = String(page.etag);
-    page = await json(
-      await call(
-        reviewer,
-        'PATCH',
-        `/cms/pages/${String(page.id)}`,
-        { title: 'By the reviewer', reason },
-        before,
-      ),
-    );
-    // The tag after that edit: same version once submitted, other status, so stale.
-    const preSubmit = String(page.etag);
-    page = await json(await step(editor, page, 'submit'));
-    expect((await step(reviewer, page, 'approve')).status).toBe(403);
-
-    // A tag from before the submit is stale: the version is the same, the status is not.
-    expect(
-      (
+      // The approver cannot be the last editor, whoever that is.
+      let page = await newPage();
+      page = (await json(await putSections(editor, page, [{ inline_content: header }])))
+        .page as Json;
+      const before = String(page.etag);
+      page = await json(
         await call(
-          editor,
+          reviewer,
           'PATCH',
           `/cms/pages/${String(page.id)}`,
-          { title: 'Late', reason },
-          preSubmit,
-        )
-      ).status,
-    ).toBe(412);
+          { title: 'By the reviewer', reason },
+          before,
+        ),
+      );
+      // The tag after that edit: same version once submitted, other status, so stale.
+      const preSubmit = String(page.etag);
+      page = await json(await step(editor, page, 'submit'));
+      expect((await step(reviewer, page, 'approve')).status).toBe(403);
 
-    // Inline content is checked against its kind's schema.
-    const fresh = await newPage();
-    const badInline = await putSections(editor, fresh, [
-      { inline_content: header },
-      { inline_content: { kind: 'rich_text', content: { body: 'x', width: 'full' } } },
-    ]);
-    expect(badInline.status).toBe(422);
+      // A tag from before the submit is stale: the version is the same, the status is not.
+      expect(
+        (
+          await call(
+            editor,
+            'PATCH',
+            `/cms/pages/${String(page.id)}`,
+            { title: 'Late', reason },
+            preSubmit,
+          )
+        ).status,
+      ).toBe(412);
 
-    // A published item is unpublished, not archived.
-    const published = await publishedPage();
-    expect((await step(reviewer, published, 'archive')).status).toBe(409);
-  });
+      // Inline content is checked against its kind's schema.
+      const fresh = await newPage();
+      const badInline = await putSections(editor, fresh, [
+        { inline_content: header },
+        { inline_content: { kind: 'rich_text', content: { body: 'x', width: 'full' } } },
+      ]);
+      expect(badInline.status).toBe(422);
+
+      // A published item is unpublished, not archived.
+      const published = await publishedPage();
+      expect((await step(reviewer, published, 'archive')).status).toBe(409);
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 
   // The reads and the page restore, each against its contract: the contract freeze needs every
   // built operation requested by a test with its full path (MOD-19 §4.1, #589; merge-up of #562).
@@ -751,147 +783,151 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
     ]);
   });
 
-  test('publishFacts: sections, media, approver, English fallback, prices and caps each come from the database', async () => {
-    const block = await json(
-      await call(editor, 'POST', '/cms/blocks', {
-        key: `cms_${run}_facts`,
-        locale: 'en',
-        kind: 'rich_text',
-        content: { body: 'Facts', width: 'narrow' },
-        reason,
-      }),
-    );
-    blocks.push(String(block.id));
-    const page = await newPage();
-    expect(
-      (await putSections(editor, page, [{ inline_content: header }, { block_id: block.id }]))
-        .status,
-    ).toBe(200);
-    const en = await publishedPage();
-    class Rollback extends Error {}
-    let seen: Json = {};
-    // The caps are set for this test only; everything else is written in a transaction rolled back.
-    await withRemoteConfigForTest(
-      {
-        'discovery.daily_cap.basic': 31,
-        'discovery.daily_cap.verified_free': 61,
-        'intro.window_hours': 36,
-      },
-      () =>
-        withAdminTx(database, async (tx) => {
-          const [row] = (await tx.execute(
-            sql`SELECT * FROM site_pages WHERE id = ${String(page.id)}::uuid`,
-          )) as unknown as Json[];
-          // A new page has no translation group; the English page joins one here.
-          const [group] = (await tx.execute(sql`
+  test(
+    'publishFacts: sections, media, approver, English fallback, prices and caps each come from the database',
+    lockingSiteQueue('shared', async () => {
+      const block = await json(
+        await call(editor, 'POST', '/cms/blocks', {
+          key: `cms_${run}_facts`,
+          locale: 'en',
+          kind: 'rich_text',
+          content: { body: 'Facts', width: 'narrow' },
+          reason,
+        }),
+      );
+      blocks.push(String(block.id));
+      const page = await newPage();
+      expect(
+        (await putSections(editor, page, [{ inline_content: header }, { block_id: block.id }]))
+          .status,
+      ).toBe(200);
+      const en = await publishedPage();
+      class Rollback extends Error {}
+      let seen: Json = {};
+      // The caps are set for this test only; everything else is written in a transaction rolled back.
+      await withRemoteConfigForTest(
+        {
+          'discovery.daily_cap.basic': 31,
+          'discovery.daily_cap.verified_free': 61,
+          'intro.window_hours': 36,
+        },
+        () =>
+          withAdminTx(database, async (tx) => {
+            const [row] = (await tx.execute(
+              sql`SELECT * FROM site_pages WHERE id = ${String(page.id)}::uuid`,
+            )) as unknown as Json[];
+            // A new page has no translation group; the English page joins one here.
+            const [group] = (await tx.execute(sql`
             UPDATE site_pages SET translation_group_id = uuid_v7() WHERE id = ${String(en.id)}::uuid
             RETURNING translation_group_id::text AS id`)) as unknown as { id: string }[];
-          const [medium] = (await tx.execute(sql`
+            const [medium] = (await tx.execute(sql`
             INSERT INTO media_library (storage_key, kind, mime_type, bytes, alt_text_key, licence,
                    licence_ref, consent_ref, is_real_member_or_model, expires_at, archived_at)
             VALUES (${`cms/${crypto.randomUUID()}/facts.png`}, 'image', 'image/png', 1, 'alt.facts', 'owned', 'LOG-1',
                    'consent-1', true, '2030-01-01T00:00:00Z', '2026-12-01T00:00:00Z')
             RETURNING id::text AS id`)) as unknown as { id: string }[];
-          // The reviewer gains content.review_legal (global) inside this transaction only.
-          const [role] = await tx
-            .insert(adminRoles)
-            .values({
-              key: `t_cms_legal_${letters}`,
-              name: 'Test legal',
-              description: 'publishFacts test role',
-            })
-            .returning({ id: adminRoles.id });
-          await tx
-            .insert(adminRolePermissions)
-            .values({ roleId: role!.id, permissionKey: 'content.review_legal' });
-          await tx
-            .insert(adminUserRoles)
-            .values({ adminId: reviewer.adminId, roleId: role!.id, scopeKind: 'global' });
-          // The editor holds the same role for one country only: rule 9 needs it globally.
-          await tx.insert(adminUserRoles).values({
-            adminId: editor.adminId,
-            roleId: role!.id,
-            scopeKind: 'country',
-            scopeValue: 'GH',
-          });
-          // A group whose only English row is a draft (this page): the fallback is not published.
-          const [draftGroup] = (await tx.execute(sql`
+            // The reviewer gains content.review_legal (global) inside this transaction only.
+            const [role] = await tx
+              .insert(adminRoles)
+              .values({
+                key: `t_cms_legal_${letters}`,
+                name: 'Test legal',
+                description: 'publishFacts test role',
+              })
+              .returning({ id: adminRoles.id });
+            await tx
+              .insert(adminRolePermissions)
+              .values({ roleId: role!.id, permissionKey: 'content.review_legal' });
+            await tx
+              .insert(adminUserRoles)
+              .values({ adminId: reviewer.adminId, roleId: role!.id, scopeKind: 'global' });
+            // The editor holds the same role for one country only: rule 9 needs it globally.
+            await tx.insert(adminUserRoles).values({
+              adminId: editor.adminId,
+              roleId: role!.id,
+              scopeKind: 'country',
+              scopeValue: 'GH',
+            });
+            // A group whose only English row is a draft (this page): the fallback is not published.
+            const [draftGroup] = (await tx.execute(sql`
             UPDATE site_pages SET translation_group_id = uuid_v7() WHERE id = ${String(page.id)}::uuid
             RETURNING translation_group_id::text AS id`)) as unknown as { id: string }[];
 
-          const facts = await publishFacts(tx, 'site_pages', {
-            ...row!,
-            og_image_id: medium!.id,
-            approved_by: reviewer.adminId,
-            fallback_to_en: true,
-            translation_group_id: group!.id,
-          });
-          const other = await publishFacts(tx, 'site_pages', {
-            ...row!,
-            approved_by: editor.adminId,
-            fallback_to_en: true,
-            translation_group_id: draftGroup!.id,
-          });
-          const prices = (await tx.execute(
-            sql`SELECT DISTINCT amount_usd_cents AS cents FROM v_public_plan_prices`,
-          )) as unknown as { cents: number }[];
-          seen = {
-            sections: facts.sections,
-            medium: facts.media.get(medium!.id),
-            mediaIds: [...facts.media.keys()],
-            approver: [facts.approver, other.approver],
-            fallback: [facts.enFallbackPublished, other.enFallbackPublished],
-            prices: facts.pricesUsdCents,
-            expectedPrices: [0, ...prices.map((p) => Number(p.cents))],
-            caps: facts.caps,
-          };
-          throw new Rollback();
-        }).catch((error: unknown) => {
-          if (!(error instanceof Rollback)) throw error;
-        }),
-    );
-    expect(seen.sections).toEqual([
-      {
-        surface: expect.any(String),
-        kind: 'page_header',
-        content: header.content,
-        blockLive: null,
-      },
-      {
-        surface: expect.any(String),
-        kind: 'rich_text',
-        content: { body: 'Facts', width: 'narrow' },
-        blockLive: false,
-      },
-    ]);
-    expect(seen.medium).toEqual({
-      id: (seen.mediaIds as string[])[0],
-      kind: 'image',
-      decorative: false,
-      altTextKey: 'alt.facts',
-      consentRef: 'consent-1',
-      isRealMemberOrModel: true,
-      expiresAt: new Date('2030-01-01T00:00:00Z'),
-      archivedAt: new Date('2026-12-01T00:00:00Z'),
-      // 0237 (P-0769): a row inserted without the API's complete check is still uploading.
-      ready: false,
-      // 0255 (P-0857): nor has cms.media.process seen it.
-      processed: false,
-      // P-1054 (M9): and it has no cleaned copy (renditions).
-      sanitised: false,
-      // P-0855: the licence (a story's own photo, Q3) and whether it stays off the public CDN (Q6).
-      licence: 'owned',
-      internalOnly: false,
-      // P-1187 (0344): not a photo promoted from a story share.
-      sourceStoryId: null,
-    });
-    expect(seen.approver).toEqual([
-      { legal: true, safety: false },
-      { legal: false, safety: false },
-    ]);
-    expect(seen.fallback).toEqual([true, false]);
-    expect((seen.expectedPrices as number[]).length).toBeGreaterThan(1);
-    expect(seen.prices).toEqual(seen.expectedPrices);
-    expect(seen.caps).toEqual({ basic: 31, verifiedFree: 61, introHours: 36 });
-  });
+            const facts = await publishFacts(tx, 'site_pages', {
+              ...row!,
+              og_image_id: medium!.id,
+              approved_by: reviewer.adminId,
+              fallback_to_en: true,
+              translation_group_id: group!.id,
+            });
+            const other = await publishFacts(tx, 'site_pages', {
+              ...row!,
+              approved_by: editor.adminId,
+              fallback_to_en: true,
+              translation_group_id: draftGroup!.id,
+            });
+            const prices = (await tx.execute(
+              sql`SELECT DISTINCT amount_usd_cents AS cents FROM v_public_plan_prices`,
+            )) as unknown as { cents: number }[];
+            seen = {
+              sections: facts.sections,
+              medium: facts.media.get(medium!.id),
+              mediaIds: [...facts.media.keys()],
+              approver: [facts.approver, other.approver],
+              fallback: [facts.enFallbackPublished, other.enFallbackPublished],
+              prices: facts.pricesUsdCents,
+              expectedPrices: [0, ...prices.map((p) => Number(p.cents))],
+              caps: facts.caps,
+            };
+            throw new Rollback();
+          }).catch((error: unknown) => {
+            if (!(error instanceof Rollback)) throw error;
+          }),
+      );
+      expect(seen.sections).toEqual([
+        {
+          surface: expect.any(String),
+          kind: 'page_header',
+          content: header.content,
+          blockLive: null,
+        },
+        {
+          surface: expect.any(String),
+          kind: 'rich_text',
+          content: { body: 'Facts', width: 'narrow' },
+          blockLive: false,
+        },
+      ]);
+      expect(seen.medium).toEqual({
+        id: (seen.mediaIds as string[])[0],
+        kind: 'image',
+        decorative: false,
+        altTextKey: 'alt.facts',
+        consentRef: 'consent-1',
+        isRealMemberOrModel: true,
+        expiresAt: new Date('2030-01-01T00:00:00Z'),
+        archivedAt: new Date('2026-12-01T00:00:00Z'),
+        // 0237 (P-0769): a row inserted without the API's complete check is still uploading.
+        ready: false,
+        // 0255 (P-0857): nor has cms.media.process seen it.
+        processed: false,
+        // P-1054 (M9): and it has no cleaned copy (renditions).
+        sanitised: false,
+        // P-0855: the licence (a story's own photo, Q3) and whether it stays off the public CDN (Q6).
+        licence: 'owned',
+        internalOnly: false,
+        // P-1187 (0344): not a photo promoted from a story share.
+        sourceStoryId: null,
+      });
+      expect(seen.approver).toEqual([
+        { legal: true, safety: false },
+        { legal: false, safety: false },
+      ]);
+      expect(seen.fallback).toEqual([true, false]);
+      expect((seen.expectedPrices as number[]).length).toBeGreaterThan(1);
+      expect(seen.prices).toEqual(seen.expectedPrices);
+      expect(seen.caps).toEqual({ basic: 31, verifiedFree: 61, introHours: 36 });
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 });

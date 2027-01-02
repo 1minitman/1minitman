@@ -8,7 +8,11 @@ import {
   adminUserRoles,
   adminUsers,
 } from '@1minitman/db/schema';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import {
+  withSharedTablesLock,
+  lockingSiteQueue,
+  SITE_QUEUE_WAIT_MS,
+} from '@1minitman/db/test-support';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import { createApp } from '../../app';
@@ -332,161 +336,165 @@ describe.skipIf(!url)('P-1187: a story share’s photos promoted into its story'
       etag,
     );
 
-  test('promote: 1 to 3 photos become library items in photo_ids, one audit row; a repeat answers the same items and writes nothing; publish waits for processing, then takes the release', async () => {
-    const story = await newStory();
-    const submission = await share();
-    const [a, b, c, d] = [
-      await photo(submission),
-      await photo(submission),
-      await photo(submission),
-      await photo(submission),
-    ];
+  test(
+    'promote: 1 to 3 photos become library items in photo_ids, one audit row; a repeat answers the same items and writes nothing; publish waits for processing, then takes the release',
+    lockingSiteQueue('shared', async () => {
+      const story = await newStory();
+      const submission = await share();
+      const [a, b, c, d] = [
+        await photo(submission),
+        await photo(submission),
+        await photo(submission),
+        await photo(submission),
+      ];
 
-    const res = await promote(story.id, story.etag, [a!, b!]);
-    const body = await ok(res);
-    const promoted = body.story as Json;
-    const items = body.items as Json[];
-    expect(res.headers.get('etag')).toBe(`"${String(promoted.etag)}"`);
-    expect(items.map((i) => i.id)).toEqual(promoted.photo_ids as string[]);
-    expect(items).toHaveLength(2);
-    for (const item of items) {
-      expect(item).toMatchObject({
-        kind: 'image',
-        mime_type: 'image/jpeg',
-        bytes: JPEG.length,
-        status: 'ready',
-        processed_at: null,
-        alt_text_key: 'alt.story.photo',
-        decorative: false,
-        licence: 'model_release',
-        licence_ref: release,
-        consent_ref: release,
-        model_release_ref: release,
-        is_real_member_or_model: true,
-        archived_at: null,
-      });
-      // Never the key or the hash.
-      expect(Object.keys(item)).not.toContain('storage_key');
-      expect(Object.keys(item)).not.toContain('sha256');
-    }
-    mediaIds.push(...items.map((i) => String(i.id)));
-    const found = (await database.db.execute(sql`
+      const res = await promote(story.id, story.etag, [a!, b!]);
+      const body = await ok(res);
+      const promoted = body.story as Json;
+      const items = body.items as Json[];
+      expect(res.headers.get('etag')).toBe(`"${String(promoted.etag)}"`);
+      expect(items.map((i) => i.id)).toEqual(promoted.photo_ids as string[]);
+      expect(items).toHaveLength(2);
+      for (const item of items) {
+        expect(item).toMatchObject({
+          kind: 'image',
+          mime_type: 'image/jpeg',
+          bytes: JPEG.length,
+          status: 'ready',
+          processed_at: null,
+          alt_text_key: 'alt.story.photo',
+          decorative: false,
+          licence: 'model_release',
+          licence_ref: release,
+          consent_ref: release,
+          model_release_ref: release,
+          is_real_member_or_model: true,
+          archived_at: null,
+        });
+        // Never the key or the hash.
+        expect(Object.keys(item)).not.toContain('storage_key');
+        expect(Object.keys(item)).not.toContain('sha256');
+      }
+      mediaIds.push(...items.map((i) => String(i.id)));
+      const found = (await database.db.execute(sql`
       SELECT id::text AS id, storage_key, sha256, source_upload_id::text AS upload,
              source_story_id::text AS story
         FROM media_library WHERE id = ANY(${`{${items.map((i) => String(i.id)).join(',')}}`}::uuid[])`)) as unknown as Json[];
-    const rows = items.map((item) => found.find((row) => row.id === item.id)!);
-    expect(rows).toEqual([
-      {
-        id: items[0]!.id,
-        storage_key: `cms/${String(items[0]!.id)}/story-photo-1.jpg`,
-        sha256: hex(JPEG),
-        upload: a,
-        story: story.id,
-      },
-      {
-        id: items[1]!.id,
-        storage_key: `cms/${String(items[1]!.id)}/story-photo-2.jpg`,
-        sha256: hex(JPEG),
-        upload: b,
-        story: story.id,
-      },
-    ]);
-    // Copied server-side within quarantine; the raw uploads stay on the share.
-    for (const row of rows)
-      expect(store.objects.get(`quarantine/${String(row.storage_key)}`)).toEqual(JPEG);
-    expect((await promotedFrom([a!, b!])).length).toBe(2);
-    // Rule a: the share's consents now belong to the story.
-    const linked = (await database.db.execute(sql`
+      const rows = items.map((item) => found.find((row) => row.id === item.id)!);
+      expect(rows).toEqual([
+        {
+          id: items[0]!.id,
+          storage_key: `cms/${String(items[0]!.id)}/story-photo-1.jpg`,
+          sha256: hex(JPEG),
+          upload: a,
+          story: story.id,
+        },
+        {
+          id: items[1]!.id,
+          storage_key: `cms/${String(items[1]!.id)}/story-photo-2.jpg`,
+          sha256: hex(JPEG),
+          upload: b,
+          story: story.id,
+        },
+      ]);
+      // Copied server-side within quarantine; the raw uploads stay on the share.
+      for (const row of rows)
+        expect(store.objects.get(`quarantine/${String(row.storage_key)}`)).toEqual(JPEG);
+      expect((await promotedFrom([a!, b!])).length).toBe(2);
+      // Rule a: the share's consents now belong to the story.
+      const linked = (await database.db.execute(sql`
       SELECT story_id::text AS story_id FROM story_consents
        WHERE submission_id = ${submission}::uuid`)) as unknown as { story_id: string }[];
-    expect(linked.map((r) => r.story_id)).toEqual([story.id, story.id]);
-    const rowsOfAudit = await audits(story.id, 'cms.story.photos_promote');
-    expect(rowsOfAudit).toHaveLength(1);
-    expect(rowsOfAudit[0]!.after).toEqual({
-      upload_ids: [a, b],
-      media_ids: items.map((i) => i.id),
-      third_parties_checked: true,
-      check: 'GAP-MOD15-39',
-    });
+      expect(linked.map((r) => r.story_id)).toEqual([story.id, story.id]);
+      const rowsOfAudit = await audits(story.id, 'cms.story.photos_promote');
+      expect(rowsOfAudit).toHaveLength(1);
+      expect(rowsOfAudit[0]!.after).toEqual({
+        upload_ids: [a, b],
+        media_ids: items.map((i) => i.id),
+        third_parties_checked: true,
+        check: 'GAP-MOD15-39',
+      });
 
-    // A repeat: the same items, no new row, no new audit, the story unchanged.
-    const again = await ok(await promote(story.id, String(promoted.etag), [a!]));
-    expect((again.items as Json[]).map((i) => i.id)).toEqual([items[0]!.id]);
-    expect((again.story as Json).etag).toBe(promoted.etag);
-    expect(await audits(story.id, 'cms.story.photos_promote')).toHaveLength(1);
-    expect((await promotedFrom([a!])).length).toBe(1);
+      // A repeat: the same items, no new row, no new audit, the story unchanged.
+      const again = await ok(await promote(story.id, String(promoted.etag), [a!]));
+      expect((again.items as Json[]).map((i) => i.id)).toEqual([items[0]!.id]);
+      expect((again.story as Json).etag).toBe(promoted.etag);
+      expect(await audits(story.id, 'cms.story.photos_promote')).toHaveLength(1);
+      expect((await promotedFrom([a!])).length).toBe(1);
 
-    // One already promoted and one new: the new one appended; a fourth is too many.
-    const third = await ok(await promote(story.id, String(promoted.etag), [a!, c!]));
-    const thirdStory = third.story as Json;
-    expect(thirdStory.photo_ids).toEqual([
-      items[0]!.id,
-      items[1]!.id,
-      (third.items as Json[])[1]!.id,
-    ]);
-    mediaIds.push(String((third.items as Json[])[1]!.id));
-    expect(await audits(story.id, 'cms.story.photos_promote')).toHaveLength(2);
-    expect(await refusals(await promote(story.id, String(thirdStory.etag), [d!]))).toEqual([
-      'upload_ids:too_many_photos',
-    ]);
-    expect(await promotedFrom([d!])).toEqual([]);
+      // One already promoted and one new: the new one appended; a fourth is too many.
+      const third = await ok(await promote(story.id, String(promoted.etag), [a!, c!]));
+      const thirdStory = third.story as Json;
+      expect(thirdStory.photo_ids).toEqual([
+        items[0]!.id,
+        items[1]!.id,
+        (third.items as Json[])[1]!.id,
+      ]);
+      mediaIds.push(String((third.items as Json[])[1]!.id));
+      expect(await audits(story.id, 'cms.story.photos_promote')).toHaveLength(2);
+      expect(await refusals(await promote(story.id, String(thirdStory.etag), [d!]))).toEqual([
+        'upload_ids:too_many_photos',
+      ]);
+      expect(await promotedFrom([d!])).toEqual([]);
 
-    // Rule i: publish is blocked until cms.media.process renders them.
-    const submitted = await ok(
-      await call(
-        editor,
-        'POST',
-        `/cms/stories/${story.id}/submit`,
-        { reason },
-        String(thirdStory.etag),
-      ),
-    );
-    const approved = await ok(
-      await call(
-        reviewer,
-        'POST',
-        `/cms/stories/${story.id}/approve`,
-        { reason },
-        String(submitted.etag),
-      ),
-    );
-    const blocked = await call(
-      reviewer,
-      'POST',
-      `/cms/stories/${story.id}/publish`,
-      { reason },
-      String(approved.etag),
-    );
-    expect(await refusals(blocked)).toEqual([
-      'photo_ids.0:media_unprocessed',
-      'photo_ids.1:media_unprocessed',
-      'photo_ids.2:media_unprocessed',
-    ]);
-    // Processed: the couple's release passes rule 8 (rule c), and it publishes.
-    await database.db.execute(sql`
-      UPDATE media_library SET processed_at = now()
-       WHERE source_story_id = ${story.id}::uuid`);
-    const published = await ok(
-      await call(
+      // Rule i: publish is blocked until cms.media.process renders them.
+      const submitted = await ok(
+        await call(
+          editor,
+          'POST',
+          `/cms/stories/${story.id}/submit`,
+          { reason },
+          String(thirdStory.etag),
+        ),
+      );
+      const approved = await ok(
+        await call(
+          reviewer,
+          'POST',
+          `/cms/stories/${story.id}/approve`,
+          { reason },
+          String(submitted.etag),
+        ),
+      );
+      const blocked = await call(
         reviewer,
         'POST',
         `/cms/stories/${story.id}/publish`,
         { reason },
         String(approved.etag),
-      ),
-    );
-    expect(published.status).toBe('published');
+      );
+      expect(await refusals(blocked)).toEqual([
+        'photo_ids.0:media_unprocessed',
+        'photo_ids.1:media_unprocessed',
+        'photo_ids.2:media_unprocessed',
+      ]);
+      // Processed: the couple's release passes rule 8 (rule c), and it publishes.
+      await database.db.execute(sql`
+      UPDATE media_library SET processed_at = now()
+       WHERE source_story_id = ${story.id}::uuid`);
+      const published = await ok(
+        await call(
+          reviewer,
+          'POST',
+          `/cms/stories/${story.id}/publish`,
+          { reason },
+          String(approved.etag),
+        ),
+      );
+      expect(published.status).toBe('published');
 
-    // Rule f: after publish a photo stays.
-    const removed = await call(
-      editor,
-      'DELETE',
-      `/cms/stories/${story.id}/photos/${String(items[0]!.id)}`,
-      { reason },
-      String(published.etag),
-    );
-    expect(removed.status).toBe(409);
-  });
+      // Rule f: after publish a photo stays.
+      const removed = await call(
+        editor,
+        'DELETE',
+        `/cms/stories/${story.id}/photos/${String(items[0]!.id)}`,
+        { reason },
+        String(published.etag),
+      );
+      expect(removed.status).toBe(409);
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 
   test('GAP-MOD15-39: without the third-parties tick it is 422 and nothing is read or written', async () => {
     const story = await newStory();

@@ -2,7 +2,13 @@ import { holdFixture } from '../platform/test-holds';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import postgres from 'postgres';
-import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
+import {
+  databaseTestsReady,
+  lockingSiteQueue,
+  migrationUrl,
+  SITE_QUEUE_WAIT_MS,
+  workerUrl,
+} from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import { auditMark, auditSince, memoryWebUploadStore } from '../web-uploads/test-support';
 import {
@@ -93,50 +99,54 @@ describe.skipIf(!ready)('MOD-15-WRK-02b jobs (P-0858)', () => {
       SELECT trigger FROM cms_publish_runs WHERE entity_id = ${id}`),
   ];
 
-  test('stories.withdraw: a partner withdrawal takes the story and its other locales offline, with a revision and a run; run again, nothing', async () => {
-    const group = crypto.randomUUID();
-    const en = await story('published', { group });
-    const fr = await story('published', { group, locale: 'fr' });
-    const consented = await story('published');
-    const repair = await story('draft', { marked: true });
-    await consent(en, true);
-    await consent(consented, false);
-    const scope = [en, fr, consented, repair];
+  test(
+    'stories.withdraw: a partner withdrawal takes the story and its other locales offline, with a revision and a run; run again, nothing',
+    lockingSiteQueue('shared', async () => {
+      const group = crypto.randomUUID();
+      const en = await story('published', { group });
+      const fr = await story('published', { group, locale: 'fr' });
+      const consented = await story('published');
+      const repair = await story('draft', { marked: true });
+      await consent(en, true);
+      await consent(consented, false);
+      const scope = [en, fr, consented, repair];
 
-    expect(await withdrawStories(worker, { onlyIds: scope })).toEqual({
-      stories: 3,
-      unpublished: 2,
-    });
-    for (const id of [en, fr]) {
-      expect(await stateOf('stories', id)).toEqual({ status: 'archived', live: false });
-      expect(await runsOf(id)).toEqual([{ trigger: 'unpublish' }]);
-    }
-    const [withdrawn] = await owner<{ consent_status: string; withdrawn: boolean }[]>`
+      expect(await withdrawStories(worker, { onlyIds: scope })).toEqual({
+        stories: 3,
+        unpublished: 2,
+      });
+      for (const id of [en, fr]) {
+        expect(await stateOf('stories', id)).toEqual({ status: 'archived', live: false });
+        expect(await runsOf(id)).toEqual([{ trigger: 'unpublish' }]);
+      }
+      const [withdrawn] = await owner<{ consent_status: string; withdrawn: boolean }[]>`
       SELECT consent_status, withdrawn_at IS NOT NULL AS withdrawn FROM stories WHERE id = ${fr}::uuid`;
-    expect(withdrawn).toEqual({ consent_status: 'withdrawn', withdrawn: true });
-    const [revision] = await owner<{ kind: string; status: string }[]>`
+      expect(withdrawn).toEqual({ consent_status: 'withdrawn', withdrawn: true });
+      const [revision] = await owner<{ kind: string; status: string }[]>`
       SELECT kind, status::text AS status FROM content_revisions
        WHERE entity_type = 'stories' AND entity_id = ${en}`;
-    expect(revision).toEqual({ kind: 'unpublish', status: 'archived' });
-    // Q3, the repair case: withdrawn but not archived; it was not live, so no run.
-    expect((await stateOf('stories', repair)).status).toBe('archived');
-    expect(await runsOf(repair)).toEqual([]);
-    expect((await stateOf('stories', consented)).status).toBe('published');
+      expect(revision).toEqual({ kind: 'unpublish', status: 'archived' });
+      // Q3, the repair case: withdrawn but not archived; it was not live, so no run.
+      expect((await stateOf('stories', repair)).status).toBe('archived');
+      expect(await runsOf(repair)).toEqual([]);
+      expect((await stateOf('stories', consented)).status).toBe('published');
 
-    expect(await withdrawStories(worker, { onlyIds: scope })).toEqual({
-      stories: 0,
-      unpublished: 0,
-    });
-    expect(await runsOf(en)).toHaveLength(1);
-    const logger = recordingLogger();
-    // P-1179: the job also deletes withdrawn shares' photos; scoped to none here.
-    await createStoriesWithdraw({
-      onlyIds: scope,
-      onlySubmissions: [],
-      storage: memoryWebUploadStore().storage,
-      appEnv: 'local',
-    }).handle({}, { database: worker, logger });
-  });
+      expect(await withdrawStories(worker, { onlyIds: scope })).toEqual({
+        stories: 0,
+        unpublished: 0,
+      });
+      expect(await runsOf(en)).toHaveLength(1);
+      const logger = recordingLogger();
+      // P-1179: the job also deletes withdrawn shares' photos; scoped to none here.
+      await createStoriesWithdraw({
+        onlyIds: scope,
+        onlySubmissions: [],
+        storage: memoryWebUploadStore().storage,
+        appEnv: 'local',
+      }).handle({}, { database: worker, logger });
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 
   const job = async (closesIn: string, status = 'published') => {
     const [row] = await replica(
@@ -176,36 +186,40 @@ describe.skipIf(!ready)('MOD-15-WRK-02b jobs (P-0858)', () => {
     return row!.months;
   };
 
-  test('careers.close: a live job past closes_at is archived with a run; its applications get 12 or 24 months; run again, nothing', async () => {
-    const closed = await job('-1 hour');
-    const open = await job('7 days');
-    const regular = await application(closed);
-    const future = await application(closed, true);
-    const openApplication = await application(open);
-    const scope = [closed, open];
+  test(
+    'careers.close: a live job past closes_at is archived with a run; its applications get 12 or 24 months; run again, nothing',
+    lockingSiteQueue('shared', async () => {
+      const closed = await job('-1 hour');
+      const open = await job('7 days');
+      const regular = await application(closed);
+      const future = await application(closed, true);
+      const openApplication = await application(open);
+      const scope = [closed, open];
 
-    expect(await closeCareers(worker, { onlyIds: scope })).toEqual({
-      closed: 1,
-      refused: 0,
-      stamped: 2,
-    });
-    expect(await stateOf('careers_jobs', closed)).toEqual({ status: 'archived', live: false });
-    expect(await runsOf(closed)).toEqual([{ trigger: 'unpublish' }]);
-    expect((await stateOf('careers_jobs', open)).status).toBe('published');
-    expect(await retentionOf(regular)).toBe(12);
-    expect(await retentionOf(future)).toBe(24);
-    expect(await retentionOf(openApplication)).toBeNull();
+      expect(await closeCareers(worker, { onlyIds: scope })).toEqual({
+        closed: 1,
+        refused: 0,
+        stamped: 2,
+      });
+      expect(await stateOf('careers_jobs', closed)).toEqual({ status: 'archived', live: false });
+      expect(await runsOf(closed)).toEqual([{ trigger: 'unpublish' }]);
+      expect((await stateOf('careers_jobs', open)).status).toBe('published');
+      expect(await retentionOf(regular)).toBe(12);
+      expect(await retentionOf(future)).toBe(24);
+      expect(await retentionOf(openApplication)).toBeNull();
 
-    expect(await closeCareers(worker, { onlyIds: scope })).toEqual({
-      closed: 0,
-      refused: 0,
-      stamped: 0,
-    });
-    await createCareersClose({ onlyIds: scope }).handle(
-      {},
-      { database: worker, logger: recordingLogger() },
-    );
-  });
+      expect(await closeCareers(worker, { onlyIds: scope })).toEqual({
+        closed: 0,
+        refused: 0,
+        stamped: 0,
+      });
+      await createCareersClose({ onlyIds: scope }).handle(
+        {},
+        { database: worker, logger: recordingLogger() },
+      );
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 
   test('applications.purge: past retention goes with its CV (object first, then rows) and one count-only audit row; future kept; run again, nothing', async () => {
     const jobId = await job('-30 days', 'archived');
@@ -345,65 +359,69 @@ describe.skipIf(!ready)('MOD-15-WRK-02b jobs (P-0858)', () => {
   });
 
   // P-1054 (TRX-830, M10 stage 1): the couple's photos go with their consent.
-  test('a withdrawn story archives its photos', async () => {
-    const media: string[] = [];
-    const photo = async (archived = false) => {
-      const id = crypto.randomUUID();
-      await owner`
+  test(
+    'a withdrawn story archives its photos',
+    lockingSiteQueue('shared', async () => {
+      const media: string[] = [];
+      const photo = async (archived = false) => {
+        const id = crypto.randomUUID();
+        await owner`
         INSERT INTO media_library (id, storage_key, kind, mime_type, bytes, alt_text_key, licence,
                                    licence_ref, status, consent_ref, archived_at)
         VALUES (${id}::uuid, ${`cms/${id}/f.jpg`}, 'image', 'image/jpeg', 1, 'alt.synthetic',
                 'owned', 'LOG-1', 'ready', 'consent-synthetic',
                 ${archived ? new Date(Date.now() - 86_400_000).toISOString() : null}::timestamptz)`;
-      media.push(id);
-      return id;
-    };
-    try {
-      const [image, first, second, earlier, unrelated] = [
-        await photo(),
-        await photo(),
-        await photo(),
-        await photo(true),
-        await photo(),
-      ];
-      const id = await story('published');
-      await replica(
-        (tx) => tx`
+        media.push(id);
+        return id;
+      };
+      try {
+        const [image, first, second, earlier, unrelated] = [
+          await photo(),
+          await photo(),
+          await photo(),
+          await photo(true),
+          await photo(),
+        ];
+        const id = await story('published');
+        await replica(
+          (tx) => tx`
           UPDATE stories SET image_id = ${image}::uuid,
                  photo_ids = ARRAY[${first}, ${second}, ${earlier}]::uuid[],
                  consent_scopes = '{text,photos}'
            WHERE id = ${id}::uuid`,
-      );
-      await consent(id, true);
-      const before = await owner<{ id: string; archived_at: Date | null; version: number }[]>`
+        );
+        await consent(id, true);
+        const before = await owner<{ id: string; archived_at: Date | null; version: number }[]>`
         SELECT id::text AS id, archived_at, version FROM media_library WHERE id = ANY(${media}::uuid[])`;
-      expect(await withdrawStories(worker, { onlyIds: [id] })).toEqual({
-        stories: 1,
-        unpublished: 1,
-      });
-      const after = new Map(
-        (
-          await owner<{ id: string; archived_at: Date | null; version: number }[]>`
+        expect(await withdrawStories(worker, { onlyIds: [id] })).toEqual({
+          stories: 1,
+          unpublished: 1,
+        });
+        const after = new Map(
+          (
+            await owner<{ id: string; archived_at: Date | null; version: number }[]>`
             SELECT id::text AS id, archived_at, version FROM media_library
              WHERE id = ANY(${media}::uuid[])`
-        ).map((row) => [row.id, row]),
-      );
-      const was = new Map(before.map((row) => [row.id, row]));
-      for (const archived of [image, first, second]) {
-        expect(after.get(archived)!.archived_at).not.toBeNull();
-        expect(after.get(archived)!.version).toBe(was.get(archived)!.version + 1);
+          ).map((row) => [row.id, row]),
+        );
+        const was = new Map(before.map((row) => [row.id, row]));
+        for (const archived of [image, first, second]) {
+          expect(after.get(archived)!.archived_at).not.toBeNull();
+          expect(after.get(archived)!.version).toBe(was.get(archived)!.version + 1);
+        }
+        // Archived before: kept as it was. Not the story's: untouched.
+        expect(after.get(earlier)).toEqual(was.get(earlier)!);
+        expect(after.get(unrelated)!.archived_at).toBeNull();
+      } finally {
+        await replica(
+          (tx) =>
+            tx`UPDATE stories SET image_id = NULL, photo_ids = '{}' WHERE id = ANY(${stories}::uuid[])`,
+        );
+        await owner`DELETE FROM media_library WHERE id = ANY(${media}::uuid[])`;
       }
-      // Archived before: kept as it was. Not the story's: untouched.
-      expect(after.get(earlier)).toEqual(was.get(earlier)!);
-      expect(after.get(unrelated)!.archived_at).toBeNull();
-    } finally {
-      await replica(
-        (tx) =>
-          tx`UPDATE stories SET image_id = NULL, photo_ids = '{}' WHERE id = ANY(${stories}::uuid[])`,
-      );
-      await owner`DELETE FROM media_library WHERE id = ANY(${media}::uuid[])`;
-    }
-  });
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 
   test('a story archived before the withdrawal (by erasure, or by an editor before a partner withdrew) still has its photos archived (P-1054)', async () => {
     const media: string[] = [];

@@ -8,7 +8,11 @@ import {
   adminUserRoles,
   adminUsers,
 } from '@1minitman/db/schema';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import {
+  withSharedTablesLock,
+  lockingSiteQueue,
+  SITE_QUEUE_WAIT_MS,
+} from '@1minitman/db/test-support';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
@@ -148,6 +152,12 @@ describe.skipIf(!url)('MOD-15-API-06a: A29 FAQs, press and the journal', () => {
               .filter((r) => r.table === table)
               .map((r) => r.id)
               .join(',')}}`}::uuid[]`;
+          // The publish runs its publishes queued (P-1469: they were left for good).
+          await tx.execute(
+            sql`DELETE FROM cms_publish_runs
+                 WHERE entity_id = ANY(${`{${rows.map((r) => r.id).join(',')}}`}::text[])
+                    OR started_by = ANY(${`{${admins.join(',')}}`}::uuid[])`,
+          );
           await tx.execute(sql`DELETE FROM redirects WHERE from_path LIKE ${`%-${run}%`}`);
           await tx.execute(sql`DELETE FROM faqs WHERE id = ANY(${of('faqs')})`);
           await tx.execute(sql`DELETE FROM press_items WHERE id = ANY(${of('press_items')})`);
@@ -220,51 +230,57 @@ describe.skipIf(!url)('MOD-15-API-06a: A29 FAQs, press and the journal', () => {
 
   // FAQs ---------------------------------------------------------------------------------------
 
-  test('an FAQ: created, listed by topic, edited with If-Match, and published by another admin', async () => {
-    const faq = await create('/cms/faqs', 'faqs', {
-      locale: 'en',
-      question: `How does it work ${run}?`,
-      answer_md: 'You meet people who share your **intentions**.',
-      topics: ['home', 'how_it_works'],
-      sort: 2,
-    });
-    expect(faq).toMatchObject({ status: 'draft', version: 1, topics: ['home', 'how_it_works'] });
+  test(
+    'an FAQ: created, listed by topic, edited with If-Match, and published by another admin',
+    lockingSiteQueue('shared', async () => {
+      const faq = await create('/cms/faqs', 'faqs', {
+        locale: 'en',
+        question: `How does it work ${run}?`,
+        answer_md: 'You meet people who share your **intentions**.',
+        topics: ['home', 'how_it_works'],
+        sort: 2,
+      });
+      expect(faq).toMatchObject({ status: 'draft', version: 1, topics: ['home', 'how_it_works'] });
 
-    const listed = await json(await call(editor, 'GET', '/cms/faqs?topic=how_it_works&limit=100'));
-    expect((listed.items as Json[]).some((item) => item.id === faq.id)).toBe(true);
-    const other = await json(await call(editor, 'GET', '/cms/faqs?topic=plans&limit=100'));
-    expect((other.items as Json[]).some((item) => item.id === faq.id)).toBe(false);
+      const listed = await json(
+        await call(editor, 'GET', '/cms/faqs?topic=how_it_works&limit=100'),
+      );
+      expect((listed.items as Json[]).some((item) => item.id === faq.id)).toBe(true);
+      const other = await json(await call(editor, 'GET', '/cms/faqs?topic=plans&limit=100'));
+      expect((other.items as Json[]).some((item) => item.id === faq.id)).toBe(false);
 
-    expect(
-      (await call(editor, 'PATCH', `/cms/faqs/${String(faq.id)}`, { sort: 3, reason })).status,
-    ).toBe(428);
-    expect(
-      (await call(editor, 'PATCH', `/cms/faqs/${String(faq.id)}`, { sort: 3, reason }, '9-draft'))
-        .status,
-    ).toBe(412);
-    const edited = await json(
-      await call(
-        editor,
-        'PATCH',
-        `/cms/faqs/${String(faq.id)}`,
-        { sort: 3, reason },
-        String(faq.etag),
-      ),
-    );
-    expect(edited).toMatchObject({ sort: 3, version: 2 });
+      expect(
+        (await call(editor, 'PATCH', `/cms/faqs/${String(faq.id)}`, { sort: 3, reason })).status,
+      ).toBe(428);
+      expect(
+        (await call(editor, 'PATCH', `/cms/faqs/${String(faq.id)}`, { sort: 3, reason }, '9-draft'))
+          .status,
+      ).toBe(412);
+      const edited = await json(
+        await call(
+          editor,
+          'PATCH',
+          `/cms/faqs/${String(faq.id)}`,
+          { sort: 3, reason },
+          String(faq.etag),
+        ),
+      );
+      expect(edited).toMatchObject({ sort: 3, version: 2 });
 
-    const ok = await approved(edited, 'faqs');
-    const published = await json(await step(reviewer, ok, 'publish', 'faqs'));
-    expect(published).toMatchObject({ status: 'published' });
-    expect(published.live_revision_id).toBeString();
-    expect(await auditOf(String(faq.id))).toEqual([
-      'cms.faq.create',
-      'cms.faq.update',
-      'cms.faq.submit',
-      'cms.faq.approve',
-      'cms.faq.publish',
-    ]);
-  });
+      const ok = await approved(edited, 'faqs');
+      const published = await json(await step(reviewer, ok, 'publish', 'faqs'));
+      expect(published).toMatchObject({ status: 'published' });
+      expect(published.live_revision_id).toBeString();
+      expect(await auditOf(String(faq.id))).toEqual([
+        'cms.faq.create',
+        'cms.faq.update',
+        'cms.faq.submit',
+        'cms.faq.approve',
+        'cms.faq.publish',
+      ]);
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 
   test('rule 10: an FAQ about the offer does not publish while offers are off', async () => {
     const faq = await create('/cms/faqs', 'faqs', {
@@ -283,18 +299,22 @@ describe.skipIf(!url)('MOD-15-API-06a: A29 FAQs, press and the journal', () => {
     ]);
   });
 
-  test('rule 3: a pcm FAQ needs its native review before it publishes', async () => {
-    const faq = await create('/cms/faqs', 'faqs', {
-      locale: 'pcm',
-      question: `Wetin be dis ${run}?`,
-      answer_md: 'Na app.',
-    });
-    const ok = await approved(faq, 'faqs');
-    expect((await step(reviewer, ok, 'publish', 'faqs')).status).toBe(422);
-    const reviewed = await json(await step(reviewer, ok, 'native-review', 'faqs'));
-    expect(reviewed.native_reviewed_by).toBe(reviewer.adminId);
-    expect((await step(reviewer, reviewed, 'publish', 'faqs')).status).toBe(200);
-  });
+  test(
+    'rule 3: a pcm FAQ needs its native review before it publishes',
+    lockingSiteQueue('shared', async () => {
+      const faq = await create('/cms/faqs', 'faqs', {
+        locale: 'pcm',
+        question: `Wetin be dis ${run}?`,
+        answer_md: 'Na app.',
+      });
+      const ok = await approved(faq, 'faqs');
+      expect((await step(reviewer, ok, 'publish', 'faqs')).status).toBe(422);
+      const reviewed = await json(await step(reviewer, ok, 'native-review', 'faqs'));
+      expect(reviewed.native_reviewed_by).toBe(reviewer.adminId);
+      expect((await step(reviewer, reviewed, 'publish', 'faqs')).status).toBe(200);
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 
   // Press --------------------------------------------------------------------------------------
 
@@ -307,69 +327,77 @@ describe.skipIf(!url)('MOD-15-API-06a: A29 FAQs, press and the journal', () => {
       ...extra,
     });
 
-  test('rule 16: coverage publishes only after a working link check; a new URL clears it', async () => {
-    let item = await coverage();
-    expect(item).toMatchObject({ link_status: null, link_checked_at: null });
-    expect(item).not.toHaveProperty('locale');
-    item = await approved(item, 'press');
-    const unchecked = await step(reviewer, item, 'publish', 'press');
-    expect(unchecked.status).toBe(422);
-    expect(await fieldErrors(unchecked)).toEqual(['link_status']);
+  test(
+    'rule 16: coverage publishes only after a working link check; a new URL clears it',
+    lockingSiteQueue('shared', async () => {
+      let item = await coverage();
+      expect(item).toMatchObject({ link_status: null, link_checked_at: null });
+      expect(item).not.toHaveProperty('locale');
+      item = await approved(item, 'press');
+      const unchecked = await step(reviewer, item, 'publish', 'press');
+      expect(unchecked.status).toBe(422);
+      expect(await fieldErrors(unchecked)).toEqual(['link_status']);
 
-    // A failed check is stored as it answered; it still does not publish.
-    linkAnswer = { status: 404, outcome: 'http_error' };
-    const failed = await call(
-      editor,
-      'POST',
-      `/cms/press/${String(item.id)}/link-check`,
-      { reason },
-      String(item.etag),
-    );
-    expect(failed.status).toBe(200);
-    const failedBody = await json(failed);
-    expect(failedBody.outcome).toBe('http_error');
-    expect(failedBody.item).toMatchObject({ link_status: 404, status: 'approved' });
-    expect((await step(reviewer, failedBody.item as Json, 'publish', 'press')).status).toBe(422);
-
-    // A working check: the version and status are unchanged, so the same tag still publishes.
-    linkAnswer = { status: 200, outcome: 'ok' };
-    const good = await json(
-      await call(
+      // A failed check is stored as it answered; it still does not publish.
+      linkAnswer = { status: 404, outcome: 'http_error' };
+      const failed = await call(
         editor,
         'POST',
         `/cms/press/${String(item.id)}/link-check`,
         { reason },
         String(item.etag),
-      ),
-    );
-    const checkedItem = good.item as Json;
-    expect(checkedItem).toMatchObject({ link_status: 200, version: item.version, etag: item.etag });
-    expect(checkedItem.link_checked_at).toBeString();
-    expect(checked).toContain(`https://news.example/story-${run}`);
-    const published = await json(await step(reviewer, checkedItem, 'publish', 'press'));
-    expect(published.status).toBe('published');
+      );
+      expect(failed.status).toBe(200);
+      const failedBody = await json(failed);
+      expect(failedBody.outcome).toBe('http_error');
+      expect(failedBody.item).toMatchObject({ link_status: 404, status: 'approved' });
+      expect((await step(reviewer, failedBody.item as Json, 'publish', 'press')).status).toBe(422);
 
-    // An edit of the URL is a new draft whose link has not been checked.
-    const moved = await json(
-      await call(
-        editor,
-        'PATCH',
-        `/cms/press/${String(item.id)}`,
-        { url: `https://news.example/moved-${run}`, reason },
-        String(published.etag),
-      ),
-    );
-    expect(moved).toMatchObject({ status: 'draft', link_status: null, link_checked_at: null });
-    expect(await auditOf(String(item.id))).toEqual([
-      'cms.press.create',
-      'cms.press.submit',
-      'cms.press.approve',
-      'cms.press.link_check',
-      'cms.press.link_check',
-      'cms.press.publish',
-      'cms.press.update',
-    ]);
-  });
+      // A working check: the version and status are unchanged, so the same tag still publishes.
+      linkAnswer = { status: 200, outcome: 'ok' };
+      const good = await json(
+        await call(
+          editor,
+          'POST',
+          `/cms/press/${String(item.id)}/link-check`,
+          { reason },
+          String(item.etag),
+        ),
+      );
+      const checkedItem = good.item as Json;
+      expect(checkedItem).toMatchObject({
+        link_status: 200,
+        version: item.version,
+        etag: item.etag,
+      });
+      expect(checkedItem.link_checked_at).toBeString();
+      expect(checked).toContain(`https://news.example/story-${run}`);
+      const published = await json(await step(reviewer, checkedItem, 'publish', 'press'));
+      expect(published.status).toBe('published');
+
+      // An edit of the URL is a new draft whose link has not been checked.
+      const moved = await json(
+        await call(
+          editor,
+          'PATCH',
+          `/cms/press/${String(item.id)}`,
+          { url: `https://news.example/moved-${run}`, reason },
+          String(published.etag),
+        ),
+      );
+      expect(moved).toMatchObject({ status: 'draft', link_status: null, link_checked_at: null });
+      expect(await auditOf(String(item.id))).toEqual([
+        'cms.press.create',
+        'cms.press.submit',
+        'cms.press.approve',
+        'cms.press.link_check',
+        'cms.press.link_check',
+        'cms.press.publish',
+        'cms.press.update',
+      ]);
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 
   test('rule 16: a check older than cms.press.link_check_max_age_days does not publish', async () => {
     let item = await approved(await coverage(), 'press');
@@ -430,36 +458,40 @@ describe.skipIf(!url)('MOD-15-API-06a: A29 FAQs, press and the journal', () => {
     expect((await step(reviewer, item, 'native-review', 'press')).status).toBe(404);
   });
 
-  test('a press logo needs its permission; a published release slug change leaves a 301 (rule 13)', async () => {
-    const logo = await call(editor, 'POST', '/cms/press', {
-      kind: 'coverage',
-      title: `Logo ${run}`,
-      logo_id: crypto.randomUUID(),
-      reason,
-    });
-    expect(logo.status).toBe(422);
-    expect(await fieldErrors(logo)).toEqual(['logo_permission']);
+  test(
+    'a press logo needs its permission; a published release slug change leaves a 301 (rule 13)',
+    lockingSiteQueue('shared', async () => {
+      const logo = await call(editor, 'POST', '/cms/press', {
+        kind: 'coverage',
+        title: `Logo ${run}`,
+        logo_id: crypto.randomUUID(),
+        reason,
+      });
+      expect(logo.status).toBe(422);
+      expect(await fieldErrors(logo)).toEqual(['logo_permission']);
 
-    let release = await create('/cms/press', 'press_items', {
-      kind: 'release',
-      title: `Release two ${run}`,
-      slug: `launch-${run}`,
-      summary: 'We launched.',
-    });
-    release = await approved(release, 'press');
-    release = await json(await step(reviewer, release, 'publish', 'press'));
-    const renamed = await call(
-      editor,
-      'PATCH',
-      `/cms/press/${String(release.id)}`,
-      { slug: `launch-day-${run}`, reason },
-      String(release.etag),
-    );
-    expect(renamed.status).toBe(200);
-    const [redirect] = await database.db.execute<{ to_target: string; code: number }>(sql`
+      let release = await create('/cms/press', 'press_items', {
+        kind: 'release',
+        title: `Release two ${run}`,
+        slug: `launch-${run}`,
+        summary: 'We launched.',
+      });
+      release = await approved(release, 'press');
+      release = await json(await step(reviewer, release, 'publish', 'press'));
+      const renamed = await call(
+        editor,
+        'PATCH',
+        `/cms/press/${String(release.id)}`,
+        { slug: `launch-day-${run}`, reason },
+        String(release.etag),
+      );
+      expect(renamed.status).toBe(200);
+      const [redirect] = await database.db.execute<{ to_target: string; code: number }>(sql`
       SELECT to_target, code FROM redirects WHERE from_path = ${`/press/launch-${run}`}`);
-    expect(redirect).toEqual({ to_target: `/press/launch-day-${run}`, code: 301 });
-  });
+      expect(redirect).toEqual({ to_target: `/press/launch-day-${run}`, code: 301 });
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 
   // Journal ------------------------------------------------------------------------------------
 
@@ -517,201 +549,217 @@ describe.skipIf(!url)('MOD-15-API-06a: A29 FAQs, press and the journal', () => {
     expect(missing.status).toBe(422);
   });
 
-  test('rule 9: a safety article needs a content.review_safety approver', async () => {
-    const safety = await article({ category_id: await categoryId('safety') });
-    const byReviewer = await approved(safety, 'journal/articles');
-    const refused = await step(reviewer, byReviewer, 'publish', 'journal/articles');
-    expect(refused.status).toBe(422);
-    expect((await json(refused)).errors).toEqual([
-      expect.objectContaining({ message: expect.stringContaining('safety_review') }),
-    ]);
-    const back = await json(await step(reviewer, byReviewer, 'return', 'journal/articles'));
-    const byExpert = await approved(back, 'journal/articles', expert);
-    expect((await step(expert, byExpert, 'publish', 'journal/articles')).status).toBe(200);
-  });
+  test(
+    'rule 9: a safety article needs a content.review_safety approver',
+    lockingSiteQueue('shared', async () => {
+      const safety = await article({ category_id: await categoryId('safety') });
+      const byReviewer = await approved(safety, 'journal/articles');
+      const refused = await step(reviewer, byReviewer, 'publish', 'journal/articles');
+      expect(refused.status).toBe(422);
+      expect((await json(refused)).errors).toEqual([
+        expect.objectContaining({ message: expect.stringContaining('safety_review') }),
+      ]);
+      const back = await json(await step(reviewer, byReviewer, 'return', 'journal/articles'));
+      const byExpert = await approved(back, 'journal/articles', expert);
+      expect((await step(expert, byExpert, 'publish', 'journal/articles')).status).toBe(200);
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 
-  test('Q3: a medical or legal review is approved by a content.review_legal holder, who becomes its reviewer', async () => {
-    const medical = await article({ medical_or_legal_review: true });
-    const submitted = await json(await step(editor, medical, 'submit', 'journal/articles'));
-    const refused = await step(reviewer, submitted, 'approve', 'journal/articles');
-    expect(refused.status).toBe(403);
-    const ok = await json(await step(expert, submitted, 'approve', 'journal/articles'));
-    expect(ok).toMatchObject({ status: 'approved', reviewer_id: expert.adminId });
-    expect((await step(expert, ok, 'publish', 'journal/articles')).status).toBe(200);
-  });
+  test(
+    'Q3: a medical or legal review is approved by a content.review_legal holder, who becomes its reviewer',
+    lockingSiteQueue('shared', async () => {
+      const medical = await article({ medical_or_legal_review: true });
+      const submitted = await json(await step(editor, medical, 'submit', 'journal/articles'));
+      const refused = await step(reviewer, submitted, 'approve', 'journal/articles');
+      expect(refused.status).toBe(403);
+      const ok = await json(await step(expert, submitted, 'approve', 'journal/articles'));
+      expect(ok).toMatchObject({ status: 'approved', reviewer_id: expert.adminId });
+      expect((await step(expert, ok, 'publish', 'journal/articles')).status).toBe(200);
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 
-  test('Q6: one published featured article per locale; rule 13: a slug change leaves a 301', async () => {
-    let first = await article({ is_featured: true });
-    first = await json(
-      await step(
-        reviewer,
-        await approved(first, 'journal/articles'),
-        'publish',
-        'journal/articles',
-      ),
-    );
-    expect(first.status).toBe('published');
+  test(
+    'Q6: one published featured article per locale; rule 13: a slug change leaves a 301',
+    lockingSiteQueue('shared', async () => {
+      let first = await article({ is_featured: true });
+      first = await json(
+        await step(
+          reviewer,
+          await approved(first, 'journal/articles'),
+          'publish',
+          'journal/articles',
+        ),
+      );
+      expect(first.status).toBe('published');
 
-    // Featuring a second while the first is published and featured.
-    const second = await article();
-    const featured = await call(
-      editor,
-      'PATCH',
-      `/cms/journal/articles/${String(second.id)}`,
-      { is_featured: true, reason },
-      String(second.etag),
-    );
-    expect(featured.status).toBe(409);
-    expect((await json(featured)).detail).toBe('Another journal article is featured.');
+      // Featuring a second while the first is published and featured.
+      const second = await article();
+      const featured = await call(
+        editor,
+        'PATCH',
+        `/cms/journal/articles/${String(second.id)}`,
+        { is_featured: true, reason },
+        String(second.etag),
+      );
+      expect(featured.status).toBe(409);
+      expect((await json(featured)).detail).toBe('Another journal article is featured.');
 
-    // A second featured draft made before the first published meets the index when it publishes.
-    await database.db.execute(sql`
+      // A second featured draft made before the first published meets the index when it publishes.
+      await database.db.execute(sql`
       UPDATE journal_articles SET is_featured = true WHERE id = ${String(second.id)}::uuid`);
-    const [fresh] = await database.db.execute<{ version: number; status: string }>(sql`
+      const [fresh] = await database.db.execute<{ version: number; status: string }>(sql`
       SELECT version, status FROM journal_articles WHERE id = ${String(second.id)}::uuid`);
-    const secondOk = await approved(
-      { ...second, etag: `${fresh!.version}-${fresh!.status}` },
-      'journal/articles',
-    );
-    const clash = await step(reviewer, secondOk, 'publish', 'journal/articles');
-    expect(clash.status).toBe(409);
-    expect((await json(clash)).detail).toBe('Another journal article is featured.');
+      const secondOk = await approved(
+        { ...second, etag: `${fresh!.version}-${fresh!.status}` },
+        'journal/articles',
+      );
+      const clash = await step(reviewer, secondOk, 'publish', 'journal/articles');
+      expect(clash.status).toBe(409);
+      expect((await json(clash)).detail).toBe('Another journal article is featured.');
 
-    // Rule 13 on the published article.
-    const renamed = await call(
-      editor,
-      'PATCH',
-      `/cms/journal/articles/${String(first.id)}`,
-      { slug: `renamed-${run}`, is_featured: false, reason },
-      String(first.etag),
-    );
-    expect(renamed.status).toBe(200);
-    const [redirect] = await database.db.execute<{ to_target: string }>(sql`
+      // Rule 13 on the published article.
+      const renamed = await call(
+        editor,
+        'PATCH',
+        `/cms/journal/articles/${String(first.id)}`,
+        { slug: `renamed-${run}`, is_featured: false, reason },
+        String(first.etag),
+      );
+      expect(renamed.status).toBe(200);
+      const [redirect] = await database.db.execute<{ to_target: string }>(sql`
       SELECT to_target FROM redirects WHERE from_path = ${`/journal/${String(first.slug)}`}`);
-    expect(redirect?.to_target).toBe(`/journal/renamed-${run}`);
-  });
+      expect(redirect?.to_target).toBe(`/journal/renamed-${run}`);
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 
   // Each operation by its own path (the contract freeze, MOD-19 §4.1, reads literal paths) ------
 
-  test('an article through every step: submit, approve, publish, unpublish; native review, schedule, return, archive', async () => {
-    const live = await article();
-    const liveId = String(live.id);
-    const submitted = await json(
-      await call(
-        editor,
-        'POST',
-        `/cms/journal/articles/${liveId}/submit`,
-        { reason },
-        String(live.etag),
-      ),
-    );
-    expect(submitted.status).toBe('in_review');
-    const ok = await json(
-      await call(
-        reviewer,
-        'POST',
-        `/cms/journal/articles/${liveId}/approve`,
-        { reason },
-        String(submitted.etag),
-      ),
-    );
-    expect(ok.status).toBe('approved');
-    const published = await json(
-      await call(
-        reviewer,
-        'POST',
-        `/cms/journal/articles/${liveId}/publish`,
-        { reason },
-        String(ok.etag),
-      ),
-    );
-    expect(published.status).toBe('published');
-    const off = await json(
-      await call(
-        reviewer,
-        'POST',
-        `/cms/journal/articles/${liveId}/unpublish`,
-        { reason },
-        String(published.etag),
-      ),
-    );
-    expect(off.status).toBe('archived');
-    expect(await auditOf(liveId)).toEqual([
-      'cms.article.create',
-      'cms.article.submit',
-      'cms.article.approve',
-      'cms.article.publish',
-      'cms.article.unpublish',
-    ]);
+  test(
+    'an article through every step: submit, approve, publish, unpublish; native review, schedule, return, archive',
+    lockingSiteQueue('shared', async () => {
+      const live = await article();
+      const liveId = String(live.id);
+      const submitted = await json(
+        await call(
+          editor,
+          'POST',
+          `/cms/journal/articles/${liveId}/submit`,
+          { reason },
+          String(live.etag),
+        ),
+      );
+      expect(submitted.status).toBe('in_review');
+      const ok = await json(
+        await call(
+          reviewer,
+          'POST',
+          `/cms/journal/articles/${liveId}/approve`,
+          { reason },
+          String(submitted.etag),
+        ),
+      );
+      expect(ok.status).toBe('approved');
+      const published = await json(
+        await call(
+          reviewer,
+          'POST',
+          `/cms/journal/articles/${liveId}/publish`,
+          { reason },
+          String(ok.etag),
+        ),
+      );
+      expect(published.status).toBe('published');
+      const off = await json(
+        await call(
+          reviewer,
+          'POST',
+          `/cms/journal/articles/${liveId}/unpublish`,
+          { reason },
+          String(published.etag),
+        ),
+      );
+      expect(off.status).toBe('archived');
+      expect(await auditOf(liveId)).toEqual([
+        'cms.article.create',
+        'cms.article.submit',
+        'cms.article.approve',
+        'cms.article.publish',
+        'cms.article.unpublish',
+      ]);
 
-    const pcm = await article({ locale: 'pcm', title: 'Dating wey get intention' });
-    const pcmId = String(pcm.id);
-    const pcmIn = await json(
-      await call(
-        editor,
-        'POST',
-        `/cms/journal/articles/${pcmId}/submit`,
-        { reason },
-        String(pcm.etag),
-      ),
-    );
-    const pcmOk = await json(
-      await call(
-        reviewer,
-        'POST',
-        `/cms/journal/articles/${pcmId}/approve`,
-        { reason },
-        String(pcmIn.etag),
-      ),
-    );
-    const reviewed = await json(
-      await call(
-        reviewer,
-        'POST',
-        `/cms/journal/articles/${pcmId}/native-review`,
-        { reason },
-        String(pcmOk.etag),
-      ),
-    );
-    expect(reviewed.native_reviewed_by).toBe(reviewer.adminId);
-    const scheduled = await json(
-      await call(
-        reviewer,
-        'POST',
-        `/cms/journal/articles/${pcmId}/schedule`,
-        { publish_at: new Date(Date.now() + 86_400_000).toISOString(), reason },
-        String(reviewed.etag),
-      ),
-    );
-    expect(scheduled.status).toBe('scheduled');
-    const returned = await json(
-      await call(
-        reviewer,
-        'POST',
-        `/cms/journal/articles/${pcmId}/return`,
-        { reason },
-        String(scheduled.etag),
-      ),
-    );
-    expect(returned.status).toBe('draft');
-    const archived = await json(
-      await call(
-        editor,
-        'POST',
-        `/cms/journal/articles/${pcmId}/archive`,
-        { reason },
-        String(returned.etag),
-      ),
-    );
-    expect(archived.status).toBe('archived');
+      const pcm = await article({ locale: 'pcm', title: 'Dating wey get intention' });
+      const pcmId = String(pcm.id);
+      const pcmIn = await json(
+        await call(
+          editor,
+          'POST',
+          `/cms/journal/articles/${pcmId}/submit`,
+          { reason },
+          String(pcm.etag),
+        ),
+      );
+      const pcmOk = await json(
+        await call(
+          reviewer,
+          'POST',
+          `/cms/journal/articles/${pcmId}/approve`,
+          { reason },
+          String(pcmIn.etag),
+        ),
+      );
+      const reviewed = await json(
+        await call(
+          reviewer,
+          'POST',
+          `/cms/journal/articles/${pcmId}/native-review`,
+          { reason },
+          String(pcmOk.etag),
+        ),
+      );
+      expect(reviewed.native_reviewed_by).toBe(reviewer.adminId);
+      const scheduled = await json(
+        await call(
+          reviewer,
+          'POST',
+          `/cms/journal/articles/${pcmId}/schedule`,
+          { publish_at: new Date(Date.now() + 86_400_000).toISOString(), reason },
+          String(reviewed.etag),
+        ),
+      );
+      expect(scheduled.status).toBe('scheduled');
+      const returned = await json(
+        await call(
+          reviewer,
+          'POST',
+          `/cms/journal/articles/${pcmId}/return`,
+          { reason },
+          String(scheduled.etag),
+        ),
+      );
+      expect(returned.status).toBe('draft');
+      const archived = await json(
+        await call(
+          editor,
+          'POST',
+          `/cms/journal/articles/${pcmId}/archive`,
+          { reason },
+          String(returned.etag),
+        ),
+      );
+      expect(archived.status).toBe('archived');
 
-    const one = await json(await call(editor, 'GET', `/cms/journal/articles/${pcmId}`));
-    expect(one).toMatchObject({ id: pcmId, status: 'archived', locale: 'pcm' });
-    const listed = await json(
-      await call(editor, 'GET', '/cms/journal/articles?locale=pcm&limit=100'),
-    );
-    expect((listed.items as Json[]).some((item) => item.id === pcmId)).toBe(true);
-  });
+      const one = await json(await call(editor, 'GET', `/cms/journal/articles/${pcmId}`));
+      expect(one).toMatchObject({ id: pcmId, status: 'archived', locale: 'pcm' });
+      const listed = await json(
+        await call(editor, 'GET', '/cms/journal/articles?locale=pcm&limit=100'),
+      );
+      expect((listed.items as Json[]).some((item) => item.id === pcmId)).toBe(true);
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 
   test('each collection reads one row and restores a revision as a new draft', async () => {
     const faq = await json(
