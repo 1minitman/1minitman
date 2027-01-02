@@ -95,10 +95,14 @@ const stalledPendingRedis = (stalled: readonly string[]) => {
   };
 };
 
-/** The start's per-member and per-address caps (P-1049), small enough to reach in a test. */
+/**
+ * The start's per-member and per-address caps (P-1049) and the confirm's per-member cap (P-1446),
+ * small enough to reach in a test.
+ */
 const LIMITS: RateLimitPolicy[] = [
   { key: 'verify_phone.account', scope: 'account', maxRequests: 2, windowSeconds: 86400 },
   { key: 'verify_phone.ip', scope: 'ip', maxRequests: 50, windowSeconds: 3600 },
+  { key: 'verify_phone.confirm.account', scope: 'account', maxRequests: 2, windowSeconds: 3600 },
 ].map(
   (p) =>
     ({ ...p, lockoutSeconds: null, algorithm: 'fixed_window', isActive: true }) as RateLimitPolicy,
@@ -601,6 +605,19 @@ describe('routes', () => {
     expect((await post(app, 'start', body)).status).toBe(429);
     expect((await post(app, 'start', body, 'good', '198.51.100.2')).status).toBe(200);
     expect(calls.filter((call) => call.startsWith('issue'))).toHaveLength(3);
+  });
+
+  test('P-1446: the confirm is capped per member (verify_phone.confirm.account) before any code is checked', async () => {
+    const { step, calls } = harness();
+    const app = appWith(step);
+    expect((await post(app, 'start', { e164: E164, channel: 'sms' })).status).toBe(200);
+    // Wrong codes, so the number stays pending and each confirm reaches the check.
+    const body = { challenge_id: CHALLENGE, code: '000000' };
+    expect((await post(app, 'confirm', body)).status).toBe(422);
+    expect((await post(app, 'confirm', body)).status).toBe(422);
+    const third = await post(app, 'confirm', body);
+    expect(third.status).toBe(429);
+    expect(calls.filter((call) => call.startsWith('verify'))).toHaveLength(2);
   });
 
   test('MOD-06 rule 24: a log scan at debug level over the phone step finds no code', async () => {

@@ -205,19 +205,36 @@ export const createOtpService = (deps: OtpServiceDeps) => {
     if (challenge.lockedUntil !== null && challenge.lockedUntil > now()) {
       throw new ProblemError('locked', { until: iso(challenge.lockedUntil) });
     }
+    // P-1446: a try is claimed before the code is checked, so each check holds its own count.
+    const attempts = await deps.store.claimTry(challenge.id);
+    if (attempts === null) return spent(channel, subject, challenge);
     if (isOtpCodeShape(code) && (await deps.hasher.verify(code, challenge.codeHash))) {
       if (!(await deps.store.consume(challenge.id))) throw new ProblemError('code_expired');
       return challenge;
     }
-    return wrongCode(channel, subject, challenge);
+    return wrongCode(channel, subject, challenge, attempts);
+  };
+
+  /** No try left: the lock already written, or else the lock a last wrong code starts. */
+  const spent = async (
+    channel: OtpChannel,
+    subject: string,
+    challenge: OtpChallenge,
+  ): Promise<never> => {
+    const current = await deps.store.challengeById(challenge.id);
+    if (!current || current.consumedAt !== null) throw new ProblemError('code_expired');
+    if (current.lockedUntil !== null && current.lockedUntil > now()) {
+      throw new ProblemError('locked', { until: iso(current.lockedUntil) });
+    }
+    return wrongCode(channel, subject, current, current.maxAttempts);
   };
 
   const wrongCode = async (
     channel: OtpChannel,
     subject: string,
     challenge: OtpChallenge,
+    attempts: number,
   ): Promise<never> => {
-    const attempts = await deps.store.recordWrongCode(challenge.id);
     const policyKey = verifyPolicyKey(channel);
     const counter = codeSubject(subject, challenge.id);
     let counted = await deps.counter.hit(policyKey, counter);
