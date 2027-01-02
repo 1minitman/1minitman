@@ -157,3 +157,42 @@ export const AdminNetworkTopSchema = z
   })
   .openapi('AdminNetworkTop');
 export type AdminNetworkTop = z.infer<typeof AdminNetworkTopSchema>;
+
+// Edge traffic (MOD-17 GAP-MOD17-02, P-1474; TRX-089: read live from Cloudflare, no history).
+
+/** How Cloudflare's zone traffic is grouped. */
+export const EDGE_TRAFFIC_GROUPS = ['country', 'status_class', 'path'] as const;
+export const EdgeTrafficGroupSchema = z.enum(EDGE_TRAFFIC_GROUPS);
+/** The most rows an answer holds; the rest are summed into `other`. */
+export const EDGE_TRAFFIC_MAX_ROWS = 100;
+
+export const AdminNetworkEdgeTrafficQuerySchema = RangeQuerySchema.extend({
+  group_by: EdgeTrafficGroupSchema.default('country'),
+}).openapi('AdminNetworkEdgeTrafficQuery');
+export type AdminNetworkEdgeTrafficQuery = z.infer<typeof AdminNetworkEdgeTrafficQuerySchema>;
+
+export const AdminNetworkEdgeTrafficRowSchema = z
+  .object({
+    /**
+     * The group: an ISO 3166-1 alpha-2 country (`ZZ` when unknown), a status class `1`–`5`, or a
+     * route template of ours (`/v1/members/:id`). A path that matches no route, and whatever falls
+     * past the row limit, is `other`: never a raw path or query string.
+     */
+    key: z.string().min(1).max(300),
+    requests: z.number().int().nonnegative(),
+    bytes: z.number().int().nonnegative(),
+  })
+  .openapi('AdminNetworkEdgeTrafficRow');
+
+export const AdminNetworkEdgeTrafficSchema = z
+  .object({
+    /** When Cloudflare answered. */
+    fetched_at: instant,
+    group_by: EdgeTrafficGroupSchema,
+    /** True when the rows are the placeholder's fixed sample, not real traffic (until MOD-17-OPS-01). */
+    sample: z.boolean(),
+    /** Most requests first, at most `EDGE_TRAFFIC_MAX_ROWS`. */
+    rows: z.array(AdminNetworkEdgeTrafficRowSchema).max(EDGE_TRAFFIC_MAX_ROWS),
+  })
+  .openapi('AdminNetworkEdgeTraffic');
+export type AdminNetworkEdgeTraffic = z.infer<typeof AdminNetworkEdgeTrafficSchema>;

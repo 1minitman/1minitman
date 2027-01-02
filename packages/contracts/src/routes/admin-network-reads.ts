@@ -1,6 +1,8 @@
 import { createRoute } from '@hono/zod-openapi';
 import type { ProblemCode } from '../errors/registry';
 import {
+  AdminNetworkEdgeTrafficQuerySchema,
+  AdminNetworkEdgeTrafficSchema,
   AdminNetworkRollupQuerySchema,
   AdminNetworkRollupsSchema,
   AdminNetworkSamplePageSchema,
@@ -76,5 +78,19 @@ export const adminNetworkTopRoute = createRoute({
   responses: {
     ...problemResponses(...READ),
     200: { description: 'The top list.', content: json(AdminNetworkTopSchema) },
+  },
+});
+
+export const adminNetworkEdgeTrafficRoute = createRoute({
+  ...base,
+  method: 'get',
+  path: '/network/edge-traffic',
+  summary: 'Edge traffic from Cloudflare by country, status class or route',
+  description:
+    'GAP-MOD17-02 (P-1474; TRX-089): the zone traffic Cloudflare saw over a range, read live with no history, grouped by country, status class or route template. Paths are mapped to our own route templates; anything else is `other`, so no raw path or query string is shown. Until MOD-17-OPS-01 a placeholder answers: not configured in production (503), a fixed sample elsewhere (`sample: true`). Cloudflare unreachable, slow or not configured is a 503. Read only (rule 16); not audited.',
+  request: { query: AdminNetworkEdgeTrafficQuerySchema },
+  responses: {
+    ...problemResponses(...READ),
+    200: { description: 'The edge traffic.', content: json(AdminNetworkEdgeTrafficSchema) },
   },
 });

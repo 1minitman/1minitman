@@ -94,6 +94,7 @@ import { postgresIncidents } from '../network-incidents';
 import { createDetectionStore, createIpRuleReads } from '../network-rules';
 import { createTrafficStore } from '../network-traffic';
 import { createWafReads, createWafStore, placeholderWafReader } from '../network-waf';
+import { createEdgeTrafficReads, placeholderEdgeTrafficReader } from '../network-edge';
 import { postgresSafetyReports, reportQueueCounts } from '../safety-reports';
 import {
   createCmsMediaService,
@@ -931,7 +932,12 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       return `?from=${day.toISOString().slice(0, 10)}&to=${now.toISOString().slice(0, 10)}`;
     }
     // MOD-17-API-03a (P-0844): the network reads take a range (at most network.max_range_days).
-    if (path === '/network/rollups' || path === '/network/samples') {
+    // GAP-MOD17-02 (P-1474): the edge traffic takes the same range.
+    if (
+      path === '/network/rollups' ||
+      path === '/network/samples' ||
+      path === '/network/edge-traffic'
+    ) {
       return `?from=${day.toISOString()}&to=${now.toISOString()}`;
     }
     if (path === '/network/top') {
@@ -1379,6 +1385,14 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         store: createWafStore(database),
         reader: placeholderWafReader('local'),
       }),
+      // GAP-MOD17-02 (P-1474): the edge traffic on the placeholder reader (its sample is scanned).
+      networkEdge: {
+        reads: createEdgeTrafficReads({
+          reader: placeholderEdgeTrafficReader('local'),
+          routePaths: () => [],
+        }),
+        maxRangeDays: () => createTrafficStore(database).maxRangeDays(),
+      },
       // P-0695 (GAP-MOD05-19): the A11 dialogs' options on the real store.
       memberSanctionOptions: postgresSanctionOptions({
         database,

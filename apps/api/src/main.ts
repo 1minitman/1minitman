@@ -5,6 +5,7 @@ import {
   registerIpRuleExecutors,
 } from './modules/network-rules';
 import { createTrafficStore } from './modules/network-traffic';
+import { createEdgeTrafficReads, edgeTrafficReaderFromProcess } from './modules/network-edge';
 import {
   createWafReads,
   createWafStore,
@@ -1852,6 +1853,18 @@ const app = createApp({
       reader: wafReaderFromProcess(env.APP_ENV),
       logger,
     }),
+    // GAP-MOD17-02 (P-1474): the edge traffic; the PLACEHOLDER reader until MOD-17-OPS-01's token.
+    // Paths map to this app's own routes, read when the first request comes (the app is built by
+    // then).
+    networkEdge: {
+      reads: createEdgeTrafficReads({
+        reader: edgeTrafficReaderFromProcess(env.APP_ENV),
+        routePaths: () =>
+          app.routes.filter((route) => route.method !== 'ALL').map((route) => route.path),
+        logger,
+      }),
+      maxRangeDays: () => createTrafficStore(adminDatabase).maxRangeDays(),
+    },
     networkLive,
     safetyReports: {
       reports: safetyReports,
