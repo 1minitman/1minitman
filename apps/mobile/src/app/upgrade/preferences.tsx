@@ -38,6 +38,8 @@ import { useIsOnline } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { FlowError } from '@/components/upgrade/flow-error';
 import { useUpgradeFlow } from '@/lib/upgrade-flow';
+import { UpsellButton } from '@/components/upsell/upsell-button';
+import { planUpsell } from '@/lib/upsell';
 
 const LANGUAGES_KEY = ['options', 'languages'] as const;
 /** One press of the distance stepper, as on D1·F. */
@@ -212,6 +214,14 @@ export default function PartnerPreferences() {
                 onDealbreaker={() => edit(toggleDealbreaker(draft, set.key))}
               />
             ))}
+          {/* P-1436: deal-breakers and premium sections come with Premium; outside the Premium
+              flow (which is already buying it) the lock offers it. B0 has no button yet. */}
+          {entitlements.data && !premium && !flow.inFlow ? (
+            <UpsellButton
+              upsell={entitlements.data.is_verified ? planUpsell('premium') : 'B0'}
+              testID="p3.upsell"
+            />
+          ) : null}
           {sets.error ? (
             <Button
               label={t('common.retry')}

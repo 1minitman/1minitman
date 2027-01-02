@@ -61,14 +61,14 @@ const deckOf = (cards: SpecCard[], extra: Partial<Deck> = {}): Deck => ({
   next_cursor: null,
   ...extra,
 });
-const problem = (reason: string, status: number) =>
+const problem = (reason: string, status: number, upsell: string | null = null) =>
   new AppError({
     reason,
     status,
     requestId: 'req-1',
     retry: status >= 500 ? 'backoff' : 'never',
     fields: [],
-    upsell: null,
+    upsell,
     until: null,
     retryAfterSeconds: null,
   });
@@ -253,7 +253,7 @@ describe('D1 My Specs', () => {
     expect(await screen.findByTestId('deck.failure')).toBeOnTheScreen();
   });
 
-  it('at the daily cap, from a reaction or the deck, AS6 shows with no upsell button', async () => {
+  it('at the daily cap with no upsell named, AS6 shows no upsell button', async () => {
     reactTo.mockRejectedValueOnce(problem('quota_exhausted', 402));
     await open();
     await screen.findByText('Amaka, 26');
@@ -413,12 +413,27 @@ describe('D1 My Specs', () => {
     });
   });
 
-  it('at the daily cap, AS6 leads to who liked you (D7); the upsells wait (GAP-MOD07-37)', async () => {
+  it('at the daily cap, AS6 leads to who liked you (D7)', async () => {
     calls.deck.mockRejectedValue(problem('quota_exhausted', 402));
     await open();
     await fireEvent.press(await screen.findByTestId('deck.capped.likes'));
     expect(mockRouter.push).toHaveBeenCalledWith('/likes');
     expect(screen.queryByText(/Black Badge|Go Premium/)).toBeNull();
+  });
+
+  it("at the daily cap, the refusal's upsell opens D15 with its plan; B0's shows none (P-1436)", async () => {
+    calls.deck.mockRejectedValue(problem('quota_exhausted', 402, 'D15?plan=premium'));
+    await open();
+    await fireEvent.press(await screen.findByTestId('deck.capped.upsell'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/upgrade/plans?plan=premium');
+    expect(screen.getByTestId('deck.capped.upsell')).toHaveTextContent('Get Premium');
+  });
+
+  it('at the daily cap below the Black Badge (upsell B0), no button until B0 exists (P-1436)', async () => {
+    calls.deck.mockRejectedValue(problem('quota_exhausted', 402, 'B0'));
+    await open();
+    expect(await screen.findByTestId('deck.capped')).toBeOnTheScreen();
+    expect(screen.queryByTestId('deck.capped.upsell')).toBeNull();
   });
 
   it('International before a second market is opening soon', async () => {

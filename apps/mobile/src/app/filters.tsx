@@ -27,6 +27,8 @@ import { useHaptic } from '@/lib/haptics';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
+import { UpsellButton } from '@/components/upsell/upsell-button';
+import { planUpsell } from '@/lib/upsell';
 
 const SHOW_ME = ['women', 'men', 'both'] as const;
 const INTENTIONS = [
@@ -48,8 +50,7 @@ const DISTANCE_STEP = 5;
  * "fewer than 5" (the privacy floor) or none, and says when it is counted before deal-breakers; a
  * failed or limited count keeps its last number, marked out of date. Save replaces the document
  * (`PUT`) and the deck is read again; Reset goes back to what is saved. International needs
- * `discovery.international` (Gold): locked without it, with no price while plans are not built
- * (GAP-MOD07-37). Online only for Save. The scarcity card's "Widen" opens it with `distance` set.
+ * `discovery.international` (Gold): locked without it, with "Get Gold" to D15 (P-1436). Online only for Save. The scarcity card's "Widen" opens it with `distance` set.
  */
 export default function Filters() {
   const t = useTranslate();
@@ -286,6 +287,10 @@ export default function Filters() {
           note: international ? null : t('filters.international.locked'),
           testID: 'filters.international',
         })}
+        {/* P-1436: International comes with Gold; the lock offers it (D15, Gold picked). */}
+        {entitlements.data && !international ? (
+          <UpsellButton upsell={planUpsell('gold')} testID="filters.international.upsell" />
+        ) : null}
 
         {problem ? (
           <ErrorText testID="filters.problem">{t(`filters.problem.${problem}`)}</ErrorText>

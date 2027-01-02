@@ -271,6 +271,7 @@ import {
 } from '../modules/network-rules';
 import { mountTrafficRoutes, type TrafficStore } from '../modules/network-traffic';
 import { mountWafRoutes, type WafReads } from '../modules/network-waf';
+import { mountEdgeTrafficRoutes, type EdgeTrafficRoutesDeps } from '../modules/network-edge';
 import { mountNetworkStreamRoutes, type NetworkStream } from '../modules/network-live';
 import { mountRulePackRoutes, type RulePackSource } from '../modules/safety';
 import { mountTrialRoutes, type Trials } from '../modules/billing-trials';
@@ -541,6 +542,8 @@ export interface SurfaceDeps {
   networkTraffic?: TrafficStore;
   /** MOD-17-API-06 (P-1120): the WAF page. Left out, the route answers 503. */
   networkWaf?: WafReads;
+  /** GAP-MOD17-02 (P-1474): Cloudflare's edge traffic, read live. Left out, the route answers 503. */
+  networkEdge?: NonNullable<EdgeTrafficRoutesDeps['edge']>;
   /** MOD-17-API-03b (P-0845): the Live stream. Left out, the route answers 503. */
   networkLive?: NetworkStream;
   /**
@@ -1642,6 +1645,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountWafRoutes(router, {
       guards: deps.auth.admin,
       ...(deps.networkWaf ? { waf: deps.networkWaf } : {}),
+    });
+    // GAP-MOD17-02 (P-1474): the edge traffic, read live and read only (rule 16).
+    mountEdgeTrafficRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.networkEdge ? { edge: deps.networkEdge } : {}),
     });
     // MOD-17-API-03b (P-0845): the Live stream of sampled requests.
     mountNetworkStreamRoutes(router, {

@@ -69,6 +69,8 @@ import { useKeyboardShown } from '@/lib/use-keyboard-shown';
 import { handOffSheet } from '@/lib/safety';
 import { useLeaveIfBlocked } from '@/lib/use-leave-if-blocked';
 import { useLoadState } from '@/lib/load-state';
+import { UpsellButton } from '@/components/upsell/upsell-button';
+import { planUpsell } from '@/lib/upsell';
 
 const length = (text: string) => Array.from(text.trim()).length;
 
@@ -85,7 +87,8 @@ type Row = { pending: PendingMessage } | { message: Message };
  * (own messages) and one reaction from `chat.reaction_set` (six by default, GAP-MOD08-09). Opening
  * reads the conversation up to its newest message; Gold sees "Seen" (rule 12). The other member's
  * typing shows as a line. Read-only shows the reason and closed says so (never why, rule 9) in place
- * of the composer; without `chat.full` the Black Badge line does (D15 is not built, GAP-MOD07-37).
+ * of the composer; without `chat.full` the Black Badge line does, with "Get Premium" for a verified
+ * member (P-1436).
  * The header names the other member from the thread (`other`, P-0837) with the verified mark, and
  * Report and Block act on them; the Chats list's row is only a fallback while the thread loads.
  * "Details" opens D10 (P-0814). The call button shows only while `calls.enabled` is on and opens
@@ -622,9 +625,16 @@ export default function ChatScreen() {
     }
     if (noFullChat) {
       return (
-        <Text muted className="p-4 text-center" testID="chat.upsell">
-          {composerError ?? t('chat.upsell')}
-        </Text>
+        <View className="gap-2 p-4">
+          <Text muted className="text-center" testID="chat.upsell">
+            {composerError ?? t('chat.upsell')}
+          </Text>
+          {/* P-1436: full chat comes with Premium; below the Black Badge, B0 has no button yet. */}
+          <UpsellButton
+            upsell={entitlements.data?.is_verified ? planUpsell('premium') : 'B0'}
+            testID="chat.upsell.button"
+          />
+        </View>
       );
     }
     return (

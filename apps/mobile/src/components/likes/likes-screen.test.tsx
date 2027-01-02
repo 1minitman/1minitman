@@ -4,10 +4,15 @@ import { AccessibilityInfo } from 'react-native';
 import LikesScreen from '@/app/(tabs)/likes';
 import { AppError } from '@/lib/errors';
 import { likesCalls, type LikeItem, type LikesPage } from '@/lib/likes';
+import { profileCalls } from '@/lib/profile';
 
 // MOD-07-MOB-06 (P-0679): D7 against a stand-in API.
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
+jest.mock('@/lib/profile', () => ({
+  ...jest.requireActual('@/lib/profile'),
+  profileCalls: { entitlements: jest.fn() },
+}));
 jest.mock('@/lib/likes', () => ({
   ...jest.requireActual('@/lib/likes'),
   likesCalls: { page: jest.fn(), summary: jest.fn() },
@@ -97,6 +102,26 @@ describe('D7 Likes', () => {
     expect(screen.getByTestId('likes.blurredNote')).toBeOnTheScreen();
     expect(screen.queryByText(/,\s\d\d/)).toBeNull();
     expect(screen.queryByRole('button', { name: /Verify|Upgrade/ })).toBeNull();
+  });
+
+  it('blurred likes: a verified member gets "Get Premium" to D15; below the Black Badge, none (P-1436)', async () => {
+    calls.page.mockResolvedValue(pageOf([hidden]));
+    jest
+      .mocked(profileCalls.entitlements)
+      .mockResolvedValue({ plan: 'free', is_verified: true, entitlements: {} } as never);
+    await open();
+    await fireEvent.press(await screen.findByTestId('likes.upsell'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/upgrade/plans?plan=premium');
+  });
+
+  it('blurred likes for an unverified member: the note, no button (P-1436)', async () => {
+    calls.page.mockResolvedValue(pageOf([hidden]));
+    jest
+      .mocked(profileCalls.entitlements)
+      .mockResolvedValue({ plan: 'free', is_verified: false, entitlements: {} } as never);
+    await open();
+    expect(await screen.findByTestId('likes.blurredNote')).toBeOnTheScreen();
+    expect(screen.queryByTestId('likes.upsell')).toBeNull();
   });
 
   it('a like that shows who opens their profile, from Likes (P-0698)', async () => {

@@ -28,6 +28,8 @@ import { ME_KEY, settingsCalls, type Me } from '@/lib/settings';
 import { useMediaUpload } from '@/lib/use-media-upload';
 import { usePreferencesStore } from '@/stores/preferences';
 import { UndoToast } from '@/components/undo-toast';
+import { UpsellButton } from '@/components/upsell/upsell-button';
+import { nextPlanUpsell } from '@/lib/upsell';
 
 /**
  * PM1 Edit profile (MOD-04-MOB-01b, P-0664): the photo and clip slots up to the plan's caps,
@@ -38,7 +40,7 @@ import { UndoToast } from '@/components/undo-toast';
  * (PM2, PM8) are display-only: no chevron, no
  * press feedback, no button role. A verified member's Lifestyle and Career rows open P1 and P2
  * (P-0924), noted "Premium" while it is not held; the premium sections' own display stays hidden (GAP-MOD07-35, under
- * GAP-MOD04-45) and the D15 upsell on a full plan (GAP-MOD04-45). Offline, nothing moves.
+ * GAP-MOD04-45). A full plan offers the next one up (D15, P-1436). Offline, nothing moves.
  */
 export default function EditProfile() {
   const t = useTranslate();
@@ -155,6 +157,12 @@ export default function EditProfile() {
               <Text variant="caption" muted className="mt-2">
                 {t('pm1.reorderHint')}
               </Text>
+              {/* P-1436 (GAP-MOD04-45): every photo slot of the plan is used: the next plan up. */}
+              {(slotCap(entitlements.data!, 'photo') ?? Infinity) <= photos.length ? (
+                <View className="mt-2">
+                  <UpsellButton upsell={nextPlanUpsell(entitlements.data!)} testID="pm1.upsell" />
+                </View>
+              ) : null}
             </Section>
             {(slotCap(entitlements.data!, 'clip') ?? 1) > 0 || clips.length > 0 ? (
               <Section label={t('pm1.clips')}>

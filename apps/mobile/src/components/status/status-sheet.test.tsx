@@ -69,6 +69,9 @@ test('shows the saved presence and note; Invisible is locked without Gold', asyn
   });
   await press('status.presence.invisible');
   expect(checked('status.presence.invisible')).toBe(false);
+  // P-1436: the lock offers Gold.
+  await press('status.invisible.upsell');
+  expect(mockRouter.push).toHaveBeenCalledWith('/upgrade/plans?plan=gold');
 });
 
 test('with Gold, Invisible can be chosen and saved, with the trimmed note', async () => {

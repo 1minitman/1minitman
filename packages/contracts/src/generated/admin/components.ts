@@ -8583,6 +8583,19 @@ export interface components {
                 }[];
             };
         };
+        AdminNetworkEdgeTraffic: {
+            /** Format: date-time */
+            fetched_at: string;
+            /** @enum {string} */
+            group_by: "country" | "status_class" | "path";
+            sample: boolean;
+            rows: components["schemas"]["AdminNetworkEdgeTrafficRow"][];
+        };
+        AdminNetworkEdgeTrafficRow: {
+            key: string;
+            requests: number;
+            bytes: number;
+        };
         AdminNetworkStreamEvent: {
             /** @enum {string} */
             type: "network.sample";

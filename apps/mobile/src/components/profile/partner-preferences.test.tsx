@@ -288,3 +288,34 @@ describe('in the Premium flow (P-1435)', () => {
     );
   });
 });
+
+describe('the Premium upsell on P3 (P-1436)', () => {
+  test('outside the flow, a verified member without premium sections gets "Get Premium"', async () => {
+    entitlements.mockResolvedValue({ plan: 'free', is_verified: true, entitlements: {} } as never);
+    await show();
+    await act(async () => fireEvent.press(await screen.findByTestId('p3.upsell')));
+    expect(mockRouter.push).toHaveBeenCalledWith('/upgrade/plans?plan=premium');
+  });
+
+  test('below the Black Badge, none; in the Premium flow, none', async () => {
+    entitlements.mockResolvedValue({ plan: 'free', is_verified: false, entitlements: {} } as never);
+    await show();
+    await waitFor(() => expect(entitlements).toHaveBeenCalled());
+    expect(screen.queryByTestId('p3.upsell')).toBeNull();
+  });
+
+  test('in the Premium flow, the flow is the way to Premium: no upsell', async () => {
+    mockParams = { flow: 'premium' };
+    entitlements.mockResolvedValue({ plan: 'free', is_verified: true, entitlements: {} } as never);
+    jest.mocked(upgradeCalls.view).mockResolvedValue({
+      held: false,
+      steps: [
+        { step: 'preferences', done: false },
+        { step: 'pay', done: false },
+      ],
+    } as never);
+    await show();
+    await waitFor(() => expect(screen.getByTestId('p3.save')).toHaveTextContent('Continue'));
+    expect(screen.queryByTestId('p3.upsell')).toBeNull();
+  });
+});
