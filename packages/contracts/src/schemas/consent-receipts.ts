@@ -35,6 +35,10 @@ export const ConsentReceiptCreateSchema = z
 export const AdminConsentReceiptsQuerySchema = z
   .object({
     ...CursorQuerySchema.shape,
+    receipt_id: z.uuid().optional().openapi({
+      description:
+        'P-1494 (TRX-1269): one receipt by its exact id, as a visitor quotes it from the `mm_consent` cookie; a page of 0 or 1 rows. The other filters still apply.',
+    }),
     policy_version: CookiePolicyVersionSchema.optional(),
     gpc: z
       .enum(['true', 'false'])

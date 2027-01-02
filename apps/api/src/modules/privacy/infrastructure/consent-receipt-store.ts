@@ -74,6 +74,8 @@ export const consentReceiptList = defineKeysetList({
 export interface ConsentReceiptQuery {
   limit: number;
   cursor?: string;
+  /** P-1494 (TRX-1269): the exact receipt id a visitor quotes; lower case, as stored. */
+  receiptId?: string;
   policyVersion?: string;
   gpc?: boolean;
   locale?: string;
@@ -93,6 +95,9 @@ export const createAdminConsentReceiptReads = (database: Database): AdminConsent
       ...(query.cursor ? { cursor: query.cursor } : {}),
     });
     const filters: SQL[] = [];
+    if (query.receiptId !== undefined) {
+      filters.push(sql`consent_receipts.receipt_id = ${query.receiptId}::uuid`);
+    }
     if (query.policyVersion !== undefined) {
       filters.push(sql`consent_receipts.policy_version = ${query.policyVersion}`);
     }

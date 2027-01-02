@@ -36,6 +36,17 @@
           {
             "schema": {
               "type": "string",
+              "format": "uuid",
+              "description": "P-1494 (TRX-1269): one receipt by its exact id, as a visitor quotes it from the `mm_consent` cookie; a page of 0 or 1 rows. The other filters still apply."
+            },
+            "required": false,
+            "description": "P-1494 (TRX-1269): one receipt by its exact id, as a visitor quotes it from the `mm_consent` cookie; a page of 0 or 1 rows. The other filters still apply.",
+            "name": "receipt_id",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
               "pattern": "^[0-9]{1,5}\\.[0-9]{1,5}(\\.[0-9]{1,5})?$"
             },
             "required": false,
