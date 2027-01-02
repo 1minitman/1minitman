@@ -208,7 +208,11 @@ describe('awsDuplicateSearch (P-1467, GAP-MOD06-36)', () => {
         { Similarity: 90 },
       ],
     }));
-    const search = awsDuplicateSearch({ client, threshold: () => Promise.resolve(80) });
+    const search = awsDuplicateSearch({
+      client,
+      threshold: () => Promise.resolve(80),
+      enabled: () => Promise.resolve(true),
+    });
     expect(await search.search('own')).toEqual([
       { faceId: 'other-1', similarity: 93.2 },
       // No similarity given: the threshold, the least it can be.
@@ -229,16 +233,37 @@ describe('awsDuplicateSearch (P-1467, GAP-MOD06-36)', () => {
 
   test('off while the threshold is not set: no call', async () => {
     const { client, calls } = fakeClient(() => ({}));
-    const search = awsDuplicateSearch({ client, threshold: () => Promise.resolve(null) });
+    const search = awsDuplicateSearch({
+      client,
+      threshold: () => Promise.resolve(null),
+      enabled: () => Promise.resolve(true),
+    });
     expect(await search.search('own')).toBeNull();
     expect(calls).toEqual([]);
+  });
+
+  test('P-1477 (GAP-MOD06-39): switched off, no call at all, whatever the threshold', async () => {
+    const { client, calls } = fakeClient(() => ({ FaceMatches: [{ Face: { FaceId: 'other' } }] }));
+    const thresholds: number[] = [];
+    const search = awsDuplicateSearch({
+      client,
+      threshold: () => (thresholds.push(80), Promise.resolve(80)),
+      enabled: () => Promise.resolve(false),
+    });
+    expect(await search.search('own')).toBeNull();
+    expect(calls).toEqual([]);
+    expect(thresholds).toEqual([]);
   });
 
   test('an AWS refusal throws, so the job retries it', async () => {
     const { client } = fakeClient(() => {
       throw new RekognitionError('SearchFaces', 503, 'ServiceUnavailableException');
     });
-    const search = awsDuplicateSearch({ client, threshold: () => Promise.resolve(80) });
+    const search = awsDuplicateSearch({
+      client,
+      threshold: () => Promise.resolve(80),
+      enabled: () => Promise.resolve(true),
+    });
     await expect(search.search('own')).rejects.toBeInstanceOf(RekognitionError);
   });
 });

@@ -7,6 +7,7 @@ import {
   awsDuplicateSearch,
   awsLivenessVendor,
   awsTemplateSource,
+  readDuplicateFaceSearchEnabled,
   readDuplicateFaceThreshold,
   fieldCipherFromEnv,
   faceMatcherForRun,
@@ -43,6 +44,7 @@ export const livenessTemplateSettingsForRun = (
         duplicates: awsDuplicateSearch({
           client,
           threshold: () => readDuplicateFaceThreshold(database),
+          enabled: () => readDuplicateFaceSearchEnabled(database),
         }),
       }
     : settings;

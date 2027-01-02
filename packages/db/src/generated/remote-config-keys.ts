@@ -2735,6 +2735,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 30000,
     group: 'vendors',
   },
+  'verification.duplicate_face_search_enabled': {
+    valueType: 'bool',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'badge-rules',
+  },
   'verification.duplicate_face_threshold': {
     valueType: 'number',
     isPublic: false,

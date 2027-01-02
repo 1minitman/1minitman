@@ -3,4 +3,4 @@
 // the command again.
 
 /** The newest migration file this code knows, as `schema_migrations.name` records it. */
-export const LATEST_MIGRATION = '0384_face_duplicate_search.sql';
+export const LATEST_MIGRATION = '0385_face_duplicate_search_switch.sql';

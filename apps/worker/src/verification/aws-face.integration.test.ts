@@ -19,8 +19,11 @@ import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-da
 import {
   AWS_REKOGNITION_VENDOR,
   awsFaceMatcher,
+  DUPLICATE_FACE_SEARCH_ENABLED_KEY,
+  DUPLICATE_FACE_THRESHOLD_KEY,
   FACE_MATCH_THRESHOLD_KEY,
   faceMatcherForRun,
+  readDuplicateFaceSearchEnabled,
   readFaceId,
   readFaceMatchThreshold,
   rekognitionFromEnv,
@@ -107,6 +110,21 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('AWS face adapters on Post
     }, workerUrl);
   });
 
+  test('P-1477: the duplicate search switch is seeded off, and on only when set to true', async () => {
+    expect(await readDuplicateFaceSearchEnabled(worker)).toBe(false);
+    await withSharedTablesLock(async () => {
+      try {
+        await owner.sql`
+          UPDATE remote_config SET value = 'true'::jsonb WHERE key = ${DUPLICATE_FACE_SEARCH_ENABLED_KEY}`;
+        expect(await readDuplicateFaceSearchEnabled(worker)).toBe(true);
+      } finally {
+        await owner.sql`
+          UPDATE remote_config SET value = 'false'::jsonb WHERE key = ${DUPLICATE_FACE_SEARCH_ENABLED_KEY}`;
+      }
+    }, workerUrl);
+    expect(await readDuplicateFaceSearchEnabled(worker)).toBe(false);
+  });
+
   test("a match needs the member's own FaceId from the database", async () => {
     const member = await memberWithTemplate(AWS_REKOGNITION_VENDOR, 'face-own');
     const searched: unknown[] = [];
@@ -172,6 +190,30 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('AWS face adapters on Post
       score: null,
       faceCount: null,
     });
+  });
+
+  test("P-1467, P-1477: the run's duplicate search is off while the switch is, and without a threshold makes no call", async () => {
+    const aws = { APP_ENV: 'local', ...keys, AWS_REKOGNITION_COLLECTION_ID: 'faces' };
+    const search = livenessTemplateSettingsForRun(worker, aws).duplicates;
+    expect(search).toBeDefined();
+    // Seeded off (0385): no call, whatever the threshold.
+    expect(await search!.search('face-1')).toBeNull();
+    await withSharedTablesLock(async () => {
+      try {
+        await owner.sql`
+          UPDATE remote_config SET value = 'true'::jsonb WHERE key = ${DUPLICATE_FACE_SEARCH_ENABLED_KEY}`;
+        await owner.sql`
+          UPDATE remote_config SET value = 'null'::jsonb WHERE key = ${DUPLICATE_FACE_THRESHOLD_KEY}`;
+        // On, but no threshold: still no call.
+        expect(await search!.search('face-1')).toBeNull();
+      } finally {
+        await owner.sql`
+          UPDATE remote_config SET value = 'false'::jsonb WHERE key = ${DUPLICATE_FACE_SEARCH_ENABLED_KEY}`;
+        await owner.sql`
+          UPDATE remote_config SET value = '80'::jsonb WHERE key = ${DUPLICATE_FACE_THRESHOLD_KEY}`;
+      }
+    }, workerUrl);
+    expect(livenessTemplateSettingsForRun(worker, { APP_ENV: 'local' }).duplicates).toBeUndefined();
   });
 
   test('production refuses a collection without the region and a complete key', () => {
