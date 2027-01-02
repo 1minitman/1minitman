@@ -99,6 +99,7 @@ import ns_compare from './compare.json';
 import ns_country from './country.json';
 import ns_d11 from './d11.json';
 import ns_deck from './deck.json';
+import ns_deletion from './deletion.json';
 import ns_email from './email.json';
 import ns_error from './error.json';
 import ns_filters from './filters.json';
@@ -309,6 +310,7 @@ const en = {
   ...ns_country,
   ...ns_d11,
   ...ns_deck,
+  ...ns_deletion,
   ...ns_email,
   ...ns_error,
   ...ns_filters,

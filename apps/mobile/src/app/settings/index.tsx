@@ -36,6 +36,7 @@ import { useConfigSection } from '@/lib/config';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useLoadState } from '@/lib/load-state';
 import { useIsOnline } from '@/lib/network';
+import { STANDING_KEY, standingCalls } from '@/lib/standing';
 
 const THEMES = ['system', 'light', 'dark'] as const;
 // P-1308 (TRX-1082): the 1-Minute Intro length (P-1276's `intro_time`), standard first.
@@ -48,7 +49,8 @@ const INTRO_TIMES = ['standard', 'extended', 'untimed'] as const;
  * appearance. Each switch saves at once through `PUT /v1/me/settings` and goes back if refused.
  * A row whose screen is not built opens nothing (`SETTINGS_LINKS`); a row with neither a screen nor
  * a value is not shown. Hidden until their APIs land (GAP-MOD03-104): DISCOVERY, NOTIFICATIONS,
- * read receipts, incognito, trusted contacts, privacy and data, language and delete account.
+ * read receipts, incognito, trusted contacts, and privacy and data. DELETE ACCOUNT (P-1433) is the
+ * last row, shown while `GET /v1/me/account-status` lists `delete`; it opens AS2.
  * ACCESSIBILITY (P-1308): the 1-Minute Intro length the member needs (STD-03 §7.4 rule 7).
  */
 export default function Settings() {
@@ -92,6 +94,9 @@ export default function Settings() {
   });
   // BL6 (P-0898): offered only while a lapse is coming; otherwise the API answers 409 and no row shows.
   const lapse = useQuery({ queryKey: LAPSE_KEY, queryFn: lapseCalls.view, retry: false });
+  // P-1433: the Delete account row follows the actions the account status lists.
+  const standing = useQuery({ queryKey: STANDING_KEY, queryFn: standingCalls.read });
+  const canDelete = standing.data?.actions.includes('delete') ?? false;
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -374,6 +379,17 @@ export default function Settings() {
               </View>
             </Section>
           </>
+        ) : null}
+
+        {canDelete ? (
+          <View className="mt-4.5 overflow-hidden rounded border border-border">
+            <Row
+              label={t('deletion.row')}
+              value=""
+              onPress={() => router.push('/account/delete')}
+              testID="settings.deleteAccount"
+            />
+          </View>
         ) : null}
 
         <View className="mt-6">

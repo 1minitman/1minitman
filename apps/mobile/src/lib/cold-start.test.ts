@@ -34,6 +34,8 @@ test('the route as an href: its path and its own params', () => {
 test('a signed-out device may show the entry, the language list, sign-in and set-up only', () => {
   expect(isPublicRoute('/', [])).toBe(true);
   expect(isPublicRoute('/language', ['language'])).toBe(true);
+  // P-1433: AS4 outlives the session its deletion revoked.
+  expect(isPublicRoute('/deletion-set', ['deletion-set'])).toBe(true);
   expect(isPublicRoute('/sign-in', ['(auth)', 'sign-in'])).toBe(true);
   expect(isPublicRoute('/name', ['(onboarding)', 'name'])).toBe(true);
   // P-1111: LG1–LG3, which A5 opens before sign-up; nothing else under the folder.
