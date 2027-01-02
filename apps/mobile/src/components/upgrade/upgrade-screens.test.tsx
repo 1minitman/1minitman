@@ -200,6 +200,14 @@ describe('P6 Premium is active', () => {
     expect(conversations).not.toHaveBeenCalled();
   });
 
+  it('names the plan only once the server says it is held, whatever the route says (P-1457)', async () => {
+    mockParams.plan = 'gold';
+    view.mockResolvedValue({ ...held('gold', null), held: false });
+    await show(<PlanActive />);
+    expect(await screen.findByTestId('upgrade.active.notYet')).toBeOnTheScreen();
+    expect(screen.queryByText('Your Gold plan is active')).toBeNull();
+  });
+
   it('the action is read once: a refused read says why and is not read again', async () => {
     view.mockRejectedValue(problem('dependency_unavailable', 503));
     await show(<PlanActive />);
