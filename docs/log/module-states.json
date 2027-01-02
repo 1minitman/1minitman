@@ -47,7 +47,7 @@
     "title": "Black Badge verification",
     "plan": "execution/1MM-EXE-MOD-06-BLACK-BADGE-VERIFICATION.md",
     "state": "API gate passed",
-    "since": "3 Jan 2027",
+    "since": "2 Jan 2027",
     "openGaps": 16,
     "lastEntryBefore": "P-0005"
   },
