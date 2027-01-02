@@ -15,6 +15,8 @@ export const DECK_EXCLUSIONS = {
   self: 'page',
   /** The candidate's profile is not hidden. */
   hidden: 'page',
+  /** The candidate has not paused their profile (P-1441, migration 0383). */
+  paused: 'page',
   /** The candidate's account is active. */
   status: 'page',
   /** for_you: within the viewer's distance (at least 2 km), both points known. */

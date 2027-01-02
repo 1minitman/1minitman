@@ -912,6 +912,10 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10-WRK-02 billing job
           },
         }),
         appEnv: 'production',
+        // This member's invoice and no dispute (P-1462): the pass of 100 could fill with other
+        // suites' invoices, all older than this one.
+        onlyUsers: [user],
+        onlyDisputes: [],
       }).handle({}, { database: worker, logger });
       const failed = logger.lines
         .slice(before)
@@ -929,6 +933,8 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10-WRK-02 billing job
       await createInvoicesRender({
         storage: () => ({ ok: false, missing: ['R2_BUCKET_INVOICES'] }),
         appEnv: 'production',
+        onlyUsers: [user],
+        onlyDisputes: [],
       }).handle({}, { database: worker, logger });
       const waiting = logger.lines.find(
         (l) => l.message === 'invoices.render is waiting for storage',

@@ -512,17 +512,18 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
 
   test('P-0804: the poller sends only kinds media.process handles, so older assets of another kind never starve a batch', async () => {
     const member = await newMember();
-    // Three stuck assets of a kind the job does not process, older than the photo.
+    // Three stuck assets of a kind the job does not process, older than the photo: from -infinity.
     for (let i = 0; i < 3; i += 1) {
       await worker.db.execute(sql`
         INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, created_at)
         VALUES (${member}::uuid, 'group_avatar', ${`tmp/${run}/${crypto.randomUUID()}`},
-                'image/jpeg', 10, 'processing', now() - interval '3 days')`);
+                'image/jpeg', 10, 'processing', '-infinity')`);
     }
     const photo = await upload(member, 'photo', 1);
-    // Older than any other test's pending media, younger than the avatars.
+    // Younger than the avatars, older than any pending media another suite leaves (P-1462: two
+    // days ago was not; the pass takes two, oldest first).
     await worker.db.execute(
-      sql`UPDATE media_assets SET created_at = now() - interval '2 days' WHERE id = ${photo}::uuid`,
+      sql`UPDATE media_assets SET created_at = '1900-01-01T00:00:00Z' WHERE id = ${photo}::uuid`,
     );
     const sent: string[] = [];
     // Two per pass: without the kind filter the oldest two, both group avatars, would be sent.

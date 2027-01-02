@@ -340,6 +340,8 @@ describe('sending a Direct Spec', () => {
     const cases: [SendDirectSpecResult, Record<string, unknown>][] = [
       [{ ok: false, refusal: 'unreachable' }, { code: 'not_found' }],
       [{ ok: false, refusal: 'restricted' }, { code: 'restricted' }],
+      // P-1441 (TRX-1216): a paused sender starts no new contact.
+      [{ ok: false, refusal: 'profile_paused' }, { code: 'profile_paused' }],
       [{ ok: false, refusal: 'conversation_exists' }, { code: 'conversation_exists' }],
       [
         { ok: false, refusal: 'week_limit', used: 20 },

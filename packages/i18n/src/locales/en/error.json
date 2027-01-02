@@ -95,6 +95,7 @@
   "error.group_banned": "You can't join this group.",
   "error.group_full": "This group is full right now.",
   "error.group_paused": "This group is paused for now. Try again later.",
+  "error.profile_paused": "Your profile is paused. Resume it to keep browsing and to like people.",
   "error.owner_cannot_leave": "Hand the group to one of its admins before you leave.",
   "error.channel_unavailable": "We can't send a code that way. Choose another option.",
   "error.already_answered": "You've already answered this. Refresh to see where it stands now.",

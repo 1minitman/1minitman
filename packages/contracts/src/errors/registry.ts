@@ -158,6 +158,8 @@ export const PROBLEM_CODES = {
   category_locked: def('domain', 409, 'never', 'Category locked'),
   group_full: def('domain', 409, 'never', 'Group full'),
   group_paused: def('domain', 409, 'never', 'Group paused'),
+  // P-1441 (TRX-1216): a paused member starts no new contact until they resume (AS2, D17).
+  profile_paused: def('domain', 409, 'never', 'Profile paused'),
   group_banned: def('domain', 403, 'never', 'Group banned'),
   group_role_required: def('domain', 403, 'never', 'Group role required'),
   already_member: def('domain', 409, 'refresh', 'Already member'),

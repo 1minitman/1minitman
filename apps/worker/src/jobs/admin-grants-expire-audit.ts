@@ -35,8 +35,16 @@ export interface GrantExpireOutcome {
  */
 export const recordExpiredGrants = async (
   database: Database,
-  { batchSize = GRANT_EXPIRE_BATCH_SIZE }: { batchSize?: number } = {},
+  {
+    batchSize = GRANT_EXPIRE_BATCH_SIZE,
+    onlyIds,
+  }: {
+    batchSize?: number;
+    /** Tests only (P-1462): these grants and no others (the suites share a database). */
+    onlyIds?: readonly string[];
+  } = {},
 ): Promise<GrantExpireOutcome> => {
+  const scope = onlyIds ? `{${onlyIds.join(',')}}` : null;
   let recorded = 0;
   let batches = 0;
   for (;;) {
@@ -47,6 +55,7 @@ export const recordExpiredGrants = async (
                  AS expires_at
           FROM admin_user_roles g
          WHERE g.revoked_at IS NULL AND g.expires_at <= now() AND NOT g.is_break_glass
+           AND (${scope}::uuid[] IS NULL OR g.id = ANY (${scope}::uuid[]))
            AND NOT EXISTS (
              SELECT 1 FROM admin_audit_log a
               WHERE a.target_type = ${GRANT_TARGET} AND a.target_id = g.id::text
@@ -88,12 +97,26 @@ export const recordExpiredGrants = async (
  * `admin.grants.expire_audit` (MOD-01-WRK-followup-grant-expiry-audit, TRX-198). Every minute
  * (migration 0047); safe to run on demand: with nothing due it writes nothing.
  */
-export const adminGrantsExpireAudit = defineJob({
-  name: 'admin.grants.expire_audit',
-  async handle(_payload, { database, logger }) {
-    const outcome = await recordExpiredGrants(database);
-    if (outcome.recorded > 0) {
-      logger.info('expired grants recorded in the audit log', { recorded: outcome.recorded });
-    }
-  },
-});
+export const createAdminGrantsExpireAudit = (
+  options: {
+    /**
+     * Tests only (P-1462): these grants and no others, so a test never records a grant another
+     * suite left expired on a shared database. Never set in production wiring.
+     */
+    onlyIds?: readonly string[];
+  } = {},
+) =>
+  defineJob({
+    name: 'admin.grants.expire_audit',
+    async handle(_payload, { database, logger }) {
+      const outcome = await recordExpiredGrants(
+        database,
+        options.onlyIds ? { onlyIds: options.onlyIds } : {},
+      );
+      if (outcome.recorded > 0) {
+        logger.info('expired grants recorded in the audit log', { recorded: outcome.recorded });
+      }
+    },
+  });
+
+export const adminGrantsExpireAudit = createAdminGrantsExpireAudit();

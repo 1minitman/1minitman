@@ -168,6 +168,7 @@ const deck = (
     },
     reader: {
       localDay: () => Promise.resolve('2026-12-17'),
+      paused: () => Promise.resolve(false),
       cityOf: () => Promise.resolve(null),
       filters: () => Promise.resolve({ max_distance_km: 25, age_min: 25, age_max: 40 }),
       cards: (_viewer, ids) =>

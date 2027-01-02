@@ -124,27 +124,52 @@ export const billingRenewalWatch = createRenewalWatch({
 });
 
 /** `billing.trial_reminder`: N16 once, in the 24 hours before a store trial's charge. */
-export const billingTrialReminder = defineJob({
-  name: 'billing.trial_reminder',
-  expireInSeconds: 600,
-  async handle(_payload, { database, logger, signal }) {
-    const outcome = await runTrialReminders(database, signal ? { signal } : {});
-    logger.info('billing.trial_reminder finished', { ...outcome });
-  },
-});
+export const createBillingTrialReminder = (
+  options: {
+    /**
+     * Tests only (P-1462): these members' trials and no others, so a test never reminds a trial
+     * another suite left on a shared database. Never set in production wiring.
+     */
+    onlyUsers?: readonly string[];
+  } = {},
+) =>
+  defineJob({
+    name: 'billing.trial_reminder',
+    expireInSeconds: 600,
+    async handle(_payload, { database, logger, signal }) {
+      const outcome = await runTrialReminders(database, {
+        ...(signal ? { signal } : {}),
+        ...(options.onlyUsers ? { onlyUsers: options.onlyUsers } : {}),
+      });
+      logger.info('billing.trial_reminder finished', { ...outcome });
+    },
+  });
+
+export const billingTrialReminder = createBillingTrialReminder();
 
 /** `webhooks.retry`: failed billing webhook events back to `received` after their backoff. */
-export const webhooksRetry = defineJob({
-  name: 'webhooks.retry',
-  expireInSeconds: 50,
-  async handle(_payload, { database, logger }) {
-    const outcome = await retryFailedWebhooks({
-      database,
-      notifier: postgresFailureNotifier(database),
-    });
-    logger.info('webhooks.retry finished', { ...outcome });
-  },
-});
+export const createWebhooksRetry = (
+  options: {
+    /**
+     * Tests only (P-1462): these events and no others, so a test never requeues an event another
+     * suite left on a shared database. Never set in production wiring.
+     */
+    onlyEvents?: readonly string[];
+  } = {},
+) =>
+  defineJob({
+    name: 'webhooks.retry',
+    expireInSeconds: 50,
+    async handle(_payload, { database, logger }) {
+      const outcome = await retryFailedWebhooks(
+        { database, notifier: postgresFailureNotifier(database) },
+        options.onlyEvents ? { onlyEvents: options.onlyEvents } : {},
+      );
+      logger.info('webhooks.retry finished', { ...outcome });
+    },
+  });
+
+export const webhooksRetry = createWebhooksRetry();
 
 // MOD-10-WRK-02 (P-0526; plan §4.2, §8 row 13; TRX-313): `billing.reconcile`,
 // `entitlements.reconcile`, `lapse.purge`, `briefing.refresh` and `invoices.render`, on the crons
@@ -263,6 +288,12 @@ export const createInvoicesRender = (options: {
   appEnv: string;
   /** P-1330: the evidence bucket for dispute packs; absent or null, none is rendered. */
   disputePacks?: () => ObjectTarget | null;
+  /**
+   * Tests only (P-1462): these members' invoices and these disputes and no others, so a test never
+   * renders what another suite left on a shared database. Never set in production wiring.
+   */
+  onlyUsers?: readonly string[];
+  onlyDisputes?: readonly string[];
 }) =>
   defineJob({
     name: 'invoices.render',
@@ -280,7 +311,10 @@ export const createInvoicesRender = (options: {
               error: error instanceof Error ? error.name : 'error',
             }),
         },
-        signal ? { signal } : {},
+        {
+          ...(signal ? { signal } : {}),
+          ...(options.onlyUsers ? { onlyUsers: options.onlyUsers } : {}),
+        },
       );
       if (!storage.ok)
         logger.warn('invoices.render is waiting for storage', { missing: storage.missing });
@@ -303,7 +337,10 @@ export const createInvoicesRender = (options: {
           notifier: postgresFailureNotifier(database),
           logger,
         },
-        signal ? { signal } : {},
+        {
+          ...(signal ? { signal } : {}),
+          ...(options.onlyDisputes ? { onlyDisputes: options.onlyDisputes } : {}),
+        },
       );
       logger.info('invoices.render finished', {
         ...outcome,

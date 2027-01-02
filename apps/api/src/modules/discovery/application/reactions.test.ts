@@ -23,6 +23,7 @@ const store = (overrides: Partial<ReactionStore> = {}): ReactionStore => ({
   isReplay: () => Promise.resolve(false),
   lockPairMatch: () => Promise.resolve(null),
   targetAvailable: () => Promise.resolve(true),
+  actorPaused: () => Promise.resolve(false),
   record: () => Promise.resolve({ ok: false, refusal: 'unknown_actor' }),
   undo: () => Promise.resolve({ ok: false, refusal: 'nothing_to_undo' }),
   undoUntil: () => Promise.resolve(null),

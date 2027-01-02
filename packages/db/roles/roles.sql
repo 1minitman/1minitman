@@ -373,8 +373,8 @@ GRANT UPDATE (first_name, last_name, onboarding_draft, onboarding_step, locale, 
 --   profiles.country; read by GET /v1/me, discovery, GD2's home-country rules and the A35 scopes.
 --   profiles: no write to is_hidden or hidden_reason (moderation and trust and safety, on the admin
 --   and worker logins), birth_date once created, incognito, show_distance, profile_strength
---   (set_profile_strength, 0076) or premium_sections_done. spotlight_opt_out is the member's own
---   MF6 switch.
+--   (set_profile_strength, 0076), premium_sections_done or paused_at (set_profile_pause, 0383).
+--   spotlight_opt_out is the member's own MF6 switch.
 REVOKE INSERT, UPDATE ON profiles FROM app_api;
 GRANT UPDATE (nickname, nickname_is_default, nickname_changed_at, gender, interested_in, intention,
               bio, height_cm, relationship_history, job_title, employer, show_employer, industry_id,
@@ -799,6 +799,9 @@ GRANT EXECUTE ON FUNCTION deck_recheck(uuid, text, uuid[], boolean) TO app_api;
 -- withheld above); incognito_entitled() is read by the member API's spec-profile and deck reads.
 GRANT EXECUTE ON FUNCTION set_profile_privacy(uuid, boolean, boolean) TO app_api;
 GRANT EXECUTE ON FUNCTION incognito_entitled(member_role_t) TO app_api;
+-- Migration 0383 (P-1441, TRX-1216): AS2's and D17's pause, the member's only write to
+-- profiles.paused_at (is_hidden stays the admin's and worker's).
+GRANT EXECUTE ON FUNCTION set_profile_pause(uuid, boolean) TO app_api;
 
 -- Age checks (MOD-09-API-05, P-0502, migration 0178): the member API writes nothing here directly
 -- (the ID goes through submit_age_check(), a guarded definer) and reads, under row-level security,

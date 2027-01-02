@@ -252,6 +252,7 @@ export const SECTION_SPECS: {
         sql`p.spotlight_opt_out`,
         sql`p.show_distance`,
         sql`p.incognito`,
+        at(sql`p.paused_at`, 'paused_at'),
         sql`p.profile_strength::int AS profile_strength`,
         sql`p.premium_sections_done::text[] AS premium_sections_done`,
         at(sql`p.updated_at`, 'updated_at'),

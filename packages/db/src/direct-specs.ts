@@ -62,6 +62,7 @@ export interface DirectSpecRow {
 export type SendDirectSpecRefusal =
   | { refusal: 'unreachable' }
   | { refusal: 'restricted' }
+  | { refusal: 'profile_paused' }
   | { refusal: 'conversation_exists' }
   | { refusal: 'week_limit'; used: number }
   | { refusal: 'abroad_limit'; used: number }
@@ -75,6 +76,8 @@ const sendRefusalOf = (error: unknown): SendDirectSpecRefusal => {
   const pg = pgError(error);
   if (pg?.code === 'P0002' && pg.message === 'unreachable') return { refusal: 'unreachable' };
   if (pg?.code === '42501' && pg.message === 'restricted') return { refusal: 'restricted' };
+  // 0383 (P-1441): the sender paused their profile.
+  if (pg?.code === '55000' && pg.message === 'profile paused') return { refusal: 'profile_paused' };
   // The function's own check, or the unique indexes when two sends race past it.
   if (pg?.code === '23505') return { refusal: 'conversation_exists' };
   if (pg?.code === '53400' && pg.message === 'week limit')

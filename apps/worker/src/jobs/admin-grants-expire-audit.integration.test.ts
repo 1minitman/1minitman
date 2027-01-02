@@ -11,7 +11,7 @@ import {
 } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import {
-  adminGrantsExpireAudit,
+  createAdminGrantsExpireAudit,
   GRANT_EXPIRE_ACTION,
   GRANT_TARGET,
   recordExpiredGrants,
@@ -264,9 +264,12 @@ describe.skipIf(!ready)('admin.grants.expire_audit', () => {
   test(
     'the job handler logs what it recorded, and nothing when nothing is due',
     locking(async () => {
-      await grant(-1);
+      const id = await grant(-1);
+      // This grant only (P-1462): an expired grant another suite leaves meanwhile (the API's admin
+      // tests do not take the lock) would be logged by the quiet run.
+      const job = createAdminGrantsExpireAudit({ onlyIds: [id] });
       const logger = recordingLogger();
-      await adminGrantsExpireAudit.handle({}, { database: worker, logger });
+      await job.handle({}, { database: worker, logger });
       expect(logger.lines).toContainEqual(
         expect.objectContaining({
           level: 'info',
@@ -274,7 +277,7 @@ describe.skipIf(!ready)('admin.grants.expire_audit', () => {
         }),
       );
       const quiet = recordingLogger();
-      await adminGrantsExpireAudit.handle({}, { database: worker, logger: quiet });
+      await job.handle({}, { database: worker, logger: quiet });
       expect(quiet.lines).toEqual([]);
     }),
     LOCK_WAIT_MS,

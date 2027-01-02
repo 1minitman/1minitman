@@ -1,9 +1,11 @@
 # P-0996 (TRX-771): screens a member reaches only in a state a local stack has or by a link, each
 # opened and checked: MF4 a call (calls are off at launch, so "coming soon", by design), MF1
 # nobody "somewhat" yet, MF6 Spotlight (off until the owner sets its window), OB2 the language list (English only
-# while locale.fr is off), and BL4 a cancelled plan (the runner writes it: --billing cancelled).
+# while locale.fr is off), BL4 a cancelled plan (the runner writes it: --billing cancelled), and
+# D15 (P-1434) for the fixture member, verified and Premium: Premium is theirs, Gold is picked, and
+# Continue opens Gold's first step not done.
 appId: ${APP_ID}
-name: MF4, MF1, MF6, OB2, BL4 · states by link
+name: MF4, MF1, MF6, OB2, BL4, D15 · states by link
 tags:
   - signed-in
   - states
@@ -48,5 +50,19 @@ tags:
 - extendedWaitUntil:
     visible:
       id: 'bl4.cancelled'
+    timeout: 15000
+- openLink: oneminitman://upgrade/plans?plan=gold
+- extendedWaitUntil:
+    visible:
+      id: 'd15.current.premium'
+    timeout: 15000
+- assertVisible:
+    id: 'd15.plan.gold'
+- takeScreenshot: d15-plans
+- tapOn:
+    id: 'd15.continue'
+- extendedWaitUntil:
+    visible:
+      id: 'screen\.GD[2-5]'
     timeout: 15000
 - takeScreenshot: states-by-link
