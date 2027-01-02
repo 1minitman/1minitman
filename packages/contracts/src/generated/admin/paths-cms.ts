@@ -4259,7 +4259,7 @@ export interface paths {
         put?: never;
         /**
          * Create a preview link
-         * @description A signed link to one item's working copy, for `cms.preview_link_days` days (7). Stateless: it cannot be revoked before it expires; the draft it shows is the item's at the time it is opened. Only an item of the export's types that exists in that locale and is not archived (else 404); never an investor document. Audited `cms.preview_link.create`.
+         * @description A signed link to one item's working copy, for `cms.preview_link_days` days (7). Stateless: it cannot be revoked before it expires; the draft it shows is the item's at the time it is opened. `url` is the preview project's page for the link (TRX-1217), absent while `CMS_PREVIEW_ORIGIN` is not set. Only an item of the export's types that exists in that locale and is not archived (else 404); never an investor document. Audited `cms.preview_link.create`.
          */
         post: {
             parameters: {
@@ -5614,7 +5614,7 @@ export interface paths {
         get?: never;
         /**
          * Change a site setting
-         * @description The whole value, checked against the key's schema. `maintenance` and `emergency_numbers` go to a second admin (202); an emergency number needs `verified_by` and `verified_at` (rule 14). A key with no defined shape (GAP-MOD15-20) is 422.
+         * @description The whole value, checked against the key's schema. `maintenance` and `emergency_numbers` go to a second admin (202); `emergency_numbers` entries hold the website's text only (`country`, `service`, `notes`), and a `number` or its verification is 422: `countries` holds the number (rule 14, TRX-1204). A key with no defined shape (GAP-MOD15-20) is 422.
          */
         put: {
             parameters: {

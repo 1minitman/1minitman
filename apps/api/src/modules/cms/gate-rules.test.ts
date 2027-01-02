@@ -137,7 +137,7 @@ const GATE_RULES: Record<number, Row> = {
   14: {
     proof: [
       `${SET} › rule 14: maintenance goes to a second admin; one request at a time; the approval writes it`,
-      `${SET} › rule 14: an emergency number with no verification is refused before any request`,
+      `${SET} › rule 14 with P-1429: an emergency number in the setting is refused before any request`,
     ],
   },
   15: {

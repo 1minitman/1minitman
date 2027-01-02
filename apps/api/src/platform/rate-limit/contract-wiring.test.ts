@@ -247,6 +247,7 @@ const MIGRATIONS = join(import.meta.dir, '../../../../../packages/db/migrations'
 const COUNTED_SCOPES: Readonly<Record<string, string>> = {
   'admin.abuse_rule_test': 'account',
   'admin.search': 'account',
+  'admin.test_send': 'account',
   'billing.checkout': 'account',
   'billing.reads': 'account',
   'billing.restore': 'account',

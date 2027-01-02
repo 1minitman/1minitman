@@ -1377,6 +1377,32 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     writes: [['template.test_send'], ['template.test_send', 'template.test_send_failed']],
     proof: "MOD-11's gate",
   },
+  // P-1423 (TRX-1198; GAP-MOD11-02): the admin's own test destinations. A set or a remove writes
+  // one row; nothing to remove writes none; the SMS code's send writes one (and a second when the
+  // vendor refuses it); a wrong or ended code writes none.
+  'PUT /admin/v1/me/test-destinations/push': {
+    module: 'MOD-11',
+    writes: [['admin.test_destination.set']],
+    proof: "MOD-11's gate",
+  },
+  'PUT /admin/v1/me/test-destinations/sms': {
+    module: 'MOD-11',
+    writes: [
+      ['admin.test_destination.code_sent'],
+      ['admin.test_destination.code_send_failed', 'admin.test_destination.code_sent'],
+    ],
+    proof: "MOD-11's gate",
+  },
+  'POST /admin/v1/me/test-destinations/sms/verify': {
+    module: 'MOD-11',
+    writes: [['admin.test_destination.set'], []],
+    proof: "MOD-11's gate",
+  },
+  'DELETE /admin/v1/me/test-destinations/{channel}': {
+    module: 'MOD-11',
+    writes: [['admin.test_destination.remove'], []],
+    proof: "MOD-11's gate",
+  },
   // MOD-00 console (MOD-00-API-followup-notifications-saved-views, GAP-MOD00-07): the admin's own
   // notices and saved views. Each write that changes a row is audited; a
   // repeat mark changes nothing and writes none. Read-all writes one row with the count.
@@ -1832,7 +1858,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus global search with its term in the body (P-1282), a read.
     // Plus A27's ticket from feedback (P-1323, GAP-MOD14-43).
     // Plus a legal hold's review date (P-1322, GAP-MOD16-52).
-    expect(writes.length).toBe(377);
+    // Plus an admin's own push and SMS test destinations (P-1423, GAP-MOD11-02): four writes.
+    expect(writes.length).toBe(381);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

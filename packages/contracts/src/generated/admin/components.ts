@@ -3095,6 +3095,8 @@ export interface components {
         AdminCmsPreviewLink: {
             token: string;
             path: string;
+            /** Format: uri */
+            url?: string;
             /** Format: date-time */
             expires_at: string;
         };
@@ -5897,6 +5899,31 @@ export interface components {
         };
         AdminOwnSessionsRevokeOthersResult: {
             revoked: number;
+        };
+        AdminTestDestinations: {
+            push: string | null;
+            sms: string | null;
+            sms_pending: string | null;
+        };
+        AdminTestPushDestination: {
+            token: string;
+            reason: string;
+        };
+        AdminTestSmsCodeSent: {
+            sent_to: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        AdminTestSmsDestination: {
+            number: string;
+            reason: string;
+        };
+        AdminTestSmsVerify: {
+            code: string;
+            reason: string;
+        };
+        AdminTestDestinationDelete: {
+            reason: string;
         };
         AdminModerationQueuePage: {
             items: components["schemas"]["AdminModerationQueueItem"][];
@@ -10632,6 +10659,11 @@ export interface components {
              * @enum {string}
              */
             recipient_kind: "member" | "admin";
+            /**
+             * @default email
+             * @enum {string}
+             */
+            channel: "email" | "push" | "sms";
             reason: string;
         };
         AdminTrialPage: {

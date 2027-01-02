@@ -166,7 +166,7 @@ const GATE_RULES: Record<number, Row> = {
       `${BSU} › MOD-13 rule 21 (P-0851): each country carries its emergency number, none when null, flagged when not confirmed`,
       `${BSI} › MOD-13 rule 21 (P-0851): each country’s emergency number on the member login: none, recorded but not confirmed, confirmed`,
     ],
-    note: "LG5's emergency number on the safety screens is a client item (GAP-MOD13-14).",
+    note: "LG5's read carries the country's emergency number since P-1366 (0365; GAP-MOD13-14 closed); showing it is the client's (MOD-13-WEB-01).",
   },
   22: {
     proof: [
@@ -238,6 +238,36 @@ const PENDING: Record<number, string> = {
   26: 'GAP-MOD13-06',
 };
 
+/**
+ * Plan §8's items beyond the rules (P-1430, TRX-1205; as P-1422 and P-1427 did for MOD-11 and
+ * MOD-15): each names the tests that prove it, or the owner item it waits on. Tasks, `pnpm check`
+ * and the contract tests are CI's and the entries'. GAP-MOD13-05 (the trusted-contact texts) is a
+ * launch item, not a gate item (coordinator, 1 Jan 2027, after P-1118), so it is not here.
+ */
+const GATE_ITEMS: Record<string, { proof: string[]; pending?: string }> = {
+  "the meet-up notices' wording approved": {
+    proof: [],
+    pending:
+      "GAP-MOD13-06: the owner's wording for the meet-up notices (the invite-expired notice, the EV6 prompt, the members' notice of an admin cancel), then MOD-11 seeds their codes (TRX-059)",
+  },
+  'seeded templates verified against a migrated database': {
+    proof: [],
+    pending:
+      'GAP-MOD13-06: once the meet-up notice templates are seeded, a test checks them on a migrated database (none does today: P-1425 survey)',
+  },
+};
+
+/**
+ * What the gate still waits on (P-1430): the rules' PENDING and plan §8's items that name an
+ * owner item or task. The gate is claimed only when this is empty.
+ */
+const GATE_WAITS = [
+  ...Object.entries(PENDING).map(([rule, task]) => `rule ${rule}: ${task}`),
+  ...Object.entries(GATE_ITEMS)
+    .filter(([, row]) => row.pending !== undefined)
+    .map(([item, row]) => `${item}: ${row.pending}`),
+];
+
 const ROOT = new URL('../../../../../', import.meta.url);
 
 /** The titles of a file's plain `test(...)` calls (as in MOD-08's and MOD-12's gate rules). */
@@ -286,6 +316,34 @@ describe("MOD-13's API gate: rules 1–30", () => {
     expect(waiting).toEqual(
       Object.fromEntries(Object.entries(PENDING).map(([rule, task]) => [rule, task])),
     );
+  });
+
+  test('the gate is not claimed while anything waits: today GAP-MOD13-03 and GAP-MOD13-06', () => {
+    // When rule 11's coarse location is built and the notices are worded and seeded, these go
+    // and the list is empty: the gate can then be claimed (plan §8).
+    expect(GATE_WAITS).toEqual([
+      'rule 11: GAP-MOD13-03',
+      'rule 26: GAP-MOD13-06',
+      "the meet-up notices' wording approved: GAP-MOD13-06: the owner's wording for the meet-up notices (the invite-expired notice, the EV6 prompt, the members' notice of an admin cancel), then MOD-11 seeds their codes (TRX-059)",
+      'seeded templates verified against a migrated database: GAP-MOD13-06: once the meet-up notice templates are seeded, a test checks them on a migrated database (none does today: P-1425 survey)',
+    ]);
+  });
+
+  test("plan §8's items: each is proved by plain tests, or names the owner item it waits on", async () => {
+    const problems: string[] = [];
+    for (const [item, row] of Object.entries(GATE_ITEMS)) {
+      if (row.proof.length === 0 && row.pending === undefined) problems.push(`${item}: no proof`);
+      if (row.pending !== undefined && !/^GAP-MOD13-\d+:|^P-\d+:/.test(row.pending)) {
+        problems.push(`${item}: pending names no owner item or task`);
+      }
+      for (const proof of row.proof) {
+        const [path, title] = proof.split(' › ');
+        if (!path || !title || !(await testTitles(path)).has(title)) {
+          problems.push(`${item}: ${proof}`);
+        }
+      }
+    }
+    expect(problems).toEqual([]);
   });
 
   test('each proof is a plain, non-skipped test in the named file, and names its rule', async () => {

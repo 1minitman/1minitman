@@ -36,6 +36,7 @@ const NO_MEMBER_TARGETS = new Set<string>([
   'admin_saved_view',
   'admin_security_alert',
   'admin_session',
+  'admin_test_destinations',
   'admin_trusted_device',
   'admin_user',
   'admin_user_role',

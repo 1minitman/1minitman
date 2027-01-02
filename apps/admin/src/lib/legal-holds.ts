@@ -1,7 +1,9 @@
 import {
+  DELETION_STATUSES,
   LEGAL_HOLD_SCOPES,
   LEGAL_HOLD_STATUSES,
   type AdminLegalHoldSchema,
+  type DeletionStatus,
   type LegalHoldScope,
   type LegalHoldStatus,
 } from '@1minitman/contracts';
@@ -22,16 +24,24 @@ export type { LegalHoldScope, LegalHoldStatus };
 /** The permission the tab and every hold action need. */
 export const LEGAL_HOLDS_PERMISSION = 'privacy.legal_holds';
 
-/** The page's tabs, in [ADM A36]'s order; only the built ones are listed. */
-export const PRIVACY_TABS = ['holds'] as const;
+/**
+ * The page's tabs, in [ADM A36]'s order; only the built ones are listed. Legal holds is the
+ * default (left out of the URL); P-1418 adds Deletions.
+ */
+export const PRIVACY_TABS = ['deletions', 'holds'] as const;
 export type PrivacyTab = (typeof PRIVACY_TABS)[number];
 
-/** The filters the URL may hold: status, scope kind and "review due". Never the scope id. */
+/**
+ * The filters the URL may hold, each for its own tab: Legal holds' status, scope kind and "review
+ * due" (never the scope id); Deletions' status (P-1418), under its own key so the two status
+ * lists never mix.
+ */
 export interface PrivacySearch {
   tab?: PrivacyTab;
   status?: LegalHoldStatus;
   scope_kind?: LegalHoldScope;
   review_due?: true;
+  deletion_status?: DeletionStatus;
 }
 
 const oneOf = <T extends string>(list: readonly T[], value: unknown): T | undefined =>
@@ -42,11 +52,14 @@ const oneOf = <T extends string>(list: readonly T[], value: unknown): T | undefi
 /** The validated search: unknown keys and values are dropped (and `scope_id` always is). */
 export const privacySearch = (raw: Record<string, unknown>): PrivacySearch => {
   const tab = oneOf(PRIVACY_TABS, raw.tab);
+  if (tab === 'deletions') {
+    const deletionStatus = oneOf(DELETION_STATUSES, raw.deletion_status);
+    return { tab, ...(deletionStatus ? { deletion_status: deletionStatus } : {}) };
+  }
   const status = oneOf(LEGAL_HOLD_STATUSES, raw.status);
   const scopeKind = oneOf(LEGAL_HOLD_SCOPES, raw.scope_kind);
   const due = raw.review_due === true || raw.review_due === 'true';
   return {
-    ...(tab && tab !== 'holds' ? { tab } : {}),
     ...(status ? { status } : {}),
     ...(scopeKind ? { scope_kind: scopeKind } : {}),
     ...(due ? { review_due: true as const } : {}),
