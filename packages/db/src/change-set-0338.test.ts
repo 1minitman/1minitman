@@ -858,6 +858,9 @@ describe.skipIf(!ready)(
         const state = () => tx<{ def: string; acl: string | null }[]>`
         SELECT md5(pg_get_functiondef(p.oid)) AS def, p.proacl::text AS acl FROM pg_proc p
          WHERE p.proname = 'deck_recheck' AND p.pronamespace = 'public'::regnamespace`;
+        // Applied first, as 0333's and 0341's proofs do: 0383 (P-1441) later redefines
+        // deck_recheck(), so the state a second run must keep is this file's own.
+        await tx.unsafe(MIGRATION);
         const before = [...(await state())];
         await tx.unsafe(MIGRATION);
         const once = [...(await state())];

@@ -63,6 +63,8 @@ export interface PresenceReader {
 export interface DeckReader {
   /** The member's local day (MOD-07-API-04's `memberLocalDay`). */
   localDay(memberId: string): Promise<string>;
+  /** P-1441 (TRX-1216): the member paused their profile; their own deck then answers 409. */
+  paused(memberId: string): Promise<boolean>;
   /** The member's city and its name (one read, GAP-MOD07-43); null without a city. */
   cityOf(memberId: string): Promise<{ id: number; name: string } | null>;
   /** The filters ES1's copy names: the viewer's distance and ages (`partner_preferences`). */

@@ -90,7 +90,7 @@ interface MadeMatch {
 }
 
 /** The function's refusals, and the API's own: a restricted actor, an unavailable target. */
-type Refusal = ReactionRefusal | 'restricted' | 'target_unavailable';
+type Refusal = ReactionRefusal | 'restricted' | 'target_unavailable' | 'profile_paused';
 
 type Applied =
   | { ok: true; outcome: ReactionOutcome; undoUntil: Date | null; made: MadeMatch | null }
@@ -351,6 +351,9 @@ export const createReactions = (deps: ReactionsDeps): Reactions => {
     switch (refusal) {
       case 'restricted':
         throw new ProblemError('restricted');
+      case 'profile_paused':
+        // P-1441 (TRX-1216): resume to like or pass again.
+        throw new ProblemError('profile_paused');
       case 'target_unavailable':
         // Suspended, banned, deleted, deletion pending, hidden: no state is revealed.
         throw new ProblemError('not_found');
@@ -382,6 +385,8 @@ export const createReactions = (deps: ReactionsDeps): Reactions => {
         let localDay: string | null = null;
         if (!(await store.isReplay(tx, memberId, input.clientReactionId))) {
           if (await restricted(tx, memberId)) return { ok: false, refusal: 'restricted' };
+          if (await store.actorPaused(tx, memberId))
+            return { ok: false, refusal: 'profile_paused' };
           localDay = await requireServed(tx, memberId, input.targetId, now);
           if (!(await store.targetAvailable(tx, memberId, input.targetId))) {
             return { ok: false, refusal: 'target_unavailable' };
@@ -458,6 +463,8 @@ export const createReactions = (deps: ReactionsDeps): Reactions => {
         let localDay: string | null = null;
         if (!(await store.isReplay(tx, memberId, clientReactionId))) {
           if (await restricted(tx, memberId)) return { ok: false, refusal: 'restricted' };
+          if (await store.actorPaused(tx, memberId))
+            return { ok: false, refusal: 'profile_paused' };
           if (!(await store.targetAvailable(tx, memberId, targetId))) {
             return { ok: false, refusal: 'target_unavailable' };
           }

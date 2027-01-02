@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
-import { TEST_CATALOGUE_KEY_PREFIX, withSharedTablesLock } from '@1minitman/db/test-support';
+import {
+  TEST_CATALOGUE_KEY_PREFIX,
+  withSharedTablesLock,
+  lockingSiteQueue,
+  SITE_QUEUE_WAIT_MS,
+} from '@1minitman/db/test-support';
 import {
   adminAuditLog,
   adminMfaFactors,
@@ -659,48 +664,54 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
       expect(await siteRuns(languageCode)).toEqual([]);
     });
 
-    test('P-1176 (GAP-MOD15-36): a language the site lists queues one site build per change that reaches the site', async () => {
-      // The website lists the test language for this test only (put back after), so its
-      // catalogue changes reach `GET /public/v1/config` `locales`.
-      const [setting] = await database.db.execute<{ value: unknown }>(
-        sql`SELECT value FROM site_settings WHERE key = 'locales'`,
-      );
-      const original = JSON.stringify(setting?.value ?? []);
-      const patch = async (body: Record<string, unknown>) => {
-        const row = await json(await call(editor, 'GET', `/catalogues/languages/${languageCode}`));
-        const res = await call(
-          editor,
-          'PATCH',
-          `/catalogues/languages/${languageCode}`,
-          { ...body, reason },
-          { 'if-match': `"${row.etag as string}"` },
+    test(
+      'P-1176 (GAP-MOD15-36): a language the site lists queues one site build per change that reaches the site',
+      lockingSiteQueue('shared', async () => {
+        // The website lists the test language for this test only (put back after), so its
+        // catalogue changes reach `GET /public/v1/config` `locales`.
+        const [setting] = await database.db.execute<{ value: unknown }>(
+          sql`SELECT value FROM site_settings WHERE key = 'locales'`,
         );
-        expect(res.status).toBe(200);
-      };
-      const queued = { trigger: 'settings', status: 'queued', started_by: editor.adminId };
-      await withAdminTx(database, (tx) =>
-        tx.execute(sql`
-          UPDATE site_settings SET value = value || ${JSON.stringify([languageCode])}::jsonb
-           WHERE key = 'locales'`),
-      );
-      try {
-        await patch({ is_active: false });
-        expect(await siteRuns(languageCode)).toEqual([queued]);
-        expect((await lastAudit(languageCode))?.action).toBe('catalogue.language.deactivate');
-        await patch({ is_active: true });
-        // Each change is its own queued run; site.publish builds once for all of them.
-        expect(await siteRuns(languageCode)).toEqual([queued, queued]);
-        // Aliases and popularity do not reach a listed language's entry.
-        await patch({ aliases: ['Another name'], popularity: 8 });
-        expect(await siteRuns(languageCode)).toEqual([queued, queued]);
-        expect((await lastAudit(languageCode))?.action).toBe('catalogue.language.update');
-      } finally {
+        const original = JSON.stringify(setting?.value ?? []);
+        const patch = async (body: Record<string, unknown>) => {
+          const row = await json(
+            await call(editor, 'GET', `/catalogues/languages/${languageCode}`),
+          );
+          const res = await call(
+            editor,
+            'PATCH',
+            `/catalogues/languages/${languageCode}`,
+            { ...body, reason },
+            { 'if-match': `"${row.etag as string}"` },
+          );
+          expect(res.status).toBe(200);
+        };
+        const queued = { trigger: 'settings', status: 'queued', started_by: editor.adminId };
         await withAdminTx(database, (tx) =>
           tx.execute(sql`
-            UPDATE site_settings SET value = ${original}::jsonb WHERE key = 'locales'`),
+          UPDATE site_settings SET value = value || ${JSON.stringify([languageCode])}::jsonb
+           WHERE key = 'locales'`),
         );
-      }
-    });
+        try {
+          await patch({ is_active: false });
+          expect(await siteRuns(languageCode)).toEqual([queued]);
+          expect((await lastAudit(languageCode))?.action).toBe('catalogue.language.deactivate');
+          await patch({ is_active: true });
+          // Each change is its own queued run; site.publish builds once for all of them.
+          expect(await siteRuns(languageCode)).toEqual([queued, queued]);
+          // Aliases and popularity do not reach a listed language's entry.
+          await patch({ aliases: ['Another name'], popularity: 8 });
+          expect(await siteRuns(languageCode)).toEqual([queued, queued]);
+          expect((await lastAudit(languageCode))?.action).toBe('catalogue.language.update');
+        } finally {
+          await withAdminTx(database, (tx) =>
+            tx.execute(sql`
+            UPDATE site_settings SET value = ${original}::jsonb WHERE key = 'locales'`),
+          );
+        }
+      }),
+      SITE_QUEUE_WAIT_MS,
+    );
 
     test('an app language takes no catalogue edit (409)', async () => {
       const en = await json(await call(editor, 'GET', '/catalogues/languages/en'));
@@ -718,51 +729,55 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
       expect((await json(res)).reason).toBe('illegal_state');
     });
 
-    test('is_app_locale: only en, pcm, fr; never en off; through approval', async () => {
-      const ask = async (code: string, value: boolean) => {
-        const row = await json(await call(editor, 'GET', `/catalogues/languages/${code}`));
-        return call(
-          ruler,
-          'PATCH',
-          `/catalogues/languages/${code}`,
-          {
-            is_app_locale: value,
-            reason,
-          },
-          { 'if-match': `"${row.etag as string}"` },
-        );
-      };
-      expect((await ask(languageCode, true)).status).toBe(422);
-      expect((await ask('en', false)).status).toBe(409);
-      // `pcm` is a seeded row: the db seeds test reads the app locales under the same lock, so it
-      // never sees the moment `pcm` is off (P-0185).
-      await withSharedTablesLock(async () => {
-        const res = await ask('pcm', false);
-        expect(res.status).toBe(202);
-        await approve((await json(res)).approval_id as string);
-        const pcm = await json(await call(editor, 'GET', '/catalogues/languages/pcm'));
-        expect(pcm.is_app_locale).toBe(false);
-        expect((await lastAudit('pcm'))?.action).toBe('language.app_locale.update');
-        // P-1176 (GAP-MOD15-36): the approved change queues a site build only when it changes
-        // pcm's entry in the public config. While `site_settings.locales` lists pcm (the seed),
-        // the entry is the same either way, so none is queued; otherwise one per applied change.
-        const [setting] = await database.db.execute<{ listed: boolean }>(sql`
+    test(
+      'is_app_locale: only en, pcm, fr; never en off; through approval',
+      lockingSiteQueue('shared', async () => {
+        const ask = async (code: string, value: boolean) => {
+          const row = await json(await call(editor, 'GET', `/catalogues/languages/${code}`));
+          return call(
+            ruler,
+            'PATCH',
+            `/catalogues/languages/${code}`,
+            {
+              is_app_locale: value,
+              reason,
+            },
+            { 'if-match': `"${row.etag as string}"` },
+          );
+        };
+        expect((await ask(languageCode, true)).status).toBe(422);
+        expect((await ask('en', false)).status).toBe(409);
+        // `pcm` is a seeded row: the db seeds test reads the app locales under the same lock, so it
+        // never sees the moment `pcm` is off (P-0185).
+        await withSharedTablesLock(async () => {
+          const res = await ask('pcm', false);
+          expect(res.status).toBe(202);
+          await approve((await json(res)).approval_id as string);
+          const pcm = await json(await call(editor, 'GET', '/catalogues/languages/pcm'));
+          expect(pcm.is_app_locale).toBe(false);
+          expect((await lastAudit('pcm'))?.action).toBe('language.app_locale.update');
+          // P-1176 (GAP-MOD15-36): the approved change queues a site build only when it changes
+          // pcm's entry in the public config. While `site_settings.locales` lists pcm (the seed),
+          // the entry is the same either way, so none is queued; otherwise one per applied change.
+          const [setting] = await database.db.execute<{ listed: boolean }>(sql`
           SELECT coalesce(value ? 'pcm', false) AS listed FROM site_settings WHERE key = 'locales'`);
-        const queued = { trigger: 'settings', status: 'queued', started_by: ruler.adminId };
-        const runs = (n: number) =>
-          setting?.listed ? [] : Array.from({ length: n }, () => queued);
-        expect(await siteRuns('pcm')).toEqual(runs(1));
-        const back = await ask('pcm', true);
-        expect(back.status).toBe(202);
-        // Asking queues nothing; the approved change may.
-        expect(await siteRuns('pcm')).toEqual(runs(1));
-        await approve((await json(back)).approval_id as string);
-        expect(
-          (await json(await call(editor, 'GET', '/catalogues/languages/pcm'))).is_app_locale,
-        ).toBe(true);
-        expect(await siteRuns('pcm')).toEqual(runs(2));
-      }, adminUrl);
-    });
+          const queued = { trigger: 'settings', status: 'queued', started_by: ruler.adminId };
+          const runs = (n: number) =>
+            setting?.listed ? [] : Array.from({ length: n }, () => queued);
+          expect(await siteRuns('pcm')).toEqual(runs(1));
+          const back = await ask('pcm', true);
+          expect(back.status).toBe(202);
+          // Asking queues nothing; the approved change may.
+          expect(await siteRuns('pcm')).toEqual(runs(1));
+          await approve((await json(back)).approval_id as string);
+          expect(
+            (await json(await call(editor, 'GET', '/catalogues/languages/pcm'))).is_app_locale,
+          ).toBe(true);
+          expect(await siteRuns('pcm')).toEqual(runs(2));
+        }, adminUrl);
+      }),
+      SITE_QUEUE_WAIT_MS,
+    );
   });
 
   describe('languages under markets (GAP-MOD02-30)', () => {
@@ -799,35 +814,39 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
       expect((await call(bare, 'GET', `${base}/en`)).status).toBe(403);
     });
 
-    test('only is_app_locale, with If-Match, through the catalogue approval', async () => {
-      const path = `${base}/pcm`;
-      expect((await call(markets, 'PATCH', path, { is_app_locale: false, reason })).status).toBe(
-        428,
-      );
-      expect((await ask('pcm', { is_app_locale: false, reason }, '"stale"')).status).toBe(412);
-      expect((await ask('pcm', { is_app_locale: false, aliases: [], reason })).status).toBe(422);
-      expect((await ask('pcm', { reason })).status).toBe(422);
-      expect((await ask('en', { is_app_locale: false, reason })).status).toBe(409);
-      expect((await ask(languageCode, { is_app_locale: true, reason })).status).toBe(422);
-      expect((await ask('zz', { is_app_locale: true, reason }, '"x"')).status).toBe(404);
-      // `pcm` is seeded: off and on again under the lock the db seeds test reads it under.
-      await withSharedTablesLock(async () => {
-        const res = await ask('pcm', { is_app_locale: false, reason });
-        expect(res.status).toBe(202);
-        await approve((await json(res)).approval_id as string);
-        expect((await json(await call(markets, 'GET', path))).is_app_locale).toBe(false);
-        expect(await lastAudit('pcm')).toMatchObject({
-          action: 'language.app_locale.update',
-          permissionKey: 'config.markets',
-        });
-        const back = await ask('pcm', { is_app_locale: true, reason });
-        expect(back.status).toBe(202);
-        await approve((await json(back)).approval_id as string);
-        expect((await json(await call(markets, 'GET', path))).is_app_locale).toBe(true);
-      }, adminUrl);
-      // There is no create here: a new language is added in the catalogue (TRX-027).
-      expect((await call(markets, 'POST', base, { code: 'xx', reason })).status).toBe(404);
-    });
+    test(
+      'only is_app_locale, with If-Match, through the catalogue approval',
+      lockingSiteQueue('shared', async () => {
+        const path = `${base}/pcm`;
+        expect((await call(markets, 'PATCH', path, { is_app_locale: false, reason })).status).toBe(
+          428,
+        );
+        expect((await ask('pcm', { is_app_locale: false, reason }, '"stale"')).status).toBe(412);
+        expect((await ask('pcm', { is_app_locale: false, aliases: [], reason })).status).toBe(422);
+        expect((await ask('pcm', { reason })).status).toBe(422);
+        expect((await ask('en', { is_app_locale: false, reason })).status).toBe(409);
+        expect((await ask(languageCode, { is_app_locale: true, reason })).status).toBe(422);
+        expect((await ask('zz', { is_app_locale: true, reason }, '"x"')).status).toBe(404);
+        // `pcm` is seeded: off and on again under the lock the db seeds test reads it under.
+        await withSharedTablesLock(async () => {
+          const res = await ask('pcm', { is_app_locale: false, reason });
+          expect(res.status).toBe(202);
+          await approve((await json(res)).approval_id as string);
+          expect((await json(await call(markets, 'GET', path))).is_app_locale).toBe(false);
+          expect(await lastAudit('pcm')).toMatchObject({
+            action: 'language.app_locale.update',
+            permissionKey: 'config.markets',
+          });
+          const back = await ask('pcm', { is_app_locale: true, reason });
+          expect(back.status).toBe(202);
+          await approve((await json(back)).approval_id as string);
+          expect((await json(await call(markets, 'GET', path))).is_app_locale).toBe(true);
+        }, adminUrl);
+        // There is no create here: a new language is added in the catalogue (TRX-027).
+        expect((await call(markets, 'POST', base, { code: 'xx', reason })).status).toBe(404);
+      }),
+      SITE_QUEUE_WAIT_MS,
+    );
 
     test('without wiring, the markets face answers 503', async () => {
       expect((await call(markets, 'GET', base, undefined, {}, unwiredApp)).status).toBe(503);

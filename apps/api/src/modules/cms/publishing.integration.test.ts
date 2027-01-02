@@ -27,6 +27,7 @@ import {
   postgresPublicContentStore,
   postgresPublishingStore,
 } from './index';
+import { lockingSiteQueue, SITE_QUEUE_WAIT_MS } from '@1minitman/db/test-support';
 
 // MOD-15-API-07 (P-0856; TRX-630; TRX-021, TRX-023; GAP-MOD15-02, GAP-MOD15-07, GAP-MOD15-12) on a
 // real database through HTTP: the build's export behind its token, served by the member API login
@@ -400,10 +401,12 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)(
       expect((await link('stories', await story(false))).status).toBe(201);
     });
 
-    test('GAP-MOD15-07: publish runs, newest queued first, by cursor and status, with the deployer line', async () => {
-      // 26 runs queued in the future, so they lead the list: one page of 25 and the next.
-      const base = new Date(Date.now() + 365 * 86_400_000).toISOString();
-      const made = await owner<{ id: string; n: number }[]>`
+    test(
+      'GAP-MOD15-07: publish runs, newest queued first, by cursor and status, with the deployer line',
+      lockingSiteQueue('shared', async () => {
+        // 26 runs queued in the future, so they lead the list: one page of 25 and the next.
+        const base = new Date(Date.now() + 365 * 86_400_000).toISOString();
+        const made = await owner<{ id: string; n: number }[]>`
         INSERT INTO cms_publish_runs (entity_type, entity_id, version, status, trigger, queued_at,
                                       started_at, finished_at)
         SELECT 'site_pages', ${`p0856-${run}-`} || n, 1,
@@ -413,49 +416,53 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)(
                CASE WHEN n % 2 = 0 THEN NULL ELSE ${base}::timestamptz + n * interval '1 second' END
           FROM generate_series(0, 25) AS n
         RETURNING id::text AS id, (regexp_replace(entity_id, '^.*-', ''))::int AS n`;
-      // Newest first: n = 25 down to 0.
-      const byN = [...made].sort((a, b) => b.n - a.n);
-      runs.push(...byN.map((r) => r.id));
+        // Newest first: n = 25 down to 0.
+        const byN = [...made].sort((a, b) => b.n - a.n);
+        runs.push(...byN.map((r) => r.id));
 
-      const first = await adminCall(editor, 'GET', '/cms/publish-runs?limit=25');
-      const page1 = (await expectContract(adminCmsPublishRunListRoute, first, 200)) as Json;
-      expect(page1.deployer).toEqual({ configured: false, notice: DEPLOYER_NOT_CONFIGURED });
-      // P-1426 (TRX-1201): once the worker's heartbeat says its deployer is the real one, the
-      // list says so on the next request, with no notice.
-      deployerOn = true;
-      try {
-        const configured = await json(await adminCall(editor, 'GET', '/cms/publish-runs?limit=25'));
-        expect(configured.deployer).toEqual({ configured: true, notice: null });
-      } finally {
-        deployerOn = false;
-      }
-      expect((page1.items as Json[]).map((r) => r.id)).toEqual(byN.slice(0, 25).map((r) => r.id));
-      expect(page1.has_more).toBe(true);
-      const second = await json(
-        await adminCall(
-          editor,
-          'GET',
-          `/cms/publish-runs?limit=25&cursor=${page1.next_cursor as string}`,
-        ),
-      );
-      expect((second.items as Json[])[0]?.id).toBe(byN[25]!.id);
+        const first = await adminCall(editor, 'GET', '/cms/publish-runs?limit=25');
+        const page1 = (await expectContract(adminCmsPublishRunListRoute, first, 200)) as Json;
+        expect(page1.deployer).toEqual({ configured: false, notice: DEPLOYER_NOT_CONFIGURED });
+        // P-1426 (TRX-1201): once the worker's heartbeat says its deployer is the real one, the
+        // list says so on the next request, with no notice.
+        deployerOn = true;
+        try {
+          const configured = await json(
+            await adminCall(editor, 'GET', '/cms/publish-runs?limit=25'),
+          );
+          expect(configured.deployer).toEqual({ configured: true, notice: null });
+        } finally {
+          deployerOn = false;
+        }
+        expect((page1.items as Json[]).map((r) => r.id)).toEqual(byN.slice(0, 25).map((r) => r.id));
+        expect(page1.has_more).toBe(true);
+        const second = await json(
+          await adminCall(
+            editor,
+            'GET',
+            `/cms/publish-runs?limit=25&cursor=${page1.next_cursor as string}`,
+          ),
+        );
+        expect((second.items as Json[])[0]?.id).toBe(byN[25]!.id);
 
-      const queuedOnly = await json(
-        await adminCall(editor, 'GET', '/cms/publish-runs?status=queued&limit=25'),
-      );
-      expect((queuedOnly.items as Json[]).slice(0, 13).map((r) => r.id)).toEqual(
-        byN.filter((r) => r.n % 2 === 0).map((r) => r.id),
-      );
-      expect((queuedOnly.items as Json[])[0]).toMatchObject({
-        status: 'queued',
-        finished_at: null,
-        trigger: 'publish',
-      });
+        const queuedOnly = await json(
+          await adminCall(editor, 'GET', '/cms/publish-runs?status=queued&limit=25'),
+        );
+        expect((queuedOnly.items as Json[]).slice(0, 13).map((r) => r.id)).toEqual(
+          byN.filter((r) => r.n % 2 === 0).map((r) => r.id),
+        );
+        expect((queuedOnly.items as Json[])[0]).toMatchObject({
+          status: 'queued',
+          finished_at: null,
+          trigger: 'publish',
+        });
 
-      expect(
-        (await adminCall(editor, 'GET', '/cms/publish-runs?cursor=bm90LWEtY3Vyc29y')).status,
-      ).toBe(422);
-      expect((await adminCall(outsider, 'GET', '/cms/publish-runs')).status).toBe(403);
-    });
+        expect(
+          (await adminCall(editor, 'GET', '/cms/publish-runs?cursor=bm90LWEtY3Vyc29y')).status,
+        ).toBe(422);
+        expect((await adminCall(outsider, 'GET', '/cms/publish-runs')).status).toBe(403);
+      }),
+      SITE_QUEUE_WAIT_MS,
+    );
   },
 );

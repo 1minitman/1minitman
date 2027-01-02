@@ -2,7 +2,13 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import postgres from 'postgres';
 import { MEDIA_EXPIRED_TYPE } from '../platform/failure-notifier';
-import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
+import {
+  databaseTestsReady,
+  lockingSiteQueue,
+  migrationUrl,
+  SITE_QUEUE_WAIT_MS,
+  workerUrl,
+} from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import { mediaExpiry } from './media-expiry';
 
@@ -104,70 +110,81 @@ describe.skipIf(!ready)('media.expiry on PostgreSQL (P-0857)', () => {
        WHERE admin_id = ${editor}::uuid AND type = ${MEDIA_EXPIRED_TYPE} ORDER BY body`;
   const handle = () => mediaExpiry.handle({}, { database: worker, logger: recordingLogger() });
 
-  test('Q3: body use of an expired file takes the item down with an unpublish run; a cover image only tells the editor; a second run adds nothing', async () => {
-    const expired = await file(past());
-    const current = await file(future());
-    const archivedFile = await file(past(), true);
-    const usesExpired = await block(expired, true);
-    const draftOnly = await block(expired, false);
-    const usesCurrent = await block(current, true);
-    const usesArchived = await block(archivedFile, true);
-    const page = await insert(
-      (tx) => tx<{ id: string }[]>`
+  test(
+    'Q3: body use of an expired file takes the item down with an unpublish run; a cover image only tells the editor; a second run adds nothing',
+    lockingSiteQueue('shared', async () => {
+      const expired = await file(past());
+      const current = await file(future());
+      const archivedFile = await file(past(), true);
+      const usesExpired = await block(expired, true);
+      const draftOnly = await block(expired, false);
+      const usesCurrent = await block(current, true);
+      const usesArchived = await block(archivedFile, true);
+      const page = await insert(
+        (tx) => tx<{ id: string }[]>`
         INSERT INTO site_pages (slug, locale, template, title, status, updated_by, published_at,
                                 live_revision_id, og_image_id)
         VALUES (${`/p0857-${run}`}, 'en', 'about', 'Synthetic', 'published', ${editor}::uuid, now(),
                 ${crypto.randomUUID()}::uuid, ${expired}::uuid)
         RETURNING id::text AS id`,
-    );
-    pages.push(page);
-    const story = await insert(
-      (tx) => tx<{ id: string }[]>`
+      );
+      pages.push(page);
+      const story = await insert(
+        (tx) => tx<{ id: string }[]>`
         INSERT INTO stories (slug, locale, title, body_md, status, updated_by, published_at,
                              live_revision_id, image_id, consent_ref, both_consented_at)
         VALUES (${`p0857-${run}`}, 'en', 'Synthetic', 'Body', 'draft', ${editor}::uuid, now(),
                 ${crypto.randomUUID()}::uuid, ${expired}::uuid, 'consent-synthetic', now())
         RETURNING id::text AS id`,
-    );
-    stories.push(story);
+      );
+      stories.push(story);
 
-    await handle();
+      await handle();
 
-    expect(await statusOf('site_blocks', usesExpired)).toEqual({ status: 'archived', live: false });
-    expect([...(await runsOf(usesExpired))]).toEqual([{ trigger: 'unpublish', status: 'queued' }]);
-    // B2: a story being edited is still live, so its photo's expiry takes it down too.
-    expect(await statusOf('stories', story)).toEqual({ status: 'archived', live: false });
-    expect(await statusOf('site_blocks', draftOnly)).toEqual({ status: 'draft', live: false });
-    expect((await statusOf('site_blocks', usesCurrent)).status).toBe('published');
-    expect((await statusOf('site_blocks', usesArchived)).status).toBe('published');
-    expect((await statusOf('site_pages', page)).status).toBe('published');
-    expect([...(await runsOf(page))]).toEqual([]);
+      expect(await statusOf('site_blocks', usesExpired)).toEqual({
+        status: 'archived',
+        live: false,
+      });
+      expect([...(await runsOf(usesExpired))]).toEqual([
+        { trigger: 'unpublish', status: 'queued' },
+      ]);
+      // B2: a story being edited is still live, so its photo's expiry takes it down too.
+      expect(await statusOf('stories', story)).toEqual({ status: 'archived', live: false });
+      expect(await statusOf('site_blocks', draftOnly)).toEqual({ status: 'draft', live: false });
+      expect((await statusOf('site_blocks', usesCurrent)).status).toBe('published');
+      expect((await statusOf('site_blocks', usesArchived)).status).toBe('published');
+      expect((await statusOf('site_pages', page)).status).toBe('published');
+      expect([...(await runsOf(page))]).toEqual([]);
 
-    const sent = [...(await notices())];
-    expect(sent).toEqual([
-      {
-        title: 'site_blocks',
-        body: `Media ${expired} expired: site_blocks ${usesExpired} was unpublished.`,
-      },
-      {
-        title: 'site_pages',
-        body: `Media ${expired} expired: site_pages ${page} shows no image until it is replaced.`,
-      },
-      {
-        title: 'stories',
-        body: `Media ${expired} expired: stories ${story} was unpublished.`,
-      },
-    ]);
+      const sent = [...(await notices())];
+      expect(sent).toEqual([
+        {
+          title: 'site_blocks',
+          body: `Media ${expired} expired: site_blocks ${usesExpired} was unpublished.`,
+        },
+        {
+          title: 'site_pages',
+          body: `Media ${expired} expired: site_pages ${page} shows no image until it is replaced.`,
+        },
+        {
+          title: 'stories',
+          body: `Media ${expired} expired: stories ${story} was unpublished.`,
+        },
+      ]);
 
-    await handle();
-    expect([...(await notices())]).toHaveLength(3);
-    expect([...(await runsOf(usesExpired))]).toHaveLength(1);
-  });
+      await handle();
+      expect([...(await notices())]).toHaveLength(3);
+      expect([...(await runsOf(usesExpired))]).toHaveLength(1);
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 
-  test('review of #857: a live story whose expired file is one of its photos (photo_ids) is taken down too', async () => {
-    const expired = await file(past());
-    const story = await insert(
-      (tx) => tx<{ id: string }[]>`
+  test(
+    'review of #857: a live story whose expired file is one of its photos (photo_ids) is taken down too',
+    lockingSiteQueue('shared', async () => {
+      const expired = await file(past());
+      const story = await insert(
+        (tx) => tx<{ id: string }[]>`
         INSERT INTO stories (slug, locale, title, body_md, status, updated_by, published_at,
                              live_revision_id, photo_ids, consent_scopes, consent_ref,
                              both_consented_at)
@@ -175,12 +192,14 @@ describe.skipIf(!ready)('media.expiry on PostgreSQL (P-0857)', () => {
                 now(), ${crypto.randomUUID()}::uuid, ARRAY[${expired}::uuid],
                 '{text,photos}', 'consent-synthetic', now())
         RETURNING id::text AS id`,
-    );
-    stories.push(story);
-    await handle();
-    expect(await statusOf('stories', story)).toEqual({ status: 'archived', live: false });
-    expect([...(await runsOf(story))]).toEqual([{ trigger: 'unpublish', status: 'queued' }]);
-  });
+      );
+      stories.push(story);
+      await handle();
+      expect(await statusOf('stories', story)).toEqual({ status: 'archived', live: false });
+      expect([...(await runsOf(story))]).toEqual([{ trigger: 'unpublish', status: 'queued' }]);
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 
   /** A live revision of `table`'s item `id` holding `data`; answers the revision's id. */
   const revision = async (table: string, id: string, data: object) => {
@@ -192,47 +211,55 @@ describe.skipIf(!ready)('media.expiry on PostgreSQL (P-0857)', () => {
     return row!.id;
   };
 
-  test('P-0930: a live block whose draft no longer names the expired file but whose live snapshot does is taken down', async () => {
-    const expired = await file(past());
-    const fresh = await file(future());
-    const id = await block(fresh, true);
-    // The editor swapped the file in the draft; the published snapshot still shows the old one.
-    const live = await revision('site_blocks', id, { content: { image: expired } });
-    await owner.begin(async (tx) => {
-      await tx`SET LOCAL session_replication_role = replica`;
-      await tx`UPDATE site_blocks SET live_revision_id = ${live}::uuid WHERE id = ${id}::uuid`;
-    });
-    await handle();
-    expect(await statusOf('site_blocks', id)).toEqual({ status: 'archived', live: false });
-    expect([...(await runsOf(id))]).toEqual([{ trigger: 'unpublish', status: 'queued' }]);
-  });
+  test(
+    'P-0930: a live block whose draft no longer names the expired file but whose live snapshot does is taken down',
+    lockingSiteQueue('shared', async () => {
+      const expired = await file(past());
+      const fresh = await file(future());
+      const id = await block(fresh, true);
+      // The editor swapped the file in the draft; the published snapshot still shows the old one.
+      const live = await revision('site_blocks', id, { content: { image: expired } });
+      await owner.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`UPDATE site_blocks SET live_revision_id = ${live}::uuid WHERE id = ${id}::uuid`;
+      });
+      await handle();
+      expect(await statusOf('site_blocks', id)).toEqual({ status: 'archived', live: false });
+      expect([...(await runsOf(id))]).toEqual([{ trigger: 'unpublish', status: 'queued' }]);
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 
-  test("P-0930: a live page whose snapshot's inline section names the expired file is taken down; one whose snapshot does not is left", async () => {
-    const expired = await file(past());
-    const page = async (sections: object[]) => {
-      const id = await insert(
-        (tx) => tx<{ id: string }[]>`
+  test(
+    "P-0930: a live page whose snapshot's inline section names the expired file is taken down; one whose snapshot does not is left",
+    lockingSiteQueue('shared', async () => {
+      const expired = await file(past());
+      const page = async (sections: object[]) => {
+        const id = await insert(
+          (tx) => tx<{ id: string }[]>`
           INSERT INTO site_pages (slug, locale, template, title, status, updated_by, published_at)
           VALUES (${`/p0930-${run}-${pages.length}`}, 'en', 'generic', 'Synthetic', 'published',
                   ${editor}::uuid, now())
           RETURNING id::text AS id`,
-      );
-      pages.push(id);
-      const live = await revision('site_pages', id, { title: 'Synthetic', sections });
-      await owner.begin(async (tx) => {
-        await tx`SET LOCAL session_replication_role = replica`;
-        await tx`UPDATE site_pages SET live_revision_id = ${live}::uuid WHERE id = ${id}::uuid`;
-      });
-      return id;
-    };
-    const showing = await page([
-      { position: 1, inline_content: { kind: 'rich_text', content: { image: expired } } },
-    ]);
-    const clear = await page([{ position: 1, block_id: crypto.randomUUID() }]);
-    await handle();
-    expect(await statusOf('site_pages', showing)).toEqual({ status: 'archived', live: false });
-    expect((await statusOf('site_pages', clear)).status).toBe('published');
-  });
+        );
+        pages.push(id);
+        const live = await revision('site_pages', id, { title: 'Synthetic', sections });
+        await owner.begin(async (tx) => {
+          await tx`SET LOCAL session_replication_role = replica`;
+          await tx`UPDATE site_pages SET live_revision_id = ${live}::uuid WHERE id = ${id}::uuid`;
+        });
+        return id;
+      };
+      const showing = await page([
+        { position: 1, inline_content: { kind: 'rich_text', content: { image: expired } } },
+      ]);
+      const clear = await page([{ position: 1, block_id: crypto.randomUUID() }]);
+      await handle();
+      expect(await statusOf('site_pages', showing)).toEqual({ status: 'archived', live: false });
+      expect((await statusOf('site_pages', clear)).status).toBe('published');
+    }),
+    SITE_QUEUE_WAIT_MS,
+  );
 
   /**
    * A live item of `table` whose working row names no file, its `live_revision_id` pointing at a
@@ -321,27 +348,31 @@ describe.skipIf(!ready)('media.expiry on PostgreSQL (P-0857)', () => {
   ];
 
   for (const [name, table, use, data] of SNAPSHOT_BRANCHES) {
-    test(`P-0930 snapshot branch, ${name}: an expired file named only in the live revision is caught (${use})`, async () => {
-      const expired = await file(past());
-      const id = await liveWithSnapshot(table, data(expired));
-      await handle();
-      const mine = [...(await notices())].filter((n) => n.body.includes(expired));
-      if (use === 'body') {
-        expect((await statusOf(table, id)).status).toBe('archived');
-        expect([...(await runsOf(id))]).toEqual([{ trigger: 'unpublish', status: 'queued' }]);
-        expect(mine).toEqual([
-          { title: table, body: `Media ${expired} expired: ${table} ${id} was unpublished.` },
-        ]);
-      } else {
-        expect((await statusOf(table, id)).status).toBe('published');
-        expect([...(await runsOf(id))]).toEqual([]);
-        expect(mine).toEqual([
-          {
-            title: table,
-            body: `Media ${expired} expired: ${table} ${id} shows no image until it is replaced.`,
-          },
-        ]);
-      }
-    });
+    test(
+      `P-0930 snapshot branch, ${name}: an expired file named only in the live revision is caught (${use})`,
+      lockingSiteQueue('shared', async () => {
+        const expired = await file(past());
+        const id = await liveWithSnapshot(table, data(expired));
+        await handle();
+        const mine = [...(await notices())].filter((n) => n.body.includes(expired));
+        if (use === 'body') {
+          expect((await statusOf(table, id)).status).toBe('archived');
+          expect([...(await runsOf(id))]).toEqual([{ trigger: 'unpublish', status: 'queued' }]);
+          expect(mine).toEqual([
+            { title: table, body: `Media ${expired} expired: ${table} ${id} was unpublished.` },
+          ]);
+        } else {
+          expect((await statusOf(table, id)).status).toBe('published');
+          expect([...(await runsOf(id))]).toEqual([]);
+          expect(mine).toEqual([
+            {
+              title: table,
+              body: `Media ${expired} expired: ${table} ${id} shows no image until it is replaced.`,
+            },
+          ]);
+        }
+      }),
+      SITE_QUEUE_WAIT_MS,
+    );
   }
 });

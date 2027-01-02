@@ -68,7 +68,7 @@ export const readProfile = async (database: Database, memberId: string) => ({
                height_cm, relationship_history, job_title, employer, show_employer, industry_id,
                city_id, city_name, country, timezone, presence_pref, status_note,
                status_note_expires_at, spotlight_opt_out, show_distance, location_precise_ok,
-               incognito, premium_sections_done,
+               incognito, paused_at, premium_sections_done,
                CASE WHEN location IS NULL THEN NULL
                     ELSE json_build_object('latitude', ST_Y(location::geometry),
                                            'longitude', ST_X(location::geometry)) END AS location,

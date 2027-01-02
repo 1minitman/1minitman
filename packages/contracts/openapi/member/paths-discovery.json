@@ -338,10 +338,11 @@
             }
           },
           "409": {
-            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `profile_paused`: Profile paused",
             "x-problem-codes": [
               "onboarding_incomplete",
-              "deletion_state"
+              "deletion_state",
+              "profile_paused"
             ],
             "content": {
               "application/problem+json": {

@@ -19,6 +19,7 @@ export const visibleToViewer = (viewerId: string, alias: string): SQL => {
   return sql`(
     ${p}.user_id <> ${viewerId}::uuid
     AND NOT ${p}.is_hidden
+    AND ${p}.paused_at IS NULL
     AND EXISTS (SELECT 1 FROM users vu WHERE vu.id = ${p}.user_id AND vu.status = 'active')
     AND NOT is_blocked_pair(${viewerId}::uuid, ${p}.user_id)
     AND NOT EXISTS (SELECT 1 FROM hidden_profiles hp

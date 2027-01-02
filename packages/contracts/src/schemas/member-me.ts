@@ -151,6 +151,15 @@ const settingsFields = {
     description:
       'Only members you liked see you in their specs. Turning it on needs discovery.incognito (Gold): 403 entitlement otherwise. Kept but not applied while you are not Gold (P-1034).',
   }),
+  /**
+   * P-1441 (TRX-1216): AS2's "Just need a break?" and D17's pause. While paused nobody finds you
+   * and no new contact starts either way (your deck, likes, passes and Direct Specs answer 409
+   * `profile_paused`); your matches and chats carry on, and nobody is told.
+   */
+  paused: z.boolean().openapi({
+    description:
+      'Pause your profile: nobody finds you and no new contact starts either way; matches and chats carry on and nobody is told. Resume to browse again (P-1441).',
+  }),
 };
 
 /**
@@ -158,7 +167,12 @@ const settingsFields = {
  * `coach_tips_done_at`: when C8's first-run coach was finished or skipped, null before (TRX-196).
  */
 export const MemberSettingsSchema = z
-  .object({ ...settingsFields, coach_tips_done_at: z.iso.datetime().nullable() })
+  .object({
+    ...settingsFields,
+    coach_tips_done_at: z.iso.datetime().nullable(),
+    /** P-1441: when the profile was paused; null while not paused. */
+    paused_at: z.iso.datetime().nullable(),
+  })
   .openapi('MemberSettings');
 
 /**

@@ -144,7 +144,9 @@ const INLINED: Record<string, string> = {
   'is_blocked_pair(uuid, uuid)': '82ae336c795e916622e40be77a374dd9',
   'account_restriction_live(uuid, text)': '8b13c4935e8de8e66655a084ec357f04',
   'incognito_entitled(member_role_t)': 'a83c5624c6bd63d0868cac708b02afd6',
-  'dealbreaker_match_count(uuid, uuid[])': '07b0cb12d136b0633d1f85b41dad09cd',
+  // 0383 (P-1441): only its visibility check gained `paused_at IS NULL`, which the deck's pool
+  // applies itself; the inlined deal-breaker logic is unchanged.
+  'dealbreaker_match_count(uuid, uuid[])': '201626cdf4df592e72274d45e328aa5a',
   'age_years(date, date)': 'b23cce94cadeb6f74ba039337430a3f4',
   'shared_spec_keys(uuid, uuid, uuid)': '749db919f6da8d0f9840c0e2cd8d6934',
 };

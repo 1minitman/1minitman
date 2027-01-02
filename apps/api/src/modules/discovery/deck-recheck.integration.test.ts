@@ -26,8 +26,8 @@ import { DECK_EXCLUSIONS, deckRecheck, type DeckExclusion } from './infrastructu
  * below for each new rule, then re-pin.
  */
 const PINS = {
-  'discovery_candidates(uuid, text, integer, boolean)': '815905c8c0c876a2b1fbd77f4ac0e38e',
-  'deck_recheck(uuid, text, uuid[], boolean)': 'e5fbe8b9c1504b5bff6c75ea057a2031',
+  'discovery_candidates(uuid, text, integer, boolean)': '47d8a8afad1f27d60f3a6a0ea0df4e68',
+  'deck_recheck(uuid, text, uuid[], boolean)': '0c20490a6a19c5a10ee9b9e3b25065fd',
 };
 
 const urls = { member: process.env.DATABASE_URL, owner: process.env.DATABASE_MIGRATION_URL };
@@ -222,6 +222,8 @@ describe.skipIf(!ready)('cached deck pages recheck the exclusion rules (P-1155)'
         apply: (p) => set('profiles', p.target, "is_hidden = true, hidden_reason = 'member_break'"),
       },
     ],
+    // P-1441 (migration 0383): a member's own pause.
+    paused: [{ apply: (p) => set('profiles', p.target, 'paused_at = now()') }],
     status: [
       { apply: (p) => set('users', p.target, "status = 'suspended'") },
       { apply: (p) => set('users', p.target, "status = 'banned'") },

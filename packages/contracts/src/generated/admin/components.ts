@@ -6525,6 +6525,8 @@ export interface components {
                         spotlight_opt_out: boolean;
                         show_distance: boolean;
                         incognito: boolean;
+                        /** Format: date-time */
+                        paused_at: string | null;
                         profile_strength: number;
                         premium_sections_done: string[];
                         /** Format: date-time */
